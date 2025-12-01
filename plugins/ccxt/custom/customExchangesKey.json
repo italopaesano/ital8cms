@@ -10,16 +10,16 @@
             "id": 0,
             "accountName": "main account",
             "refCoin": "USDT",
-            "apiKey": "***REMOVED***",
-            "secret": "***REMOVED***"
+            "apiKey": "",
+            "secret": ""
         },
         {
             "exchangeName": "cryptocom",
             "id": 1,
             "accountName": "main account",
             "refCoin": "USDT",
-            "apiKey": "***REMOVED***",
-            "secret": "***REMOVED***"
+            "apiKey": "",
+            "secret": ""
         }
 
     ]
