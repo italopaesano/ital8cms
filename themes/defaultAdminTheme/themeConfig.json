@@ -1,0 +1,19 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+{
+  "active": 1,
+  "isInstalled": 1,
+  "weight": 0,
+  "wwwCustomPath": 1,
+
+  // Tema amministrativo - DEVE essere true per temi admin
+  // I temi admin sono usati solo nelle pagine di amministrazione
+  "isAdminTheme": true,
+
+  "pluginDependency": {
+    "bootstrap": "^1.0.0",
+    "admin": "^1.0.0"
+  },
+  "nodeModuleDependency": {
+    "ejs": "^3.0.0"
+  }
+}
