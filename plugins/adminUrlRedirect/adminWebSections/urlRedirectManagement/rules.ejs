@@ -1,0 +1,166 @@
+<%- include( passData.themeSys.getThemePartPath( 'head.ejs', passData ) ) %>
+<link rel="stylesheet" href="/<%= passData.adminPrefix %>/urlRedirectManagement/urlRedirect-admin.css">
+<%- include( passData.themeSys.getThemePartPath( 'header.ejs', passData ) ) %>
+
+<div class="container mt-4 ur-admin">
+
+  <ul class="nav nav-pills mb-3 ur-nav">
+    <li class="nav-item"><a class="nav-link" href="/<%= passData.adminPrefix %>/urlRedirectManagement/index.ejs"><%= __({it: 'Panoramica', en: 'Overview'}, passData.ctx) %></a></li>
+    <li class="nav-item"><a class="nav-link active" href="/<%= passData.adminPrefix %>/urlRedirectManagement/rules.ejs"><%= __({it: 'Regole', en: 'Rules'}, passData.ctx) %></a></li>
+    <li class="nav-item"><a class="nav-link" href="/<%= passData.adminPrefix %>/urlRedirectManagement/settings.ejs"><%= __({it: 'Impostazioni', en: 'Settings'}, passData.ctx) %></a></li>
+  </ul>
+
+  <h3 class="mb-3">↪️ <%= __({it: 'Regole di redirect', en: 'Redirect rules'}, passData.ctx) %></h3>
+
+  <div id="globalAlert" class="alert d-none" role="alert"></div>
+
+  <div id="disabledBanner" class="alert alert-warning d-none">
+    <%= __({
+      it: 'Il plugin urlRedirect è disattivato: le modifiche non possono essere validate né applicate.',
+      en: 'The urlRedirect plugin is disabled: changes cannot be validated or applied.'
+    }, passData.ctx) %>
+  </div>
+
+  <!--
+    L'ORDINE È LA SEMANTICA.
+
+    urlRedirect applica la PRIMA regola che corrisponde, quindi la posizione di
+    una riga nell'array non è una preferenza di presentazione: è il
+    comportamento del sito. È il motivo per cui il form ha il riordino, e per
+    cui questo avviso sta in cima e non in una nota a piè di pagina.
+  -->
+  <div class="alert alert-info">
+    <strong>ℹ️ <%= __({it: 'L\'ordine conta.', en: 'Order matters.'}, passData.ctx) %></strong>
+    <%= __({
+      it: 'Viene applicata la PRIMA regola che corrisponde al percorso richiesto. Spostare una riga cambia il comportamento del sito: una regola generica messa in alto può coprire tutte quelle sotto di lei.',
+      en: 'The FIRST rule that matches the requested path wins. Moving a row changes the behaviour of the site: a broad rule placed high can shadow every rule below it.'
+    }, passData.ctx) %>
+  </div>
+
+  <!-- Le due viste sulla stessa verità: il file su disco -->
+  <ul class="nav nav-tabs mb-0" id="viewTabs">
+    <li class="nav-item">
+      <button class="nav-link active" data-view="form" type="button">
+        📋 <%= __({it: 'Form', en: 'Form'}, passData.ctx) %>
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-view="raw" type="button">
+        📝 <%= __({it: 'Editor JSON5', en: 'Raw JSON5 editor'}, passData.ctx) %>
+      </button>
+    </li>
+  </ul>
+
+  <!-- ══ Vista C — form strutturato con riordino ══════════════════════════ -->
+  <div class="card ur-view" id="viewForm">
+    <div class="card-body">
+
+      <div class="table-responsive">
+        <table class="table table-sm align-middle ur-form-table">
+          <thead class="table-light">
+            <tr>
+              <th style="width:3rem" class="text-end">#</th>
+              <th><%= __({it: 'Da (pattern)', en: 'From (pattern)'}, passData.ctx) %></th>
+              <th><%= __({it: 'A (destinazione)', en: 'To (destination)'}, passData.ctx) %></th>
+              <th style="width:8rem"><%= __({it: 'Stato', en: 'Status'}, passData.ctx) %></th>
+              <th style="width:9rem" class="text-end"><%= __({it: 'Ordine', en: 'Order'}, passData.ctx) %></th>
+            </tr>
+          </thead>
+          <tbody id="formTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="d-flex gap-2 flex-wrap mt-2">
+        <button id="btnAddRule" class="btn btn-outline-primary btn-sm">
+          + <%= __({it: 'Aggiungi regola', en: 'Add rule'}, passData.ctx) %>
+        </button>
+        <button id="btnSaveForm" class="btn btn-primary btn-sm ms-auto">
+          💾 <%= __({it: 'Salva le regole', en: 'Save rules'}, passData.ctx) %>
+        </button>
+      </div>
+
+      <details class="mt-3 small text-muted">
+        <summary><%= __({it: 'Tipi di pattern accettati', en: 'Accepted pattern types'}, passData.ctx) %></summary>
+        <table class="table table-sm mt-2 mb-0">
+          <tr><td><code>/vecchia-pagina</code></td><td><%= __({it: 'esatto', en: 'exact'}, passData.ctx) %></td></tr>
+          <tr><td><code>/blog/*</code></td><td><%= __({it: 'wildcard, un solo segmento', en: 'wildcard, one segment'}, passData.ctx) %></td></tr>
+          <tr><td><code>/old-docs/**</code></td><td><%= __({it: 'wildcard ricorsiva, più segmenti', en: 'recursive wildcard, many segments'}, passData.ctx) %></td></tr>
+          <tr><td><code>regex:^/p/(\d+)$</code></td><td><%= __({it: 'regex; nella destinazione usa $1, $2…', en: 'regex; use $1, $2… in the destination'}, passData.ctx) %></td></tr>
+        </table>
+      </details>
+
+    </div>
+  </div>
+
+  <!-- ══ Vista B — editor JSON5 grezzo ════════════════════════════════════ -->
+  <div class="card ur-view d-none" id="viewRaw">
+    <div class="card-body">
+      <p class="text-muted small">
+        <%= __({
+          it: 'Questo è il file redirectMap.json5 così come sta su disco, commenti compresi. È la verità di base: il form qui sopra scrive lo stesso file.',
+          en: 'This is redirectMap.json5 exactly as it sits on disk, comments included. It is the base truth: the form above writes the same file.'
+        }, passData.ctx) %>
+      </p>
+
+      <textarea id="rawEditor" class="form-control ur-code" rows="22" spellcheck="false"></textarea>
+
+      <div id="validationResult" class="mt-3 d-none"></div>
+
+      <div class="d-flex gap-2 flex-wrap mt-3">
+        <button id="btnValidateRaw" class="btn btn-outline-secondary btn-sm">
+          ✓ <%= __({it: 'Valida senza salvare', en: 'Validate without saving'}, passData.ctx) %>
+        </button>
+        <button id="btnReloadRaw" class="btn btn-outline-secondary btn-sm">
+          ⟳ <%= __({it: 'Ricarica da disco', en: 'Reload from disk'}, passData.ctx) %>
+        </button>
+        <button id="btnSaveRaw" class="btn btn-primary btn-sm ms-auto">
+          💾 <%= __({it: 'Salva il file', en: 'Save file'}, passData.ctx) %>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: modifiche non salvate al cambio di vista -->
+  <div class="modal fade" id="dirtyModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><%= __({it: 'Modifiche non salvate', en: 'Unsaved changes'}, passData.ctx) %></h5>
+        </div>
+        <div class="modal-body">
+          <p id="dirtyModalBody"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+            <%= __({it: 'Resta qui', en: 'Stay here'}, passData.ctx) %>
+          </button>
+          <button type="button" class="btn btn-danger" id="btnDiscardAndSwitch">
+            <%= __({it: 'Scarta e cambia vista', en: 'Discard and switch'}, passData.ctx) %>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const apiPrefix = '<%= passData.apiPrefix %>';
+  const i18n = {
+    up: '<%= __({it: "Su", en: "Up"}, passData.ctx) %>',
+    down: '<%= __({it: "Giù", en: "Down"}, passData.ctx) %>',
+    del: '<%= __({it: "Elimina", en: "Delete"}, passData.ctx) %>',
+    empty: '<%= __({it: "Nessuna regola. Usa « Aggiungi regola » per cominciare.", en: "No rules yet. Use \\u00ab Add rule \\u00bb to start."}, passData.ctx) %>',
+    valid: '<%= __({it: "Nessun errore.", en: "No errors."}, passData.ctx) %>',
+    saved: '<%= __({it: "Salvato e applicato subito. Regole attive:", en: "Saved and applied immediately. Active rules:"}, passData.ctx) %>',
+    errors: '<%= __({it: "Errori", en: "Errors"}, passData.ctx) %>',
+    warnings: '<%= __({it: "Avvisi", en: "Warnings"}, passData.ctx) %>',
+    dirtyToRaw: '<%= __({it: "Il form ha modifiche non salvate. Passando all\\u0027editor JSON5 vedrai il file su disco, e quelle modifiche andranno perse.", en: "The form has unsaved changes. Switching to the raw editor shows the file on disk, and those changes will be lost."}, passData.ctx) %>',
+    dirtyToForm: '<%= __({it: "L\\u0027editor ha modifiche non salvate. Caricando il form, il form verrà costruito dal file su disco e quelle modifiche andranno perse.", en: "The editor has unsaved changes. Loading the form rebuilds it from the file on disk, and those changes will be lost."}, passData.ctx) %>',
+    droppedTitle: '<%= __({it: "Commenti non preservabili", en: "Comments that could not be preserved"}, passData.ctx) %>',
+    droppedBody: '<%= __({it: "Salvando dal form, l\\u0027array delle regole viene riscritto. L\\u0027intestazione del file e schemaVersion restano intatti, ma questi commenti interni all\\u0027array sono andati persi:", en: "Saving from the form rewrites the rules array. The file header and schemaVersion are untouched, but these comments inside the array were lost:"}, passData.ctx) %>'
+  };
+</script>
+<script src="/<%= passData.adminPrefix %>/urlRedirectManagement/rules-editor.js"></script>
+
+<%- include( passData.themeSys.getThemePartPath( 'footer.ejs', passData ) ) %>

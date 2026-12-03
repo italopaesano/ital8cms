@@ -443,7 +443,8 @@ Struttura tema: `views/` (partial `head`/`header`/`nav`/`main`/`aside`/`footer`)
 Plugin documentati nei rispettivi doc (uso, configurazione, API, esempi):
 
 - **bootstrapNavbar** — genera navbar Bootstrap 5 (`horizontal`/`vertical`/`offcanvas`) da file `navbar.{name}.json5`: visibilità per auth/ruoli, auto-active, dropdown, separatori, `settingsOverrides`, `configDir` (con protezione path-traversal), caching prod/debug. Esposto ai template: `passData.plugin.bootstrapNavbar.render({name, configDir?, settingsOverrides?}, passData)`. → [`plugins/bootstrapNavbar/EXPLAIN.md`](./plugins/bootstrapNavbar/EXPLAIN.md)
-- **urlRedirect** — redirect 301/302 con pattern exact / wildcard (`*`, `**`) / `regex:`, first-match-wins (ordine array in `redirectMap.json5`), hit counter, preservazione query string. Pure middleware, intercetta `GET` e `HEAD` (parità RFC 9110 §9.3.2; su `HEAD` il redirect conta come hit). → [`plugins/urlRedirect/README.md`](./plugins/urlRedirect/README.md)
+- **urlRedirect** — redirect 301/302 con pattern exact / wildcard (`*`, `**`) / `regex:`, first-match-wins (ordine array in `redirectMap.json5`), hit counter, preservazione query string. Pure middleware, intercetta `GET` e `HEAD` (parità RFC 9110 §9.3.2; su `HEAD` il redirect conta come hit). **`reloadRules()` è obbligatorio dopo ogni scrittura del file:** `loadRules()` mette in cache quando `debugMode` è 0, che è il default spedito — e il trabocchetto punta al contrario di come si immagina, perché con `debugMode: 1` ogni richiesta rilegge e un chiamante che l'ha dimenticato funziona in sviluppo. → [`plugins/urlRedirect/README.it.md`](./plugins/urlRedirect/README.it.md)
+- **adminUrlRedirect** — twin admin GUI (sezione `urlRedirectManagement`): statistiche d'uso, **regole inerti** (valide ma che `findMatch` salta per un'impostazione), editor JSON5 e form con **riordino** (l'ordine è la semantica: first-match-wins), **tester di percorso** che ricostruisce le catene di salti e i cicli indiretti che `detectLoops` non vede. → [`plugins/adminUrlRedirect/README.it.md`](./plugins/adminUrlRedirect/README.it.md) · [`EXPLAIN.it.md`](./plugins/adminUrlRedirect/EXPLAIN.it.md)
 - **adminBootstrapNavbar** — twin admin GUI (sezione `navbarsManagement`) per creare/editare/validare/preview i file navbar: editor JSON5, 5 template, file picker, soft-delete con backup. → [`plugins/adminBootstrapNavbar/README.md`](./plugins/adminBootstrapNavbar/README.md)
 
 > Scaffolding rapido di una navbar: skill `ital8cms-bootstrapNavbar-creator`.
@@ -490,6 +491,7 @@ Un **service plugin** che necessita di una UI di configurazione/gestione **DOVRE
 | `media` | `adminMedia` |
 | `analytics` | `adminAnalytics` |
 | `rateLimiter` | `adminRateLimiter` |
+| `urlRedirect` | `adminUrlRedirect` |
 
 **Divisione delle responsabilità:**
 
@@ -1726,7 +1728,7 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 
 ### File dei plugin
 
-Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md` (vedi i puntatori nelle sezioni dei plugin sopra). Utility core trasversali: `core/patternMatcher.js` (pattern matching condiviso — **le regex sono ancorate**, `^(?:corpo)$`: descrivono il path intero, per cercare « dovunque » servono i `.*` espliciti; i wildcard sono compilati in un passaggio unico, `**`→`.*` e `*`→`[^/]+`), `core/servingRootResolver.js` (isolamento path), `core/editJson5.js` (modifica chirurgica di chiavi JSON5 — update-only; da v3.33.0 sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti delle chiavi che non cambiano **sopravvivono**, e ciò che non è preservabile è dichiarato in `droppedComments`), `core/setJson5Key.js` (upsert di una chiave, anche annidata, preserva i commenti), `core/loadJson5.js`, `core/isAuthenticated.js` (definizione unica di « autenticato »: pretende flag **e** oggetto utente), `core/json5UpdateQueue.js` (leggi-modifica-scrivi serializzato per file + scrittura atomica), `core/logger.js`, `core/escapeHtml.js`, `core/sessionSecurity.js`, `core/accessDeniedError.js`, `core/processSafetyNet.js`.
+Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md` (vedi i puntatori nelle sezioni dei plugin sopra). Utility core trasversali: `core/patternMatcher.js` (pattern matching condiviso — **le regex sono ancorate**, `^(?:corpo)$`: descrivono il path intero, per cercare « dovunque » servono i `.*` espliciti; i wildcard sono compilati in un passaggio unico, `**`→`.*` e `*`→`[^/]+`), `core/servingRootResolver.js` (isolamento path), `core/editJson5.js` (modifica chirurgica di chiavi JSON5 — update-only; da v3.33.0 sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti delle chiavi che non cambiano **sopravvivono**, e ciò che non è preservabile è dichiarato in `droppedComments`), `core/setJson5Key.js` (upsert di una chiave, anche annidata, preserva i commenti), `core/loadJson5.js`, `core/isAuthenticated.js` (definizione unica di « autenticato »: pretende flag **e** oggetto utente), `core/json5UpdateQueue.js` (leggi-modifica-scrivi serializzato per file + scrittura atomica), `core/safeConfigWrite.js` (`readRaw`/`backup` a rotazione/`writeAtomic`: sostituire un config senza perderlo — **garantisce** l'atomicità della singola scrittura e il recupero dal backup, **non** la serializzazione fra scrittori, che è `json5UpdateQueue`; nato duplicato identico in `adminRateLimiter` e `adminCsrfProtection`, promosso quando `adminUrlRedirect` sarebbe stata la terza copia), `core/logger.js`, `core/escapeHtml.js`, `core/sessionSecurity.js`, `core/accessDeniedError.js`, `core/processSafetyNet.js`.
 
 ### Database
 
@@ -1866,8 +1868,8 @@ git push                       # Push to remote
 
 ---
 
-**Last Updated:** 2026-11-26
-**Version:** 2.20.0
+**Last Updated:** 2026-11-27
+**Version:** 2.20.1
 **Maintained By:** AI Assistant (based on codebase analysis)
 **Standard documentazione:** ital8doc v1-1 → [`docs/ITAL8DOC-latest.md`](./docs/ITAL8DOC-latest.md)
 

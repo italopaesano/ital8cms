@@ -1,0 +1,38 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+{
+  "schemaVersion": 1,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  "active": 1,
+  "weight": 6,
+
+  // Plugin admin — rilevato automaticamente dal prefisso "admin".
+  // Sezioni gestite (metadata UI in /core/admin/adminConfig.json5).
+  "adminSections": [
+    "urlRedirectManagement"
+  ],
+
+  // Plugin gemello di urlRedirect: dipende dal servizio (per le regole, le
+  // statistiche, la validazione e il tester), da bootstrap (UI) e simpleI18n
+  // (helper __() nei template).
+  "dependency": {
+    "urlRedirect": "^1.0.0",
+    "bootstrap": "^1.0.0",
+    "simpleI18n": "^1.0.0",
+  },
+  "nodeModuleDependency": {
+    // Per il parsing JSON5 delle stringhe che arrivano dall'editor
+    "json5": "^2.2.3",
+  },
+  "custom": {
+    // Intervallo (secondi) dell'auto-refresh della vista dati.
+    "autoRefreshSeconds": 10,
+
+    // Numero massimo di backup mantenuti per file di configurazione modificato.
+    "maxBackupsPerFile": 10,
+
+    // Quanti salti al massimo seguire quando il tester ricostruisce una catena
+    // di redirect. Oltre questo limite l'esito è dichiarato "truncated"
+    // invece di proseguire: una catena più lunga di così è un difetto da
+    // correggere, non un percorso da mappare.
+    "maxChainHops": 10,
+  }
+}

@@ -110,6 +110,44 @@ class HitCounter {
   }
 
   /**
+   * Clears every counter and persists the empty state.
+   *
+   * Exposed so that the admin GUI's "reset" goes THROUGH the counter instead of
+   * writing redirectHitCount.json5 itself. That file must keep a single writer:
+   * the flush timer started by _startFlushTimer() holds the authoritative state
+   * in memory, so an outside write would be silently overwritten at the next
+   * tick — and a second writer of a file someone else owns is the defect class
+   * that tests/unit/core/writerCensus.test.js exists for.
+   *
+   * @returns {number} How many counters were dropped
+   */
+  resetAll() {
+    const dropped = this.counters.size;
+    this.counters.clear();
+    this.dirty = true;
+    this.flush();
+    return dropped;
+  }
+
+  /**
+   * Drops the counter of a single "from" pattern.
+   *
+   * This is the orphan case: counters are keyed by the rule's "from" value, so
+   * renaming or deleting a rule leaves its history behind under a key no rule
+   * claims any more. The GUI lists those separately and this is how it forgets
+   * one.
+   *
+   * @param {string} fromPattern
+   * @returns {boolean} true if a counter existed and was dropped
+   */
+  forget(fromPattern) {
+    if (!this.counters.delete(fromPattern)) return false;
+    this.dirty = true;
+    this.flush();
+    return true;
+  }
+
+  /**
    * Stops the flush timer, performs a final flush, and removes shutdown handlers.
    */
   shutdown() {
@@ -182,8 +220,19 @@ class HitCounter {
   /**
    * Registers process event handlers for graceful shutdown.
    * Ensures counters are flushed before the process exits.
-   * Uses a module-level flag to avoid registering multiple listeners
-   * across multiple HitCounter instances (e.g., in tests).
+   *
+   * The guard flag is PER INSTANCE, not module-level — this doc comment used to
+   * claim the opposite, and the mismatch mattered: a module-level flag would
+   * mean the second counter never registers a handler and therefore never
+   * flushes on exit, silently losing its counts. Each instance needs its own
+   * handler, because each has its own file to write.
+   *
+   * The consequence to know: handlers are removed by shutdown(), so whoever
+   * creates a counter owns the job of shutting it down. In production that is
+   * trivial — there is exactly one, and reloadConfig() shuts the old one down
+   * before replacing it. It bites in TESTS, where many instances are created in
+   * one process: Node warns at eleven listeners. A test that calls init() must
+   * reach shutdown() too.
    */
   _registerShutdownHandlers() {
     if (this.shutdownRegistered) return;
