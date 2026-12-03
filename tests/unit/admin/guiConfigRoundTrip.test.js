@@ -96,6 +96,36 @@ const COPPIE = [
     },
   },
   {
+    gui: 'adminUrlRedirect',
+    sezione: 'rules (redirectMap)',
+    file: 'plugins/urlRedirect/redirectMap.json5',
+    giro: () => {
+      const { validate } = require('../../../plugins/urlRedirect/lib/configValidator');
+      // L'ordine degli argomenti è (regole, config) — l'inverso di rateLimiter,
+      // che prende (config, regole). Scambiarli non dà un errore: `config`
+      // verrebbe letto come se avesse `.redirects`, non lo ha, e la risposta
+      // sarebbe « missing or invalid "redirects" array » su un file sano.
+      const custom = loadJson5(vivo('plugins/urlRedirect/pluginConfig.json5')).custom;
+      const regole = loadJson5(vivo('plugins/urlRedirect/redirectMap.json5'));
+      return validate(regole, custom);
+    },
+    // NOTA DICHIARATA: sull'installazione spedita `redirects` è un array vuoto
+    // (gli esempi nel .default sono commentati), quindi questo giro presidia la
+    // FORMA DI PRIMO LIVELLO del file — che `schemaVersion` conviva con
+    // `redirects` senza che il validatore lo prenda per una regola, che è
+    // esattamente il difetto costato ad adminSeo/pageRules. Il contenuto delle
+    // regole è presidiato dai test del plugin, che le costruiscono apposta.
+  },
+  {
+    gui: 'adminUrlRedirect',
+    sezione: 'config (custom)',
+    file: 'plugins/urlRedirect/pluginConfig.json5 (custom)',
+    giro: () => {
+      const { validateConfig } = require('../../../plugins/urlRedirect/lib/configValidator');
+      return validateConfig(loadJson5(vivo('plugins/urlRedirect/pluginConfig.json5')).custom);
+    },
+  },
+  {
     gui: 'adminAnalytics',
     sezione: 'analyticsSettings',
     file: 'plugins/analytics/pluginConfig.json5 (custom)',

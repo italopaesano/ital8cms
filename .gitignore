@@ -32,6 +32,7 @@ themes/*/node_modules/
 /core/admin/webPages/rateLimiterManagement
 /core/admin/webPages/csrfManagement
 /core/admin/webPages/sentinelManagement
+/core/admin/webPages/urlRedirectManagement
 
 # Auto-generated runtime data
 /plugins/urlRedirect/redirectHitCount.json5
@@ -55,7 +56,16 @@ themes/*/node_modules/
 /plugins/adminAccessControl/accessControl.json5
 /plugins/rateLimiter/protectedRoutes.json5
 /plugins/sentinel/sentinelRules.json5
+# adminBootstrapNavbar committa il .gitkeep della sua cartella backups/ (gli
+# altri due sotto non lo fanno: core/safeConfigWrite.js la crea da sé al primo
+# backup, quindi per loro un .gitkeep sarebbe solo decorativo). Un `backups/`
+# secco ignorerebbe anche IL .gitkeep stesso — git non scende in una cartella
+# esclusa nemmeno per onorare un `!` più sotto — quindi qui ci vuole la stessa
+# forma di /www/* + !/www/.gitkeep: ignora il CONTENUTO, non la cartella.
+/plugins/adminBootstrapNavbar/backups/*
+!/plugins/adminBootstrapNavbar/backups/.gitkeep
 /plugins/adminSentinel/backups/
+/plugins/adminUrlRedirect/backups/
 /plugins/adminUsers/userAccount.json5
 /plugins/adminUsers/userRole.json5
 

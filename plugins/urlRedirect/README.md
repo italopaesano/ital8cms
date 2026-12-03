@@ -1,3 +1,5 @@
+<!-- ital8doc v1-1 · tipo: README · lang: en · rev: 2 -->
+> 🌐 English edition. The Italian reference edition is [`README.it.md`](./README.it.md).
 # urlRedirect Plugin
 
 URL redirect plugin for site migrations. Manages 301 (permanent) and 302 (temporary) redirects based on a JSON5 configuration file.
@@ -191,7 +193,9 @@ Counters are accumulated in memory and flushed to disk periodically (configurabl
 
 ### Redirect Chains
 
-If `/a` → `/b` and `/b` → `/c`, the plugin does **single hop** only: it redirects to `/b`. The browser then makes a new request and gets redirected to `/c`. This is simpler and more predictable. Loop detection at boot warns about direct loops (A→B→A).
+If `/a` → `/b` and `/b` → `/c`, the plugin does **single hop** only: it redirects to `/b`. The browser then makes a new request and gets redirected to `/c`. This is simpler and more predictable.
+
+Boot-time loop detection only warns about **direct** loops between exact rules (A→B→A). It cannot see `A→B→C→A`, nor the quieter problem of a long 301 chain — nothing in the rule file looks wrong when you read it. To walk a path hop by hop and get the reason the walk stopped (`settled` / `loop` / `blocked` / `external` / `truncated`), use `followRedirects()` from `lib/redirectMatcher.js`, or `testPath()` on the shared object, which includes the chain in its answer. The admin GUI surfaces both.
 
 ### Query String Preservation
 
@@ -245,12 +249,39 @@ The plugin exposes data to other plugins via `getObjectToShareToOthersPlugin()`:
 ```javascript
 const urlRedirectApi = pluginSys.getSharedObject('urlRedirect');
 
-urlRedirectApi.getRedirectRules();  // Array of all loaded rules
-urlRedirectApi.getHitCounts();      // Hit count data (object)
-urlRedirectApi.getRuleCount();      // Number of loaded rules
+// ── Read ──
+urlRedirectApi.getRedirectRules();   // Array of all loaded rules
+urlRedirectApi.getHitCounts();       // Hit count data (object)
+urlRedirectApi.getRuleCount();       // Number of loaded rules
+urlRedirectApi.getConfig();          // Copy of the live `custom` block
+urlRedirectApi.getRulesWithStatus(); // Rules + { index, inert: {reason, setting}|null }
+
+// ── Validation (the same one that runs at boot, on the real file) ──
+urlRedirectApi.validateRules(parsedRedirectMap); // → { valid, errors, warnings, validRules }
+urlRedirectApi.validateConfig(candidateCustom);  // → { valid, errors, warnings }
+
+// ── Hot reload ──
+urlRedirectApi.reloadRules();    // → rule count. MANDATORY after writing redirectMap.json5
+urlRedirectApi.reloadConfig();   // → { ruleCount, hitCounter }
+
+// ── Diagnostics ──
+urlRedirectApi.testPath('/old-page', 'page=2');  // what the running site would do
+                                                 // includes the multi-hop `chain`
+
+// ── Counters (writes stay with their owner, HitCounter) ──
+urlRedirectApi.resetHitCounts();          // → how many were dropped
+urlRedirectApi.forgetHitCount('/old');    // → boolean
 ```
 
-Useful for a future admin plugin that manages redirects visually.
+> ⚠️ **`reloadRules()` is not optional after a write.** `loadRules()` caches
+> after the first read whenever `debugMode` is 0 — the shipped default — so a
+> rule saved to disk without a reload leaves the running site serving the rules
+> it read at boot. The trap points the opposite way to intuition: with
+> `debugMode: 1` every request re-reads, so a caller that forgot the reload
+> looks correct in development and breaks only on default installs.
+
+The admin GUI built on this API is the twin plugin
+[`adminUrlRedirect`](../adminUrlRedirect/README.md).
 
 ## Tests
 
@@ -258,7 +289,7 @@ Useful for a future admin plugin that manages redirects visually.
 npx jest tests/unit/urlRedirect/ --verbose
 ```
 
-4 test files, 113 tests:
+4 test files, 133 tests:
 
 | File | Covers |
 |------|--------|

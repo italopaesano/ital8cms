@@ -132,7 +132,12 @@ function matchRegex(urlPath, from, config) {
  * @returns {string} Final destination URL
  */
 function buildDestination(toPattern, captured, matchType) {
-  if (matchType === 'exact' || !captured) {
+  // `captured` can legitimately be an empty string (a single-segment wildcard
+  // matching zero characters, e.g. "/blog/*" against "/blog/"). `!captured` is
+  // true for "" too, so it used to fall through to this early return and leave
+  // the literal "*" in the destination instead of substituting the (empty)
+  // capture. Only "no capture at all" should take this path.
+  if (matchType === 'exact' || captured === null || captured === undefined) {
     return toPattern;
   }
 
@@ -210,6 +215,106 @@ function findMatch(urlPath, rules, config) {
 }
 
 /**
+ * Strips query string and fragment from a destination, leaving the path.
+ *
+ * Needed when re-feeding a destination into findMatch(): the matcher compares
+ * against ctx.path, which never carries "?" or "#".
+ *
+ * @param {string} destination
+ * @returns {string}
+ */
+function pathOfDestination(destination) {
+  return destination.split('#')[0].split('?')[0];
+}
+
+/**
+ * Follows a path through the rules hop by hop, the way a browser would.
+ *
+ * Why this exists. detectLoops() in configValidator only catches the DIRECT
+ * loop "A→B, B→A", and only between exact rules. It cannot see "A→B→C→A", nor
+ * the far more common and quieter problem: a chain of 301s. Every extra hop is
+ * a full round trip for the visitor, and search engines treat long chains as a
+ * ranking cost — but nothing in the rule file looks wrong when you read it, so
+ * the chain is only visible by walking it.
+ *
+ * The walk stops for a reason, and the reason is reported rather than implied:
+ *
+ *   'settled'   no rule matches the current path — this is the normal end
+ *   'loop'      a path came back around; following further would never end
+ *   'blocked'   the hop is an external URL and allowExternalRedirects is false,
+ *               so the middleware calls next() instead of redirecting
+ *   'external'  the hop leaves this site; we cannot know what happens next
+ *   'truncated' maxHops reached and a rule still matches
+ *
+ * @param {string} urlPath - Starting path
+ * @param {Array} rules - Validated redirect rules (same array findMatch takes)
+ * @param {object} config - Plugin custom config
+ * @param {number} [maxHops=10] - Safety bound on the walk
+ * @returns {{ hops: Array, endedBecause: string, finalPath: string }}
+ */
+function followRedirects(urlPath, rules, config, maxHops = 10) {
+  const hops = [];
+  const visited = new Set();
+  let current = urlPath;
+
+  for (;;) {
+    if (visited.has(current)) {
+      return { hops, endedBecause: 'loop', finalPath: current };
+    }
+    visited.add(current);
+
+    const match = findMatch(current, rules, config);
+    if (!match) {
+      return { hops, endedBecause: 'settled', finalPath: current };
+    }
+
+    const external = isExternalUrl(match.destination);
+    const blocked = external && !config.allowExternalRedirects;
+
+    hops.push({
+      fromPath: current,
+      ruleFrom: match.rule.from,
+      ruleIndex: rules.indexOf(match.rule),
+      matchType: match.matchType,
+      destination: match.destination,
+      type: match.rule.type,
+      blocked,
+    });
+
+    // A blocked external redirect is not a redirect at all: the middleware
+    // falls through to next(). Treat it as the end of the walk, not a hop
+    // the visitor would follow.
+    if (blocked) {
+      return { hops, endedBecause: 'blocked', finalPath: current };
+    }
+    if (external) {
+      return { hops, endedBecause: 'external', finalPath: match.destination };
+    }
+
+    current = pathOfDestination(match.destination);
+
+    if (hops.length >= maxHops) {
+      // A cycle whose length equals exactly maxHops would otherwise be
+      // misreported: `current` already sits in `visited` (it is where the
+      // walk started, or an earlier hop), and the NEXT pass through the loop
+      // is the one that would normally catch that with the check at the top
+      // — but this return happens first and preempts it. Checking `visited`
+      // here is the same test, just run one step earlier instead of waiting
+      // for an iteration that would never come.
+      if (visited.has(current)) {
+        return { hops, endedBecause: 'loop', finalPath: current };
+      }
+      const stillMatching = findMatch(current, rules, config) !== null;
+      return {
+        hops,
+        endedBecause: stillMatching ? 'truncated' : 'settled',
+        finalPath: current,
+      };
+    }
+  }
+}
+
+/**
  * Appends the original query string to the destination URL.
  *
  * @param {string} destination - The destination URL
@@ -225,6 +330,8 @@ function appendQueryString(destination, queryString) {
 
 module.exports = {
   findMatch,
+  followRedirects,
+  pathOfDestination,
   normalizePath,
   normalizeFrom,
   matchWildcard,

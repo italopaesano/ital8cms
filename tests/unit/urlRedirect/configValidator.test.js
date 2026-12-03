@@ -2,7 +2,14 @@
  * Unit tests for urlRedirect/lib/configValidator.js
  */
 
-const { validate, hasWildcard, isRegexPattern, isExternalUrl } = require('../../../plugins/urlRedirect/lib/configValidator');
+const {
+  validate,
+  hasWildcard,
+  isRegexPattern,
+  isExternalUrl,
+  explainInert,
+  shadowedIndices,
+} = require('../../../plugins/urlRedirect/lib/configValidator');
 
 // ── Helper: default config ──
 function defaultConfig(overrides = {}) {
@@ -302,5 +309,72 @@ describe('validate', () => {
       to: '/new',
       type: 302,
     });
+  });
+});
+
+// ══════════════════════════════════════════
+// shadowedIndices
+// ══════════════════════════════════════════
+
+describe('shadowedIndices', () => {
+  test('flags every rule after the first with a given "from"', () => {
+    const rules = [
+      { from: '/old', to: '/new1' },
+      { from: '/old', to: '/new2' },
+      { from: '/old', to: '/new3' },
+    ];
+    expect(shadowedIndices(rules)).toEqual(new Set([1, 2]));
+  });
+
+  test('empty set when no "from" repeats', () => {
+    const rules = [{ from: '/a', to: '/x' }, { from: '/b', to: '/y' }];
+    expect(shadowedIndices(rules)).toEqual(new Set());
+  });
+
+  test('ignores rules with a non-string "from" instead of throwing', () => {
+    const rules = [{ from: 123, to: '/x' }, { to: '/y' }];
+    expect(shadowedIndices(rules)).toEqual(new Set());
+  });
+});
+
+// ══════════════════════════════════════════
+// explainInert
+// ══════════════════════════════════════════
+
+describe('explainInert', () => {
+  test('a shadowed duplicate is inert regardless of config flags', () => {
+    const rule = { from: '/old', to: '/new2' };
+    // Every flag that could otherwise disable something is wide open: the
+    // shadowing is the only reason this rule is dead, and it must win.
+    expect(explainInert(rule, defaultConfig(), true)).toEqual({
+      reason: 'shadowedDuplicate',
+      setting: null,
+    });
+  });
+
+  test('a rule that is NOT shadowed falls through to the config-flag checks', () => {
+    const rule = { from: 'regex:^/x$', to: '/y' };
+    expect(explainInert(rule, defaultConfig({ enableRegex: false }), false)).toEqual({
+      reason: 'regexDisabled',
+      setting: 'enableRegex',
+    });
+  });
+
+  test('live rule (not shadowed, no flag disables it) returns null', () => {
+    const rule = { from: '/a', to: '/b' };
+    expect(explainInert(rule, defaultConfig(), false)).toBeNull();
+  });
+
+  test('end-to-end: the SECOND of two duplicate "from" rules is the one marked inert', () => {
+    // Mirrors how urlRedirect/main.js calls this: shadowedIndices() once over
+    // the whole array, then explainInert() per rule with that rule's flag.
+    const rules = [
+      { from: '/old', to: '/new1' },
+      { from: '/old', to: '/new2' },
+    ];
+    const shadowed = shadowedIndices(rules);
+    const statuses = rules.map((r, i) => explainInert(r, defaultConfig(), shadowed.has(i)));
+    expect(statuses[0]).toBeNull();
+    expect(statuses[1]).toEqual({ reason: 'shadowedDuplicate', setting: null });
   });
 });

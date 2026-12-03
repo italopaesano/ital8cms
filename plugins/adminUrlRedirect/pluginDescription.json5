@@ -1,0 +1,9 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+{
+  "name": "adminUrlRedirect",
+  "version": "1.0.0",
+  "description": "Admin GUI (twin plugin) for the urlRedirect service: hit statistics, inert-rule detection, raw JSON5 editor, structured rule form with reordering, and a path tester that explains redirect chains.",
+  "author": "Italo Paesano",
+  "email": "italopaesano@protonmail.com",
+  "license": "ISC",
+}

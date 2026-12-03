@@ -1,0 +1,76 @@
+/*
+ * urlRedirect-admin.css — stile della sezione urlRedirectManagement.
+ *
+ * Tiene il minimo indispensabile: tutto il resto è Bootstrap 5 del tema admin.
+ */
+
+.ur-admin .kpi-card {
+  border-left: 3px solid var(--bs-primary);
+}
+
+.ur-admin .kpi-label {
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  font-size: .72rem;
+}
+
+/* Il codice — pattern, destinazioni, il file — in monospazio e non a capo. */
+.ur-admin .ur-code,
+.ur-admin code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .86rem;
+}
+
+.ur-admin textarea.ur-code {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  tab-size: 2;
+}
+
+/*
+ * Le regole inerti vanno distinte a colpo d'occhio: sono nel file, sembrano
+ * attive, e non scatteranno mai. Smorzate e con una barra d'avviso a sinistra,
+ * perché l'occhio le separi dalle altre senza dover leggere il badge.
+ */
+.ur-admin tr.ur-inert {
+  opacity: .62;
+  box-shadow: inset 3px 0 0 0 var(--bs-warning);
+}
+
+/* Badge del tipo di pattern: tre colori stabili, così si riconoscono a vista. */
+.ur-admin .ur-badge-exact    { background: var(--bs-secondary-bg); color: var(--bs-secondary-color); }
+.ur-admin .ur-badge-wildcard { background: var(--bs-info-bg-subtle); color: var(--bs-info-text-emphasis); }
+.ur-admin .ur-badge-regex    { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
+
+.ur-admin .ur-badge-exact,
+.ur-admin .ur-badge-wildcard,
+.ur-admin .ur-badge-regex {
+  font-size: .68rem;
+  font-weight: 500;
+  padding: .18em .45em;
+  border-radius: .25rem;
+  vertical-align: middle;
+}
+
+/* La catena di salti: una lista numerata compatta, un salto per riga. */
+.ur-admin .ur-chain {
+  padding-left: 1.3rem;
+}
+.ur-admin .ur-chain li {
+  margin-bottom: .2rem;
+}
+
+.ur-admin .ur-test-detail th {
+  white-space: nowrap;
+}
+
+/* Nel form le colonne dei pattern prendono tutto lo spazio che resta. */
+.ur-admin .ur-form-table input.ur-from,
+.ur-admin .ur-form-table input.ur-to {
+  min-width: 10rem;
+}
+
+.ur-admin .ur-view {
+  border-top-left-radius: 0;
+}

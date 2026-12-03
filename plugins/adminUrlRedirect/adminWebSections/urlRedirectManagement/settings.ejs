@@ -1,0 +1,79 @@
+<%- include( passData.themeSys.getThemePartPath( 'head.ejs', passData ) ) %>
+<link rel="stylesheet" href="/<%= passData.adminPrefix %>/urlRedirectManagement/urlRedirect-admin.css">
+<%- include( passData.themeSys.getThemePartPath( 'header.ejs', passData ) ) %>
+
+<div class="container mt-4 ur-admin">
+
+  <ul class="nav nav-pills mb-3 ur-nav">
+    <li class="nav-item"><a class="nav-link" href="/<%= passData.adminPrefix %>/urlRedirectManagement/index.ejs"><%= __({it: 'Panoramica', en: 'Overview'}, passData.ctx) %></a></li>
+    <li class="nav-item"><a class="nav-link" href="/<%= passData.adminPrefix %>/urlRedirectManagement/rules.ejs"><%= __({it: 'Regole', en: 'Rules'}, passData.ctx) %></a></li>
+    <li class="nav-item"><a class="nav-link active" href="/<%= passData.adminPrefix %>/urlRedirectManagement/settings.ejs"><%= __({it: 'Impostazioni', en: 'Settings'}, passData.ctx) %></a></li>
+  </ul>
+
+  <h3 class="mb-3">⚙️ <%= __({it: 'Impostazioni di urlRedirect', en: 'urlRedirect settings'}, passData.ctx) %></h3>
+
+  <div id="globalAlert" class="alert d-none" role="alert"></div>
+
+  <div id="disabledBanner" class="alert alert-warning d-none">
+    <%= __({
+      it: 'Il plugin urlRedirect è disattivato: le modifiche non possono essere validate né applicate.',
+      en: 'The urlRedirect plugin is disabled: changes cannot be validated or applied.'
+    }, passData.ctx) %>
+  </div>
+
+  <!--
+    Tre di queste impostazioni non cambiano solo COME si cercano le regole: ne
+    rendono alcune INERTI. Spegnere enableRegex non cancella le regole regex,
+    le fa saltare al momento del match — restano nel file e non scattano più.
+    La panoramica le marca, ma la cosa va detta anche qui, dov'è il gesto che
+    la provoca.
+  -->
+  <div class="alert alert-info">
+    <strong>ℹ️ <%= __({it: 'Alcune impostazioni rendono inerti delle regole.', en: 'Some settings make rules inert.'}, passData.ctx) %></strong>
+    <%= __({
+      it: 'Spegnere enableRegex, enablePatternMatching o allowExternalRedirects non rimuove le regole corrispondenti: le lascia nel file e impedisce loro di scattare. Dopo il salvataggio controlla la Panoramica, che le elenca marcate come inerti.',
+      en: 'Turning off enableRegex, enablePatternMatching or allowExternalRedirects does not remove the matching rules: it leaves them in the file and stops them firing. After saving, check the Overview, which lists them flagged as inert.'
+    }, passData.ctx) %>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <p class="text-muted small">
+        <%= __({
+          it: 'Questo è il blocco custom di pluginConfig.json5 del servizio. Il salvataggio sostituisce soltanto quel blocco: il resto del file, commenti compresi, resta intatto. Le modifiche si applicano subito, senza riavvio.',
+          en: 'This is the service\'s custom block of pluginConfig.json5. Saving replaces only that block: the rest of the file, comments included, is left untouched. Changes apply immediately, with no restart.'
+        }, passData.ctx) %>
+      </p>
+
+      <textarea id="configEditor" class="form-control ur-code" rows="20" spellcheck="false"></textarea>
+
+      <div id="validationResult" class="mt-3 d-none"></div>
+
+      <div class="d-flex gap-2 flex-wrap mt-3">
+        <button id="btnValidate" class="btn btn-outline-secondary btn-sm">
+          ✓ <%= __({it: 'Valida senza salvare', en: 'Validate without saving'}, passData.ctx) %>
+        </button>
+        <button id="btnReload" class="btn btn-outline-secondary btn-sm">
+          ⟳ <%= __({it: 'Ricarica da disco', en: 'Reload from disk'}, passData.ctx) %>
+        </button>
+        <button id="btnSave" class="btn btn-primary btn-sm ms-auto">
+          💾 <%= __({it: 'Salva e applica', en: 'Save and apply'}, passData.ctx) %>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const apiPrefix = '<%= passData.apiPrefix %>';
+  const i18n = {
+    valid: '<%= __({it: "Nessun errore.", en: "No errors."}, passData.ctx) %>',
+    saved: '<%= __({it: "Impostazioni salvate e applicate. Regole attive:", en: "Settings saved and applied. Active rules:"}, passData.ctx) %>',
+    errors: '<%= __({it: "Errori", en: "Errors"}, passData.ctx) %>',
+    warnings: '<%= __({it: "Avvisi", en: "Warnings"}, passData.ctx) %>'
+  };
+</script>
+<script src="/<%= passData.adminPrefix %>/urlRedirectManagement/settings-editor.js"></script>
+
+<%- include( passData.themeSys.getThemePartPath( 'footer.ejs', passData ) ) %>

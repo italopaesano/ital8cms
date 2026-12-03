@@ -18,7 +18,7 @@ const path = require('path');
 const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
 const editJson5 = require('../../core/editJson5');
-const configFileManager = require('./lib/configFileManager');
+const safeConfigWrite = require('../../core/safeConfigWrite');
 
 const pluginName = path.basename(__dirname);
 
@@ -221,7 +221,7 @@ module.exports = {
           try {
             // editJson5 sostituisce SOLO il blocco "custom", preservando il resto
             // del file (active/isInstalled/weight/dependency e i loro commenti).
-            configFileManager.backup(file, backupDir(), maxBackups);
+            safeConfigWrite.backup(file, backupDir(), maxBackups);
             await editJson5(file, 'custom', parsed);
             csrf.reloadConfig(); // hot-reload della policy CSRF
           } catch (e) {
