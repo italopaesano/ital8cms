@@ -19,5 +19,15 @@
       reason:
         "Il merge additivo aggiunge `sections.sentinelManagement` (è una chiave  nuova, e la traversata ricorsiva la vede), ma NON tocca gli array:  `menuOrder` è un array, e senza questo script la sezione esisterebbe nel  config vivo senza comparire nel menu, perché adminSystem costruisce il  menu iterando proprio menuOrder. È lo stesso difetto emerso in v2.70.1  con le regole di accessControl, qui colto prima che arrivasse in  produzione. Lo script si limita ad accodare la voce se manca: è  idempotente e non riordina le voci già presenti, così una  personalizzazione dell'ordine fatta dall'amministratore sopravvive.",
     },
+    {
+      from: 2,
+      to: 3,
+      title: "Sezione admin dei redirect URL nel menu",
+      automatic: true,
+      script: "from-v2-to-v3.js",
+      touches: ["adminConfig.json5"],
+      reason:
+        "Stessa causa dello step v1 → v2, per la sezione `urlRedirectManagement`  del nuovo plugin `adminUrlRedirect`. Il merge additivo porta da solo  `sections.urlRedirectManagement`, ma `menuOrder` è un array e il merge  tratta gli array come valori. Misurato su getMenuSections() in  core/admin/adminSystem.js: itera soltanto menuOrder e non ha fallback per  le sezioni che non vi compaiono, quindi senza questo script la sezione  sarebbe raggiungibile per URL e invisibile nel pannello — un difetto  silenzioso, senza errori né log. Lo script accoda la voce se manca: è  idempotente e non riordina le voci già presenti.",
+    },
   ],
 }

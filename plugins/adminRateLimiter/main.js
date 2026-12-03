@@ -18,7 +18,7 @@ const path = require('path');
 const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
 const editJson5 = require('../../core/editJson5');
-const configFileManager = require('./lib/configFileManager');
+const safeConfigWrite = require('../../core/safeConfigWrite');
 
 const pluginName = path.basename(__dirname);
 
@@ -182,7 +182,7 @@ module.exports = {
           }
           let content = '';
           try {
-            content = configFileManager.readRaw(path.join(folder, 'protectedRoutes.json5'));
+            content = safeConfigWrite.readRaw(path.join(folder, 'protectedRoutes.json5'));
           } catch (e) {
             content = '';
           }
@@ -255,8 +255,8 @@ module.exports = {
           }
           const file = path.join(folder, 'protectedRoutes.json5');
           try {
-            configFileManager.backup(file, backupDir(), maxBackups);
-            configFileManager.writeAtomic(file, content);
+            safeConfigWrite.backup(file, backupDir(), maxBackups);
+            safeConfigWrite.writeAtomic(file, content);
             rl.reloadRules();
           } catch (e) {
             ctx.status = 500;
@@ -356,7 +356,7 @@ module.exports = {
           try {
             // editJson5 sostituisce SOLO il blocco "custom", preservando il resto
             // del file (active/isInstalled/weight/dependency e i loro commenti).
-            configFileManager.backup(file, backupDir(), maxBackups);
+            safeConfigWrite.backup(file, backupDir(), maxBackups);
             await editJson5(file, 'custom', parsed);
             rl.reloadConfig(); // hot-reload di defaults + enforcement
           } catch (e) {

@@ -1,6 +1,6 @@
 // This file follows the JSON5 standard - comments and trailing commas are supported
 {
-  "schemaVersion": 2,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  "schemaVersion": 3,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
   "version": "1.0.0",
 
   // Sezioni dell'interfaccia admin
@@ -150,6 +150,16 @@
       "label": "Protezione CSRF",
       "icon": "🔏",
       "description": "Monitoraggio blocchi CSRF, simulatore di richiesta e impostazioni della protezione anti cross-site request forgery"
+    },
+
+    "urlRedirectManagement": {
+      "type": "plugin",
+      "plugin": "adminUrlRedirect",
+      "enabled": true,
+      "required": false,
+      "label": "Redirect URL",
+      "icon": "↪️",
+      "description": "Statistiche d'uso dei redirect, regole inerti, editor JSON5 e form con riordino, tester di percorso con le catene di salti"
     }
   },
 
@@ -169,7 +179,8 @@
     "analyticsSettings",
     "rateLimiterManagement",
     "sentinelManagement",
-    "csrfManagement"
+    "csrfManagement",
+    "urlRedirectManagement"
   ],
 
   // Servizi forniti da plugin (backend)

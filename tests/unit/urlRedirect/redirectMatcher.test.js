@@ -4,6 +4,7 @@
 
 const {
   findMatch,
+  followRedirects,
   normalizePath,
   normalizeFrom,
   matchWildcard,
@@ -199,6 +200,21 @@ describe('buildDestination', () => {
   test('wildcard with no * in destination returns as-is', () => {
     expect(buildDestination('/fixed-page', 'captured', 'wildcard')).toBe('/fixed-page');
   });
+
+  test('wildcard with EMPTY captured segment substitutes "", not the literal *', () => {
+    // captured === '' is falsy, same as null — but it means "matched zero
+    // characters", not "no match". Treating it like null leaves a literal "*"
+    // in the destination (e.g. "/articles/*" for a request to "/blog/").
+    expect(buildDestination('/articles/*', '', 'wildcard')).toBe('/articles/');
+  });
+
+  test('recursive wildcard with EMPTY captured path substitutes "", not **', () => {
+    expect(buildDestination('/help/**', '', 'wildcard')).toBe('/help/');
+  });
+
+  test('null captured (no match at all) still returns the pattern unchanged', () => {
+    expect(buildDestination('/fixed', null, 'wildcard')).toBe('/fixed');
+  });
 });
 
 // ══════════════════════════════════════════
@@ -315,5 +331,100 @@ describe('findMatch', () => {
   test('returns null for empty rules array', () => {
     const result = findMatch('/any-path', [], defaultConfig());
     expect(result).toBeNull();
+  });
+
+  test('wildcard matching an empty segment produces a clean destination, no literal *', () => {
+    const emptyCaptureRules = [{ from: '/blog*', to: '/articles*', type: 301 }];
+    const result = findMatch('/blog', emptyCaptureRules, defaultConfig());
+    expect(result).not.toBeNull();
+    expect(result.destination).toBe('/articles');
+  });
+});
+
+// ══════════════════════════════════════════
+// followRedirects
+// ══════════════════════════════════════════
+
+describe('followRedirects', () => {
+  test('settled: walks until no rule matches', () => {
+    const rules = [
+      { from: '/a', to: '/b', type: 301 },
+      { from: '/b', to: '/c', type: 301 },
+    ];
+    const result = followRedirects('/a', rules, defaultConfig());
+    expect(result.endedBecause).toBe('settled');
+    expect(result.finalPath).toBe('/c');
+    expect(result.hops).toHaveLength(2);
+  });
+
+  test('loop: an indirect cycle A→B→C→A is detected (detectLoops cannot see this)', () => {
+    const rules = [
+      { from: '/a', to: '/b', type: 301 },
+      { from: '/b', to: '/c', type: 301 },
+      { from: '/c', to: '/a', type: 301 },
+    ];
+    const result = followRedirects('/a', rules, defaultConfig());
+    expect(result.endedBecause).toBe('loop');
+  });
+
+  test('blocked: an external destination with allowExternalRedirects:false stops the walk', () => {
+    const rules = [{ from: '/shop', to: 'https://shop.example.com', type: 301 }];
+    const result = followRedirects('/shop', rules, defaultConfig({ allowExternalRedirects: false }));
+    expect(result.endedBecause).toBe('blocked');
+  });
+
+  test('external: an allowed external destination ends the walk there', () => {
+    const rules = [{ from: '/shop', to: 'https://shop.example.com', type: 301 }];
+    const result = followRedirects('/shop', rules, defaultConfig({ allowExternalRedirects: true }));
+    expect(result.endedBecause).toBe('external');
+    expect(result.finalPath).toBe('https://shop.example.com');
+  });
+
+  test('respects an explicit maxHops lower than the chain length', () => {
+    const rules = [1, 2, 3, 4, 5].map((i) => ({ from: `/a${i}`, to: `/a${i + 1}`, type: 301 }));
+    const result = followRedirects('/a1', rules, defaultConfig(), 2);
+    expect(result.endedBecause).toBe('truncated');
+    expect(result.hops).toHaveLength(2);
+  });
+
+  test('defaults to 10 hops when maxHops is omitted', () => {
+    const rules = Array.from({ length: 12 }, (_, i) => ({ from: `/a${i}`, to: `/a${i + 1}`, type: 301 }));
+    const result = followRedirects('/a0', rules, defaultConfig());
+    expect(result.endedBecause).toBe('truncated');
+    expect(result.hops).toHaveLength(10);
+  });
+
+  test('a cycle whose length EQUALS maxHops is reported as loop, not truncated', () => {
+    // The maxHops cutoff used to be checked before the next pass's "have we
+    // seen this path?" check would catch the exact same thing — so a cycle
+    // that takes exactly maxHops steps to come back around looked identical
+    // to a long chain that simply ran out of hop budget. They are not the
+    // same: one is infinite, the other might just settle on hop 11.
+    const rules = Array.from({ length: 10 }, (_, i) => ({
+      from: `/a${i + 1}`,
+      to: `/a${((i + 1) % 10) + 1}`,
+      type: 301,
+    }));
+    const result = followRedirects('/a1', rules, defaultConfig(), 10);
+    expect(result.endedBecause).toBe('loop');
+    expect(result.finalPath).toBe('/a1');
+  });
+
+  test('a cycle LONGER than maxHops is still truncated (not yet proven a loop)', () => {
+    const rules = Array.from({ length: 15 }, (_, i) => ({
+      from: `/c${i}`,
+      to: `/c${(i + 1) % 15}`,
+      type: 301,
+    }));
+    const result = followRedirects('/c0', rules, defaultConfig(), 10);
+    expect(result.endedBecause).toBe('truncated');
+    expect(result.hops).toHaveLength(10);
+  });
+
+  test('a straight (non-cyclic) chain longer than maxHops is truncated, not loop', () => {
+    const rules = Array.from({ length: 15 }, (_, i) => ({ from: `/s${i}`, to: `/s${i + 1}`, type: 301 }));
+    const result = followRedirects('/s0', rules, defaultConfig(), 10);
+    expect(result.endedBecause).toBe('truncated');
+    expect(result.hops).toHaveLength(10);
   });
 });
