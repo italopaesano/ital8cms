@@ -43,7 +43,7 @@ Before writing any file, gather these inputs from the user. **Do not guess.** Al
 7. **npm dependency model** (optional) — most themes only need `ejs` (already a root dependency, kept in `nodeModuleDependency` for the boot check). Ask **only if** the theme pulls extra npm packages of its own; if so, pick a model (same hybrid per-package model as plugins — see [`docs/self-update.it.md`](../../../docs/self-update.it.md)):
    - **self-contained** — the theme ships its own `package.json`; packages install into `themes/<name>/node_modules` (git-ignored, resolved theme-local first). Keep those packages **out** of `nodeModuleDependency`.
    - **legacy** — declare the packages in `themeConfig.default.json5 → nodeModuleDependency` (installed at root); this is what the default template does for `ejs`.
-   If no extra packages: leave the default `nodeModuleDependency: { ejs: "^6.0.0" }` and don't create a `package.json`.
+   If no extra packages: leave the default `nodeModuleDependency: { ejs: ">=7.0.0" }` and don't create a `package.json`.
 
 ## Conventions to enforce
 
@@ -108,7 +108,7 @@ lifecycle ([`docs/decisions/config-lifecycle.it.md`](../../../docs/decisions/con
     bootstrap: "^1.0.0",
   },
   nodeModuleDependency: {
-    ejs: "^6.0.0",
+    ejs: ">=7.0.0",
   },
 }
 ```

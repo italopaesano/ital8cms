@@ -24,6 +24,7 @@ npm run cli -- reserved start      # superficie riservata raggiungibile (nessun 
 npm run cli -- reserved stop       # superficie riservata: 404 su tutto (nessun riavvio)
 npm run cli -- publicOnly on       # assetto "sito vetrina" (riavvia)
 npm run cli -- publicOnly off      # ritorno all'assetto normale (riavvia)
+npm run cli -- idle                # si può riavviare la macchina adesso? (sola lettura)
 npm run cli -- reset <target>      # reset config di un plugin/tema ai default
 npm run cli -- migrate <target>    # applica le migrazioni di config pendenti
 ```
@@ -547,6 +548,61 @@ forniti dal pacchetto.
 
 > Standard completo (struttura della cartella, formato di `migrations.json5`,
 > contratto degli script): [`decisions/config-migrations.it.md`](./decisions/config-migrations.it.md).
+
+## `idle` (il sito è abbastanza quieto da riavviare?)
+
+Comando di **sola lettura**: non tocca config, non scrive stato, non riavvia
+nulla. Risponde e basta. Serve a un riavvio **non presidiato** della macchina —
+tipicamente un'unità systemd che deve attivare un aggiornamento già costruito —
+e la decisione, il privilegio e la finestra oraria restano a chi chiede.
+
+Richiede il plugin **`idleWatch`** installato e attivo
+([`plugins/idleWatch/README.it.md`](../plugins/idleWatch/README.it.md)).
+
+```bash
+npm run cli -- idle
+```
+
+```
+✗ rinvio — richiesta ancora in corso: /media/catalogo-2026.pdf da 6m 52s
+   quiete: 38m 4s · admin: 6h 12m 1s · in volo: 1 · processo su da: 3g
+```
+
+### I tre codici d'uscita
+
+**Sono il punto del comando**, perché `ExecCondition=` di systemd legge il
+codice d'uscita e nient'altro.
+
+| Exit | Significato | Azione attesa dal chiamante |
+|---|---|---|
+| **0** | via libera: sito quieto, niente in volo, nessun lavoro interno | riavviare |
+| **1** | rinvia: un veto è scattato, e il motivo è su stdout | riprovare più tardi |
+| **3** | nessuno ha risposto | **guardare perché**, vedi sotto |
+
+Il `3` **non è un rifiuto**, e tenerlo separato dal `1` è deliberato. Copre due
+situazioni opposte, che `--json` distingue nel campo `error`:
+
+| `error` | Che cosa significa | Azione prudente |
+|---|---|---|
+| `not_running`, `connection_refused` | ital8cms **non è in esecuzione** | riavviare: non ci sono visitatori da disturbare. Rinviare creerebbe un anello cattivo — il CMS e rotto, quindi niente riavvio, quindi l'aggiornamento che forse lo ripara non si attiva mai |
+| `plugin_unavailable`, `timeout`, `permission_denied` | il CMS è **vivo** ma non sa (o non fa in tempo a) rispondere | **non** riavviare: si taglierebbero visite reali |
+
+### Due trappole, entrambe misurate
+
+1. **Serve `--socket` ASSOLUTO da systemd.** Il client risolve `--config` dalla
+   **CWD** e il socket dalla cartella del config; in un'unità systemd la CWD è
+   `/`, quindi senza `--socket` il comando esce con « config non trovato ».
+   Passando il socket si salta del tutto la lettura del config, e root non legge
+   file dell'utente che esegue il CMS.
+2. **La posta non va nel tentativo.** Un tentativo ogni cinque minuti che manda
+   una mail produce **48 mail a notte**. Nell'esempio spedito il tentativo scrive
+   solo nel journal, e una **seconda** unità manda una mail sola a fine finestra.
+
+### Esempio NixOS completo
+
+[`scripts/nixos/autoRebootIfQuiet.nix`](../scripts/nixos/autoRebootIfQuiet.nix) —
+due unità commentate (il tentativo e la posta del mattino), da rivedere e
+adattare. Come il generatore HTTPS della stessa cartella, non installa nulla.
 
 ## Opzioni globali
 

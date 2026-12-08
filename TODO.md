@@ -759,6 +759,31 @@ Da affrontare in una review dedicata:
 - [ ] **Supporto PAT/token gestiti** come alternativa granulare alla chiave del
       server (credenziali per-installazione invece dell'identità della macchina).
 
+### Lock per `backup.js` e `restore.js` — esenzione dichiarata da `idleWatch` (v3.55.0)
+
+Fonte: `plugins/idleWatch/EXPLAIN.it.md` → *Limitazioni*, e il censimento
+`tests/unit/idleWatch/rebootSafetyCensus.test.js`.
+
+`idleWatch` veta un riavvio non presidiato mentre un **self-update** è in corso,
+perché `scripts/update.js` lascia `.update.lock` nella radice. `backup.js` e
+`restore.js` **non lasciano alcuna traccia**: girano come processi separati e sono
+quindi invisibili al veto.
+
+**Esenzione concessa dal maintainer (2026-12-07), con la sua condizione:** un solo
+sistemista, entrambi i comandi lanciati a mano, fuori dalla finestra notturna, e
+l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di NixOS.
+
+- [ ] **Quando l'esenzione scade** — il backup diventa schedulato, oppure parte da
+      un'altra mano (una GUI admin, un hook, un secondo operatore) — dotare
+      `backup.js` e `restore.js` dello **stesso lock** di `update.js`, e leggerlo in
+      `plugins/idleWatch/lib/internalJobsProbe.js`.
+      *Priorità fra i due: `restore.js` per primo — un ripristino interrotto lascia
+      l'installazione a metà, un backup interrotto lascia solo uno snapshot da
+      buttare.*
+- [ ] Rivalutare `depsSync.js`, oggi esente perché l'invocazione automatica avviene
+      **dentro** `update.js` (che tiene già il lock): resta scoperto solo il lancio
+      manuale.
+
 ### Chiavi di sessione — lavoro derivato dalla correzione di A2 (v3.39.0)
 
 - [ ] **Generare chiavi casuali alla MATERIALIZZAZIONE di `koaSession.json5`, così
