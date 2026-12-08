@@ -2,9 +2,10 @@
  * Unit Tests per core/ejsIncludeResolver.js
  *
  * Risoluzione statica dell'albero di include EJS. La semantica di riferimento è
- * quella di EJS 6.0.1, verificata con un render vero: path relativo alla
+ * quella di EJS 7.0.2, verificata con un render vero: path relativo alla
  * directory del file CHE INCLUDE, estensione opzionale, include verso un file
- * inesistente che fa fallire il render.
+ * inesistente che fa fallire il render. Le tre regole sono state rimisurate al
+ * passaggio di major (ejs 6.0.1 → 7.0.2) e nessuna è cambiata.
  */
 
 const fs = require('fs');
