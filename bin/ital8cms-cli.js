@@ -29,6 +29,38 @@ program
   .description('show current ital8cms server status')
   .action(() => sendCommand('status'));
 
+/**
+ * `idle` — read-only: may the machine reboot right now?
+ *
+ * THE EXIT CODE IS THE POINT. This verb exists to be driven by systemd, where
+ * `ExecCondition=` reads the exit status and nothing else:
+ *
+ *   0  go ahead        the site is quiet, nothing in flight, no internal job
+ *   1  defer           a veto fired; the reason is on stdout and in the journal
+ *   3  nobody answered ital8cms unreachable, or the idleWatch plugin not loaded
+ *
+ * 3 is NOT a refusal, and keeping it separate is deliberate. If the CMS is down
+ * there are no visitors to disturb, so a reboot is free — but the caller must
+ * decide that for itself, because « the site is busy » and « I could not ask »
+ * are different facts and the second one deserves a line in the nightly mail.
+ * Collapsing them would also create a bad loop: a crashed CMS would defer the
+ * reboot that might activate the update which repairs it.
+ */
+const IDLE_EXIT = { GO: 0, DEFER: 1, UNANSWERED: 3 };
+
+function idleExitCodeFor(payload, kind) {
+  if (kind !== 'response') return IDLE_EXIT.UNANSWERED;
+  if (!payload || payload.ok !== true) {
+    return payload && payload.error === 'plugin_unavailable' ? IDLE_EXIT.UNANSWERED : 2;
+  }
+  return payload.data && payload.data.quiet ? IDLE_EXIT.GO : IDLE_EXIT.DEFER;
+}
+
+program
+  .command('idle')
+  .description('may the machine reboot now? exit 0 = go, 1 = defer, 3 = nobody could answer')
+  .action(() => sendCommand('idle', {}, { exitCodeFor: idleExitCodeFor }));
+
 const admin = program.command('admin').description('admin section control (triggers a process restart)');
 admin.command('start').description('enable admin section and restart the process').action(() => sendCommand('admin.start'));
 admin.command('stop').description('disable admin section and restart the process').action(() => sendCommand('admin.stop'));
@@ -181,7 +213,22 @@ function resolveSocketPath() {
   return path.isAbsolute(rawSocketPath) ? rawSocketPath : path.resolve(configDir, rawSocketPath);
 }
 
-function sendCommand(command, extra = {}) {
+/**
+ * Codici d'uscita di default, invariati rispetto a prima:
+ *   0 = risposta ok · 2 = il server ha risposto un errore · 1 = non raggiunto
+ *       (socket assente, connessione rifiutata, timeout, risposta illeggibile)
+ *
+ * `kind` distingue i due casi perche il payload da solo non basta: una risposta
+ * `ok:false` del server e una mancata risposta sono fallimenti diversi, e chi
+ * automatizza deve poterli separare.
+ */
+function defaultExitCodeFor(payload, kind) {
+  if (kind !== 'response') return 1;
+  return payload && payload.ok ? 0 : 2;
+}
+
+function sendCommand(command, extra = {}, options = {}) {
+  const exitCodeFor = options.exitCodeFor || defaultExitCodeFor;
   const opts = program.opts();
   const socketPath = resolveSocketPath();
   const timeout = parseInt(opts.timeout, 10) || DEFAULT_TIMEOUT_MS;
@@ -199,10 +246,12 @@ function sendCommand(command, extra = {}) {
 
   sock.setTimeout(timeout);
   sock.once('timeout', () => {
-    finish(1, { ok: false, error: 'timeout', message: `nessuna risposta entro ${timeout}ms (${socketPath})` });
+    const payload = { ok: false, error: 'timeout', message: `nessuna risposta entro ${timeout}ms (${socketPath})` };
+    finish(exitCodeFor(payload, 'unreachable'), payload);
   });
   sock.once('error', (err) => {
-    finish(1, transportError(err, socketPath));
+    const payload = transportError(err, socketPath);
+    finish(exitCodeFor(payload, 'unreachable'), payload);
   });
   sock.on('data', (chunk) => {
     buffer += chunk.toString('utf8');
@@ -213,10 +262,11 @@ function sendCommand(command, extra = {}) {
     try {
       parsed = JSON.parse(line);
     } catch (err) {
-      finish(1, { ok: false, error: 'invalid_response', message: `risposta non parsabile: ${err.message}` });
+      const payload = { ok: false, error: 'invalid_response', message: `risposta non parsabile: ${err.message}` };
+      finish(exitCodeFor(payload, 'unreachable'), payload);
       return;
     }
-    finish(parsed && parsed.ok ? 0 : 2, parsed);
+    finish(exitCodeFor(parsed, 'response'), parsed);
   });
   sock.once('connect', () => {
     sock.write(JSON.stringify({ command, ...extra }) + '\n');
@@ -397,6 +447,10 @@ function renderHuman(payload, command) {
     process.stdout.write(lines.join('\n') + '\n');
     return;
   }
+  if (command === 'idle' && payload.data) {
+    renderIdle(payload.data);
+    return;
+  }
   if (command === 'sentinel.test' && payload.data) {
     renderSentinelTest(payload.data);
     return;
@@ -407,6 +461,55 @@ function renderHuman(payload, command) {
     return;
   }
   process.stdout.write(`OK ${command}\n`);
+}
+
+/**
+ * Rende leggibile il verdetto di `idle`.
+ *
+ * Una riga di esito piu una di contesto, e la seconda c'e anche quando la
+ * risposta e « si »: un verdetto nudo non si puo usare — ne nel journal di
+ * systemd alle tre di notte, ne in una mail che spiega perche quella notte non
+ * si e riavviato.
+ */
+function renderIdle(data) {
+  const e = data.evidence || {};
+  const MOTIVI = {
+    in_flight: 'richiesta ancora in corso',
+    quiet_too_short: 'quiete insufficiente',
+    admin_active: 'amministratore attivo di recente',
+    internal_jobs: 'lavoro interno in corso',
+    internal_jobs_unknown: 'impossibile sapere se ci sono lavori interni',
+    outside_allowed_window: 'fuori dalla finestra oraria consentita',
+    allowed_window_invalid: 'finestra oraria configurata non interpretabile',
+  };
+
+  if (data.quiet) {
+    process.stdout.write('✓ via libera — il sito e quieto\n');
+  } else {
+    let dettaglio = MOTIVI[data.reason] || data.reason;
+    if (data.reason === 'in_flight' && e.oldestInFlightPath) {
+      dettaglio += `: ${e.oldestInFlightPath} da ${formatUptime(e.oldestInFlightSeconds)}`;
+    } else if (data.reason === 'quiet_too_short') {
+      dettaglio += `: ${formatUptime(e.idleSeconds)} su ${formatUptime(e.requiredSeconds)} richiesti`;
+    } else if (data.reason === 'admin_active') {
+      dettaglio += `: ultima attivita ${formatUptime(e.adminIdleSeconds)} fa, soglia ${formatUptime(e.requiredSeconds)}`;
+    } else if (data.reason === 'internal_jobs') {
+      const pezzi = [];
+      if (e.writeQueueDepth) pezzi.push(`${e.writeQueueDepth} scrittura/e in coda`);
+      if (e.updateInProgress) pezzi.push('self-update in corso');
+      if (pezzi.length) dettaglio += `: ${pezzi.join(', ')}`;
+    } else if (e.allowedWindow !== undefined) {
+      dettaglio += `: "${e.allowedWindow}"`;
+    }
+    process.stdout.write(`✗ rinvio — ${dettaglio}\n`);
+  }
+
+  process.stdout.write(
+    `   quiete: ${formatUptime(e.idleSeconds)} · ` +
+    `admin: ${formatUptime(e.adminIdleSeconds)} · ` +
+    `in volo: ${e.requestsInFlight} · ` +
+    `processo su da: ${formatUptime(e.uptimeSeconds)}\n`
+  );
 }
 
 /**

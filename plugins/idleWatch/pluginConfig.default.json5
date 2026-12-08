@@ -1,0 +1,103 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+{
+  "schemaVersion": 1,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  "active": 1,
+
+  // Weight -9: idleWatch deve OSSERVARE il traffico, quindi montare prima di
+  // chiunque possa interromperlo. L'interruttore più a monte è adminAccessControl
+  // (-5); senza questo vincolo, un bot che incassa cinquanta 429 dal rateLimiter
+  // (5) sarebbe invisibile — e cinquanta richieste al secondo sono traffico, anche
+  // se nessuna pagina è stata servita.
+  //
+  // C'è una seconda ragione, indipendente dalla prima e che converge sullo stesso
+  // numero: il contatore delle richieste in volo vive in un try/finally, e più
+  // esterno è il middleware più quel finally abbraccia la durata COMPLETA della
+  // richiesta. A -9 sta fuori da tutti tranne simpleI18n (-10), che non interrompe.
+  "weight": -9,
+
+  "dependency": {},
+  "nodeModuleDependency": {},
+
+  "custom": {
+
+    // ────────────────────────────────────────────────────────────────
+    // SOGLIE DI QUIETE
+    // ────────────────────────────────────────────────────────────────
+
+    // Quiete continua richiesta prima di considerare il sito libero.
+    //
+    // Si misura da max(ultima richiesta qualificante, avvio del plugin): un
+    // processo appena partito NON è « quieto da sempre » — non ha mai visto una
+    // richiesta perché esiste da venti secondi, non perché il sito è deserto.
+    // Conseguenza voluta: un riavvio del CMS dentro la finestra notturna ritarda
+    // il via libera di tutta la soglia.
+    "quietForSeconds": 900,
+
+    // Quiete richiesta dall'ultima richiesta che portava una sessione
+    // autenticata. Volutamente molto più larga della precedente.
+    //
+    // LIMITE DA CONOSCERE: i cookie di sessione sono firmati e senza store
+    // (core/priorityMiddlewares/koaSession.json5 non ha "store"), quindi NON
+    // esiste in nessun punto del sistema un elenco delle sessioni attive. Questa
+    // soglia misura l'unica cosa osservabile — quando è arrivata l'ultima
+    // richiesta autenticata — ed è perciò un indizio, non un fatto: un
+    // amministratore che scrive in una textarea per cinquanta minuti senza
+    // salvare non genera alcuna richiesta.
+    "adminQuietForSeconds": 3600,
+
+    // ────────────────────────────────────────────────────────────────
+    // CHE COSA CONTA COME TRAFFICO
+    // ────────────────────────────────────────────────────────────────
+
+    // Se le richieste riconosciute come bot muovono l'orologio della quiete.
+    //
+    // false (default): un crawler notturno non impedisce il riavvio. Senza questo
+    //   filtro un bot che passa ogni cinque minuti rende il sito MAI quieto, e il
+    //   riavvio viene rinviato per sempre — in silenzio, che è la parte peggiore.
+    // true: qualunque richiesta conta. Da usare se vuoi la massima prudenza e sei
+    //   disposto a rinviare indefinitamente.
+    //
+    // Il riconoscimento si basa sullo User-Agent, che è una stringa che chiunque
+    // può scrivere: un bot educato si dichiara e viene filtrato, uno che si
+    // spaccia per un browser conta come visitatore. L'errore cade nella direzione
+    // prudente (rinvii un riavvio che potevi fare).
+    "countBotsAsTraffic": false,
+
+    // ────────────────────────────────────────────────────────────────
+    // VETI
+    // ────────────────────────────────────────────────────────────────
+
+    // Se una richiesta ancora in corso impedisce il via libera.
+    //
+    // Diverso dalla quiete, che guarda al passato: qui si guarda al presente. Un
+    // download lento, un upload, una risposta lunga sono connessioni vive che un
+    // riavvio troncherebbe, anche se l'orologio della quiete dice che l'ultima
+    // richiesta NUOVA è arrivata molto tempo fa.
+    "vetoOnRequestsInFlight": true,
+
+    // Se un lavoro interno in corso impedisce il via libera: coda di scrittura
+    // dei file JSON5 non vuota (core/json5UpdateQueue) o aggiornamento del CMS in
+    // corso (il lock .update.lock di scripts/update.js).
+    //
+    // LIMITE DICHIARATO: un `npm run backup` o un `npm run restore` NON sono
+    // visibili. Girano come processi separati e non lasciano alcuna traccia su
+    // disco, a differenza di update.js che prende un lock. L'esenzione vale
+    // perché quei due comandi li lancia a mano l'amministratore, fuori dalla
+    // finestra notturna; SCADE il giorno che il backup diventa schedulato o parte
+    // da un'altra mano — allora backup.js e restore.js vanno dotati dello stesso
+    // lock. Vedi EXPLAIN.it.md e TODO.md.
+    "vetoOnInternalJobs": true,
+
+    // Cintura di sicurezza opzionale: fascia oraria fuori dalla quale il verdetto
+    // è sempre negativo, nella forma "HH:MM-HH:MM" (es. "02:00-06:00").
+    //
+    // Vuota per default, ed è la scelta giusta: l'orologio appartiene a chi
+    // chiede. Su NixOS la finestra è dichiarata una volta sola nell'OnCalendar
+    // del timer systemd; duplicarla qui creerebbe due posti che possono divergere
+    // — e il giorno che divergono, quello che vince non è quello che hai in
+    // mente. Riempila solo se prevedi di invocare il verdetto a mano, o da un
+    // chiamante che non sa nulla di orari.
+    "allowedWindow": "",
+
+  },
+}

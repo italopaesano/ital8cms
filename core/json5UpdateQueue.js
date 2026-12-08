@@ -139,7 +139,20 @@ function writeJson5Serialized(filePath, data) {
   return enqueue(filePath, () => saveJson5(filePath, data));
 }
 
-/** Quante code sono vive. Solo per i test: la Map non deve crescere senza fine. */
+/**
+ * Quante code sono vive, cioè su quanti file c'è una scrittura serializzata in
+ * corso in questo momento. Un valore > 0 significa che almeno un ciclo
+ * leggi-modifica-scrivi non ha ancora finito.
+ *
+ * DUE CONSUMATORI, e vale sapere che non è più soltanto uno:
+ *   • i test, per cui è nata — presidiano che la Map non cresca senza fine;
+ *   • il plugin `idleWatch` (lib/internalJobsProbe.js), che la usa per VETARE un
+ *     riavvio non presidiato mentre una scrittura è a metà.
+ *
+ * Il secondo uso è in produzione, quindi questa funzione non è rimovibile né
+ * modificabile nella semantica senza rompere un veto di sicurezza. Resta una
+ * lettura pura: non alloca, non muta, non può lanciare.
+ */
 function pendingQueueCount() {
   return queues.size;
 }

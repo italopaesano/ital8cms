@@ -15,7 +15,9 @@ const path = require('path');
  * Consumatore attuale: themeSys.validateThemeContent(), per verificare la presenza
  * degli hook obbligatori nei partial di un tema (issue #355).
  *
- * SEMANTICA — rispecchia quella di EJS (verificata su ejs 6.0.1):
+ * SEMANTICA — rispecchia quella di EJS (verificata su ejs 7.0.2: i tre punti
+ * qui sotto sono stati rimisurati con un render vero al passaggio di major, e
+ * nessuno dei tre cambia rispetto a ejs 6.0.1):
  *   - un path relativo si risolve rispetto alla directory del file CHE INCLUDE,
  *     non rispetto a una views root;
  *   - l'estensione è opzionale: include('siteFooter') trova siteFooter.ejs;

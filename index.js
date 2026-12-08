@@ -193,6 +193,15 @@ const maintenanceGate = priorityMiddlewares.maintenanceGate;
 const reservedGate = priorityMiddlewares.reservedGate;
 const sentinelGate = priorityMiddlewares.sentinelGate;
 
+// Oggetto condiviso del plugin `idleWatch`, riempito in startApp() dopo il
+// caricamento dei plugin. Vive a livello di MODULO per la stessa ragione di
+// `sentinelGate`: la chiusura passata al cliBridge qui sotto viene creata prima
+// che `pluginSys` esista (è un const dentro startApp), quindi non potrebbe
+// vederlo. Resta `null` se il plugin non è installato, e il bridge risponde
+// `plugin_unavailable` — che per chi decide un riavvio vale « nessuno può
+// rispondere », non « via libera » né « rinvia ».
+let idleWatchService = null;
+
 // CLI control plane (unix socket) — avviato subito dopo i priority middlewares,
 // indipendente dal server HTTP. Se il bind fallisce o cli.enabled=false
 // il server prosegue senza canale CLI.
@@ -223,6 +232,18 @@ cliBridge.start(ital8Conf, {
   getSentinelState: () => sentinelGate ? sentinelGate.getState() : 'running',
   // Distinto dallo stato: un gate 'running' senza motore non sta filtrando nulla.
   hasSentinelEngine: () => sentinelGate ? sentinelGate.hasEngine() : false,
+  // Verdetto « il sito è abbastanza quieto da riavviare la macchina adesso? »
+  // (plugin `idleWatch`). Stesso schema di testSentinelRequest: il core nomina
+  // un plugin opzionale e ne passa la funzione al bridge.
+  //
+  // Restituisce verdetto E misura in un giro solo: il verdetto serve a chi
+  // decide (exit code), la misura a chi guarda (`idle --json` da un
+  // monitoraggio). Sono due metodi distinti nel plugin di proposito, ma per il
+  // chiamante una sola risposta.
+  idleVerdict: () => {
+    if (!idleWatchService || typeof idleWatchService.getVerdict !== 'function') return null;
+    return { ...idleWatchService.getVerdict(), stats: idleWatchService.getStats() };
+  },
   // Prova una richiesta contro le regole in vigore, senza inviarla davvero.
   // Passa dal gate perché è lui a possedere il motore.
   testSentinelRequest: (spec) => {
@@ -376,6 +397,15 @@ async function startApp() {
     } else if (fs.existsSync(path.join(__dirname, 'plugins', 'sentinel'))) {
       warnSentinelEngineMissing(pluginSys.getPluginState('sentinel'));
     }
+  }
+
+  // Slot di `idleWatch` (dichiarato a livello di modulo sopra): da qui in avanti
+  // il verbo `idle` del control plane ha qualcuno che gli risponde. Il plugin è
+  // opzionale e NON essenziale: se manca, il sito è un sito normale — solo il
+  // riavvio non presidiato non ha più un consulente, e il CLI lo dichiara.
+  idleWatchService = pluginSys.getSharedObject('idleWatch');
+  if (idleWatchService && typeof idleWatchService.getVerdict === 'function') {
+    console.log('[idleWatch] verdetto disponibile sul control plane (ital8cms-cli idle)');
   }
 
   const getObjectsToShareInWebPages = pluginSys.getObjectsToShareInWebPages();

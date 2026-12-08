@@ -83,8 +83,16 @@ const ordineReale = () => {
  */
 const INTERROMPONO = ['urlRedirect', 'adminAccessControl'];
 
-/** Plugin che OSSERVANO: il loro middleware avvolge `await next()`. */
-const OSSERVANO = ['analytics'];
+/**
+ * Plugin che OSSERVANO: il loro middleware avvolge `await next()`.
+ *
+ * `idleWatch` è entrato con la v3.41.0. Osserva per due ragioni che convergono:
+ * deve vedere anche le richieste che un interruttore nega (un bot che incassa
+ * cinquanta 429 dal rateLimiter *è* traffico), e il suo contatore delle
+ * richieste in volo vive in un `finally` che deve abbracciare la durata
+ * completa della richiesta — quindi più esterno è, più la misura è vera.
+ */
+const OSSERVANO = ['analytics', 'idleWatch'];
 
 describe('ordine dei middleware — chi osserva sta prima di chi interrompe', () => {
   test('il legame fra ordine di caricamento e ordine dei middleware è ancora questo', () => {
@@ -120,7 +128,7 @@ describe('ordine dei middleware — chi osserva sta prima di chi interrompe', ()
     }
   });
 
-  test('CHI contribuisce davvero un middleware — sei, non nove', () => {
+  test('CHI contribuisce davvero un middleware — sette, non dieci', () => {
     // ERA UN ERRORE DI MISURA MIO, trovato dalla review (rettificato in v3.20.0).
     // Avevo contato le FUNZIONI `getMiddlewareToAdd()` invocate — nove — e scritto
     // « nove middleware » in `CLAUDE.md` e nel changelog. Tre di quelle funzioni
@@ -141,7 +149,8 @@ describe('ordine dei middleware — chi osserva sta prima di chi interrompe', ()
     // dichiari il metodo debba essere classificato a mano invece di scivolare
     // dentro senza che nessuno decida se osserva o interrompe.
     const CONTRIBUISCONO = [
-      'adminAccessControl', 'adminUsers', 'analytics', 'rateLimiter', 'simpleI18n', 'urlRedirect',
+      'adminAccessControl', 'adminUsers', 'analytics', 'idleWatch', 'rateLimiter',
+      'simpleI18n', 'urlRedirect',
     ];
     const DICHIARANO_MA_VUOTO = ['admin', 'csrfProtection', 'mailer'];
 
@@ -167,14 +176,14 @@ describe('ordine dei middleware — chi osserva sta prima di chi interrompe', ()
     }
   });
 
-  test('la documentazione non torna a dire « nove »', () => {
+  test('la documentazione non torna a dire « nove » (né « sei »)', () => {
     // Presidia la rettifica dove è stata scritta: `CLAUDE.md` è il documento che
     // chi progetta un plugin legge per capire l'annidamento dei middleware.
     const claude = fs.readFileSync(path.join(__dirname, '../../CLAUDE.md'), 'utf8');
     const sezione = claude.slice(claude.indexOf('### Ordine di caricamento'),
                                 claude.indexOf('### Stati dei plugin'));
 
-    expect(sezione).toMatch(/contribuiscono \*\*davvero\*\* un\s+> middleware sono \*\*sei\*\*/);
+    expect(sezione).toMatch(/contribuiscono \*\*davvero\*\* un\s+> middleware sono \*\*sette\*\*/);
     expect(sezione).not.toMatch(/dei nove/);
   });
 

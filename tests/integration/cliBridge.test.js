@@ -154,9 +154,43 @@ function killProc(proc) {
   });
 }
 
+// ── idleWatch: soglie azzerate per il SERVER DI PROVA ────────────────────────
+//
+// Il verbo `idle` ha tre codici d'uscita, e con le soglie spedite (15 minuti di
+// quiete) un server appena avviato risponde sempre « rinvia »: il percorso
+// « via libera » resterebbe non presidiato, o costerebbe quindici minuti.
+//
+// Azzerando quiete e soglia admin, il verdetto di base diventa POSITIVO, e il
+// rifiuto si ottiene in modo deterministico creando `.update.lock` — che
+// esercita la sonda dei lavori interni attraverso tutto lo stack (plugin →
+// bridge → client) invece di simularla.
+//
+// La POLITICA (confini delle soglie, ordine dei veti) è presidiata a livello
+// unitario in tests/unit/idleWatch/; qui si presidia il CABLAGGIO e i codici
+// d'uscita, che è l'unica cosa che systemd legge.
+const IDLE_CONFIG_PATH = path.join(PROJECT_ROOT, 'plugins', 'idleWatch', 'pluginConfig.json5');
+const UPDATE_LOCK_PATH = path.join(PROJECT_ROOT, '.update.lock');
+let originalIdleConfigRaw = null;
+
+function patchIdleConfig() {
+  if (!fs.existsSync(IDLE_CONFIG_PATH)) return; // plugin assente: i test si saltano da sé
+  originalIdleConfigRaw = fs.readFileSync(IDLE_CONFIG_PATH, 'utf8');
+  const cfg = json5.parse(originalIdleConfigRaw);
+  cfg.custom = { ...cfg.custom, quietForSeconds: 0, adminQuietForSeconds: 0 };
+  fs.writeFileSync(IDLE_CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf8');
+}
+
+function restoreIdleConfig() {
+  if (originalIdleConfigRaw !== null) {
+    fs.writeFileSync(IDLE_CONFIG_PATH, originalIdleConfigRaw, 'utf8');
+  }
+  try { fs.unlinkSync(UPDATE_LOCK_PATH); } catch (_) {}
+}
+
 beforeAll(async () => {
   snapshotState();
   patchConfig();
+  patchIdleConfig();
   serverProc = spawn('node', ['index.js'], {
     cwd: PROJECT_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -169,6 +203,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await killProc(serverProc);
   restoreConfig();
+  restoreIdleConfig();
   restoreState();
   try { fs.unlinkSync(TEST_SOCKET); } catch (_) {}
 });
@@ -456,5 +491,108 @@ describe('superficie riservata — nessun 403 CSRF a superficie chiusa', () => {
     // sia tornato: la richiesta viene VALUTATA invece che ignorata.
     expect(r.status).not.toBe(404);
     await runClient(['--json', '--socket', TEST_SOCKET, 'reserved', 'stop']);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Asserzione che PORTA CON SÉ LE PROVE per un'invocazione del client.
+ *
+ * Qui si parla di un SOTTOPROCESSO, e un « 1 invece di 0 » su un exit code non
+ * è usabile: serve il codice ottenuto, stdout e stderr. È la regola del
+ * principio 2 applicata al punto dove conta davvero, perché questo verbo verrà
+ * eseguito da systemd alle tre di notte senza nessuno a guardare.
+ */
+function esigiCli(r, atteso, contesto) {
+  const problemi = [];
+  if (atteso.code !== undefined && r.code !== atteso.code) {
+    problemi.push(`exit code atteso ${atteso.code}, ottenuto ${r.code}`);
+  }
+  for (const frammento of atteso.stdoutContiene || []) {
+    if (!r.stdout.includes(frammento)) problemi.push(`stdout non contiene ${JSON.stringify(frammento)}`);
+  }
+  if (problemi.length === 0) return;
+  throw new Error(
+    `${contesto}\n  ` + problemi.join('\n  ') +
+    `\n  --- stdout ---\n${r.stdout.trim() || '(vuoto)'}` +
+    `\n  --- stderr ---\n${r.stderr.trim() || '(vuoto)'}`
+  );
+}
+
+describe('cliBridge idle — il verdetto di quiete', () => {
+  afterEach(() => { try { fs.unlinkSync(UPDATE_LOCK_PATH); } catch (_) {} });
+
+  test('via libera: exit 0 e il verdetto lo dice a parole', async () => {
+    const r = await runClient(['--socket', TEST_SOCKET, 'idle']);
+    esigiCli(r, { code: 0, stdoutContiene: ['via libera', 'quiete:', 'in volo:'] },
+      'con le soglie azzerate e nessun lavoro interno il verdetto deve dare via libera');
+  });
+
+  test('--json riporta verdetto, evidenza, soglie e misura in un giro solo', async () => {
+    const r = await runClient(['--json', '--socket', TEST_SOCKET, 'idle']);
+    esigiCli(r, { code: 0 }, 'idle --json deve uscire 0 quando il sito è quieto');
+
+    const payload = JSON.parse(r.stdout);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.quiet).toBe(true);
+    expect(payload.data.reason).toBeNull();
+    // L'evidenza c'è ANCHE quando la risposta è sì: un verdetto nudo non si usa.
+    expect(payload.data.evidence).toMatchObject({ requestsInFlight: 0 });
+    expect(typeof payload.data.evidence.idleSeconds).toBe('number');
+    expect(payload.data.thresholds.quietForSeconds).toBe(0);
+    // E la misura nuda, per un monitoraggio che voglia i numeri.
+    expect(payload.data.stats).toHaveProperty('botRequestsIgnored');
+  });
+
+  test('rinvio: exit 1 con un lavoro interno in corso, e nomina il motivo', async () => {
+    // `.update.lock` è esattamente il file che scrive scripts/update.js: la sonda
+    // lo riconosce, quindi questo esercita tutto lo stack e non una finzione.
+    fs.writeFileSync(UPDATE_LOCK_PATH, String(process.pid), 'utf8');
+
+    const r = await runClient(['--socket', TEST_SOCKET, 'idle']);
+    esigiCli(r, { code: 1, stdoutContiene: ['rinvio', 'self-update in corso'] },
+      'con .update.lock presente il verdetto deve rinviare e dire perché');
+  });
+
+  test('rinvio in JSON: ok:true ma quiet:false — il canale ha funzionato, la risposta è no', async () => {
+    fs.writeFileSync(UPDATE_LOCK_PATH, String(process.pid), 'utf8');
+    const r = await runClient(['--json', '--socket', TEST_SOCKET, 'idle']);
+    esigiCli(r, { code: 1 }, 'un rinvio è exit 1, non un errore');
+
+    const payload = JSON.parse(r.stdout);
+    // Distinzione che conta: `ok` riguarda il CANALE, `quiet` la RISPOSTA.
+    expect(payload.ok).toBe(true);
+    expect(payload.data.quiet).toBe(false);
+    expect(payload.data.reason).toBe('internal_jobs');
+    expect(payload.data.evidence.updateInProgress).toBe(true);
+  });
+
+  test('nessuno può rispondere: exit 3 quando il socket non esiste', async () => {
+    // Per chi decide un riavvio questo NON è un rinvio: se il CMS è giù non ci
+    // sono visitatori da disturbare. Confonderlo con un « no » creerebbe
+    // l'anello cattivo « il CMS è rotto → nessun riavvio → l'aggiornamento che
+    // lo ripara non si attiva mai ».
+    const r = await runClient(['--socket', `${TEST_SOCKET}.inesistente`, 'idle']);
+    esigiCli(r, { code: 3 }, 'socket assente: il verdetto deve uscire 3, non 1 e non 2');
+  });
+
+  test('i tre codici d\'uscita sono distinti fra loro', async () => {
+    const viaLibera = await runClient(['--socket', TEST_SOCKET, 'idle']);
+    fs.writeFileSync(UPDATE_LOCK_PATH, 'x', 'utf8');
+    const rinvio = await runClient(['--socket', TEST_SOCKET, 'idle']);
+    fs.unlinkSync(UPDATE_LOCK_PATH);
+    const muto = await runClient(['--socket', `${TEST_SOCKET}.inesistente`, 'idle']);
+
+    const codici = [viaLibera.code, rinvio.code, muto.code];
+    if (new Set(codici).size !== 3) {
+      throw new Error(
+        'i tre esiti devono avere tre codici distinti, altrimenti un\'unità systemd non ' +
+        `può distinguerli. ottenuti: via libera=${viaLibera.code}, rinvio=${rinvio.code}, ` +
+        `muto=${muto.code}\n  --- via libera ---\n${viaLibera.stdout.trim()}` +
+        `\n  --- rinvio ---\n${rinvio.stdout.trim()}\n  --- muto ---\n${muto.stderr.trim()}`
+      );
+    }
+    expect(codici).toEqual([0, 1, 3]);
   });
 });

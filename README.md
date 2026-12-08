@@ -55,7 +55,7 @@ Server runs on: `http://localhost:3000`
 
 **Backend:**
 - Koa.js v3.2.0 (web framework)
-- EJS v6.0.1 (templating)
+- EJS v7.0.2 (templating)
 - JSON5 v2.2.3 (config with comments)
 - bcryptjs v3.0.3 (authentication)
 - Bootstrap v5.3.8 (UI)

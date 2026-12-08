@@ -386,10 +386,66 @@ async function handlePublicOnly(ctx, turnOn) {
   };
 }
 
+/**
+ * `idle` — il sito è abbastanza quieto da riavviare la macchina adesso?
+ *
+ * Comando di sola LETTURA: non tocca config, non scrive stato, non riavvia
+ * nulla. Risponde e basta — la decisione, il privilegio e la finestra oraria
+ * appartengono a chi chiede (tipicamente un'unità systemd su NixOS).
+ *
+ * TRE ESITI, e la differenza fra il secondo e il terzo è la parte che conta:
+ *   • ok + quiet:true   → via libera
+ *   • ok + quiet:false  → rinvia, e `reason` dice quale veto è scattato
+ *   • plugin_unavailable → NESSUNO può rispondere (plugin non installato, non
+ *     attivo, o fallito al boot). Non è un « rinvia »: è un'altra cosa, e il
+ *     chiamante deve poterla distinguere — il CLI la mappa su un exit code
+ *     dedicato. Confonderla con un rifiuto significherebbe non riavviare mai
+ *     più un'installazione in cui il plugin è stato disinstallato.
+ *
+ * Un'eccezione dal plugin viene catturata qui e nominata: il verdetto è l'unico
+ * handler che esegue codice di un plugin, e un suo errore non deve presentarsi
+ * come un guasto del canale.
+ */
+function handleIdle(ctx) {
+  const { idleVerdict } = ctx;
+
+  if (typeof idleVerdict !== 'function') {
+    return {
+      ok: false,
+      error: 'plugin_unavailable',
+      message: 'questo processo non espone alcun verdetto di quiete (hook idleVerdict assente)',
+    };
+  }
+
+  let verdict;
+  try {
+    verdict = idleVerdict();
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'verdict_failed',
+      message: `il plugin idleWatch ha lanciato formulando il verdetto: ${err && err.message ? err.message : err}`,
+    };
+  }
+
+  if (!verdict) {
+    return {
+      ok: false,
+      error: 'plugin_unavailable',
+      message:
+        'il plugin idleWatch non è caricato: nessuno può dire se il sito è quieto. ' +
+        'Verifica con `status` e con il box [PLUGINS] al boot.',
+    };
+  }
+
+  return { ok: true, data: verdict };
+}
+
 function makeDispatcher(ctx) {
   return async function dispatch(command, request = {}) {
     switch (command) {
       case 'status': return buildStatus(ctx);
+      case 'idle': return handleIdle(ctx);
       case 'admin.start': return handleAdminToggle(ctx, true);
       case 'admin.stop': return handleAdminToggle(ctx, false);
       case 'public.start': return handleRuntimeSurfaceToggle(ctx, 'public', true);
@@ -415,6 +471,7 @@ function makeDispatcher(ctx) {
 
 const KNOWN_COMMANDS = [
   'status',
+  'idle',
   'admin.start', 'admin.stop',
   'public.start', 'public.stop',
   'reserved.start', 'reserved.stop',

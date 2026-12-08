@@ -180,7 +180,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 - **Middleware:** koa-bodyparser, koa-session, koa-classic-server v5.3.0
 - **Archiviazione dati:** file JSON (nessun database richiesto) — **una sola istanza per cartella**: nessun lock fra processi, e il boot lo rileva con `ital8cms.lock` (`REVIEW.md` → B7, [`docs/deployment.it.md`](./docs/deployment.it.md))
 - **Autenticazione:** bcryptjs v3.0.3 (hashing delle password)
-- **Template Engine:** EJS v6.0.1
+- **Template Engine:** EJS v7.0.2
 - **Utilità:** semver v7.8.5 (versioning delle dipendenze)
 
 ### Frontend
@@ -315,12 +315,14 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > meccanismi cuciti insieme — un `sort` per `weight` sui soli plugin **senza**
 > dipendenze, più una coda che accodava gli altri — e il secondo scavalcava il primo:
 > `adminAccessControl` dichiarava `-5` e caricava **22° su 22**. Il suo peso non era
-> poco efficace, era **inerte**. Con l'ordinamento unico carica **6°**, subito dopo la
-> sua dipendenza — tutto ciò che `-5` può ottenere.
+> poco efficace, era **inerte**. Con l'ordinamento unico carica **7°**, subito dopo la
+> sua dipendenza — tutto ciò che `-5` può ottenere. *(Era 6° fino all'arrivo di
+> `idleWatch`, che a `-9` si inserisce prima di lui: la posizione assoluta si muove
+> a ogni plugin aggiunto, il vincolo « subito dopo la sua dipendenza » no.)*
 >
 > ⚠️ **Il cambiamento ha spostato i middleware**, ed è la parte da tenere a mente.
 > Sulla configurazione distribuita i plugin che contribuiscono **davvero** un
-> middleware sono **sei** — `simpleI18n`, `analytics`, `adminUsers`,
+> middleware sono **sette** — `simpleI18n`, `idleWatch`, `analytics`, `adminUsers`,
 > `adminAccessControl`, `urlRedirect`, `rateLimiter` — e in quest'ordine. Altri tre
 > (`admin`, `csrfProtection`, `mailer`) **dichiarano** `getMiddlewareToAdd()` ma
 > restituiscono un array vuoto: non sono nella catena, e ragionare sull'annidamento
@@ -788,6 +790,12 @@ Filtro delle richieste **pre-router**: classifica il traffico con regole dichiar
 
 Vive in uno **slot del core** (`createSentinelGate`, montato fra `maintenanceGate` e `reservedGate`) perché i middleware dei plugin girano dopo il router e non vedrebbero mai le rotte API. Il 404 di blocco è quello di `reservedGate.deny()`, non fabbricato localmente. → [`plugins/sentinel/README.it.md`](./plugins/sentinel/README.it.md) · [`EXPLAIN.it.md`](./plugins/sentinel/EXPLAIN.it.md)
 
+### idleWatch (riavvio non presidiato)
+
+Risponde a **una** domanda sul socket del control plane — *« il sito è abbastanza quieto da riavviare la macchina adesso? »* — con un verdetto e la sua **evidenza**, e con **tre codici d'uscita** (`0` via libera / `1` rinvia / `3` nessuno ha risposto) perché è l'unica cosa che `ExecCondition=` di systemd legge. Misura in memoria quattro numeri (avvio, ultimo traffico, ultima attività autenticata, richieste in volo) e **non scrive su disco**, non riavvia, non manda mail, non ha rotte HTTP.
+
+Due cose da sapere prima di toccarlo: la quiete è misurata da `max(ultimoTraffico, avvioDelPlugin)` — un processo appena partito **non** è « quieto da sempre » — e il `3` non è un rifiuto, perché copre sia « CMS giù » (riavviare è gratuito) sia « CMS vivo ma muto » (riavviare taglierebbe visite). Esempio NixOS pronto: `scripts/nixos/autoRebootIfQuiet.nix`. → [`plugins/idleWatch/README.it.md`](./plugins/idleWatch/README.it.md) · [`EXPLAIN.it.md`](./plugins/idleWatch/EXPLAIN.it.md)
+
 ### CSRF Protection · Admin CSRF Protection
 
 Protezione CSRF (difesa in profondità: token sincronizzatore per-sessione + controllo Origin/Referer, enforcement nel route-wrap del core prima del controllo auth) e il suo twin admin GUI. Documentati nei rispettivi doc:
@@ -1216,6 +1224,8 @@ Server su `http://localhost:3000`.
 > `reserved start|stop` (superficie riservata, senza riavvio) /
 > `sentinel start|monitor|stop` (filtro delle richieste; `monitor` ferma
 > l'enforcement senza perdere i dati) /
+> `idle` (sola lettura: si può riavviare la macchina adesso? exit 0/1/3, plugin
+> `idleWatch`) /
 > `publicOnly on|off` (assetto sito vetrina, con riavvio) /
 > `reset <target>` (offline o `--online`). Config: `ital8Config.json5 → cli` e
 > `maintenance`. Sorgenti: `bin/ital8cms-cli.js` + `core/cliBridge/`.
@@ -1842,6 +1852,7 @@ npm run cli -- sentinel monitor # request filter: observe and log, apply nothing
 npm run cli -- sentinel stop   # request filter kill switch: engine not consulted (no restart)
 npm run cli -- sentinel start  # request filter back to its configured behaviour (no restart)
 npm run cli -- sentinel test /wp-login.php   # try a request against the live rules, and explain why
+npm run cli -- idle            # may the machine reboot now? exit 0 = go, 1 = defer, 3 = nobody answered
 npm run cli -- publicOnly on   # showcase layout: reserved stop + admin stop (restarts)
 npm run cli -- publicOnly off  # back to the normal layout (restarts)
 npm run cli -- reset <target>  # plugin/theme configs back to defaults (add --theme for themes)

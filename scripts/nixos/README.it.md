@@ -1,6 +1,18 @@
 <!-- ital8doc v1-1 · tipo: README · lang: it · rev: 1 · ref -->
 > 🌐 Italian reference edition (always up to date). English `README.md` is a stub until release.
-# scripts/nixos — Generatore deploy HTTPS per NixOS
+# scripts/nixos — Materiali di deploy per NixOS
+
+> ⚠️ Questa cartella contiene **due cose indipendenti**: il generatore HTTPS
+> (sotto) e l'esempio di **riavvio non presidiato**
+> [`autoRebootIfQuiet.nix`](./autoRebootIfQuiet.nix) — due unità systemd che
+> riavviano la macchina per attivare un aggiornamento NixOS pendente, ma solo
+> quando il plugin `idleWatch` dichiara il sito quieto
+> ([`plugins/idleWatch/README.it.md`](../../plugins/idleWatch/README.it.md),
+> [`docs/cli-control-plane.it.md`](../../docs/cli-control-plane.it.md) → `idle`).
+> Vale per entrambi la stessa regola: **materiale da rivedere**, questa cartella
+> non installa mai nulla da sé.
+
+## Generatore deploy HTTPS
 
 CLI interattiva che genera i file di configurazione per servire ital8cms in **HTTPS su NixOS** con Let's Encrypt: i moduli `.nix` (servizio systemd + `security.acme`) e il blocco `https` da incollare in `ital8Config.json5`. Automatizza le ricette di [`docs/EXPLAIN-https.it.md`](../../docs/EXPLAIN-https.it.md) → *Messa in produzione su NixOS* (Opzione A/B/C), evitando di adattare a mano i placeholder.
 
