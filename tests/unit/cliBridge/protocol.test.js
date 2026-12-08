@@ -419,9 +419,13 @@ describe('makeDispatcher sentinel.test', () => {
   });
 });
 
-test('KNOWN_COMMANDS lists all 14 commands', () => {
+test('KNOWN_COMMANDS lists all 15 commands', () => {
+  // Censimento dei comandi: un comando nuovo rende questo test rosso e lo nomina,
+  // cosi nessuno entra nel protocollo senza che qualcuno lo veda. Ha funzionato
+  // all'arrivo di `idle` (v3.55.0).
   expect(KNOWN_COMMANDS.sort()).toEqual([
     'admin.start', 'admin.stop',
+    'idle',
     'public.start', 'public.stop',
     'publicOnly.off', 'publicOnly.on',
     'reserved.start', 'reserved.stop',
@@ -429,6 +433,40 @@ test('KNOWN_COMMANDS lists all 14 commands', () => {
     'sentinel.monitor', 'sentinel.start', 'sentinel.stop', 'sentinel.test',
     'status',
   ]);
+});
+
+describe('makeDispatcher idle', () => {
+  test('senza hook risponde plugin_unavailable, non un errore generico', async () => {
+    const dispatch = makeDispatcher({ startTime: Date.now() });
+    const r = await dispatch('idle');
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('plugin_unavailable');
+  });
+
+  test('hook che restituisce null → plugin_unavailable (idleWatch non caricato)', async () => {
+    const dispatch = makeDispatcher({ startTime: Date.now(), idleVerdict: () => null });
+    expect((await dispatch('idle')).error).toBe('plugin_unavailable');
+  });
+
+  test('hook che lancia → verdict_failed, distinto da un guasto del canale', async () => {
+    // Un errore del plugin non deve presentarsi come un problema del socket:
+    // sono due diagnosi diverse e portano a due interventi diversi.
+    const dispatch = makeDispatcher({
+      startTime: Date.now(),
+      idleVerdict: () => { throw new Error('soglie illeggibili'); },
+    });
+    const r = await dispatch('idle');
+    expect(r.error).toBe('verdict_failed');
+    expect(r.message).toMatch(/soglie illeggibili/);
+  });
+
+  test('verdetto passato attraverso senza riscritture', async () => {
+    const verdetto = { quiet: true, reason: null, evidence: { idleSeconds: 7200 } };
+    const dispatch = makeDispatcher({ startTime: Date.now(), idleVerdict: () => verdetto });
+    const r = await dispatch('idle');
+    expect(r.ok).toBe(true);
+    expect(r.data).toEqual(verdetto);
+  });
 });
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

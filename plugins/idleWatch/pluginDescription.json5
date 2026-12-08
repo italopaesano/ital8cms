@@ -1,0 +1,9 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+{
+  "name": "idleWatch",
+  "version": "0.1.0",
+  "description": "Answers 'is the site quiet enough to reboot right now?' over the CLI control plane. Keeps an in-memory account of the last qualifying request and of the requests currently in flight, and returns a verdict with its evidence. It never reboots, never writes to disk and never delays a request: the policy lives in the caller (a systemd unit on NixOS).",
+  "author": "Italo Paesano",
+  "email": "italopaesano@protonmail.com",
+  "license": "ISC",
+}

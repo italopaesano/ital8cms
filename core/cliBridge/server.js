@@ -161,6 +161,14 @@ async function start(ital8Conf, options = {}) {
     // Distinta dallo stato: un gate 'running' senza motore non sta filtrando.
     hasSentinelEngine: options.hasSentinelEngine,
     testSentinelRequest: options.testSentinelRequest,
+    // Verdetto di quiete del plugin `idleWatch` (comando `idle`).
+    //
+    // ⚠ Questa lista è un PUNTO DI ROTTURA SILENZIOSO, misurato: il cablaggio di
+    // un hook ha tre punti — index.js lo passa, questa lista lo inoltra,
+    // handlers.js lo usa — e dimenticare quello centrale produce la risposta
+    // « hook assente », che sembra « il plugin non è caricato ». Presidiato da
+    // tests/unit/cliBridge/hookWiringCensus.test.js.
+    idleVerdict: options.idleVerdict,
   });
 
   const server = net.createServer((sock) => handleConnection(sock, dispatcher));
