@@ -480,7 +480,7 @@ function renderIdle(data) {
     internal_jobs: 'lavoro interno in corso',
     internal_jobs_unknown: 'impossibile sapere se ci sono lavori interni',
     outside_allowed_window: 'fuori dalla finestra oraria consentita',
-    allowed_window_invalid: 'finestra oraria configurata non interpretabile',
+    thresholds_invalid: 'soglie di configurazione non valide',
   };
 
   if (data.quiet) {
@@ -498,12 +498,20 @@ function renderIdle(data) {
       if (e.writeQueueDepth) pezzi.push(`${e.writeQueueDepth} scrittura/e in coda`);
       if (e.updateInProgress) pezzi.push('self-update in corso');
       if (pezzi.length) dettaglio += `: ${pezzi.join(', ')}`;
+    } else if (data.reason === 'thresholds_invalid' && Array.isArray(e.problems)) {
+      // I problemi si stampano TUTTI: un « soglie non valide » nudo non dice
+      // quale chiave correggere, e questo verbo viene letto in un journal.
+      dettaglio += `:\n` + e.problems.map((p) => `     • ${p}`).join('\n');
     } else if (e.allowedWindow !== undefined) {
       dettaglio += `: "${e.allowedWindow}"`;
     }
     process.stdout.write(`✗ rinvio — ${dettaglio}\n`);
   }
 
+  if (data.reason === 'thresholds_invalid') {
+    process.stdout.write('   (nessuna misura: senza soglie valide non si formula un verdetto)\n');
+    return;
+  }
   process.stdout.write(
     `   quiete: ${formatUptime(e.idleSeconds)} · ` +
     `admin: ${formatUptime(e.adminIdleSeconds)} · ` +

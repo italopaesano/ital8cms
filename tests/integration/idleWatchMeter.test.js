@@ -36,12 +36,42 @@
  */
 
 const http = require('http');
+const os = require('os');
 const path = require('path');
 const Koa = require('koa');
 const fs = require('fs');
-const setJson5Key = require('../../core/setJson5Key');
 
 const CARTELLA_PLUGIN = path.join(__dirname, '../../plugins/idleWatch');
+const CONFIG_SPEDITO = path.join(CARTELLA_PLUGIN, 'pluginConfig.default.json5');
+
+/**
+ * Le prove girano su una CARTELLA TEMPORANEA, non sul plugin installato.
+ *
+ * `loadPlugin` legge un solo file dalla cartella che gli si passa, quindi basta
+ * una directory con un `pluginConfig.json5` dentro. La versione precedente di
+ * questo file modificava invece il config VIVO con `setJson5Key` e lo
+ * ripristinava in un `finally`: funzionava, ma un `Ctrl-C` o un OOM-kill nel
+ * mezzo lasciava sull'installazione di chi sviluppa un plugin di sicurezza
+ * PERMANENTEMENTE permissivo (`quietForSeconds: 0`), e nulla lo diceva — il
+ * boot non avvisa e il verdetto risponde « via libera » sembrando corretto.
+ *
+ * Con la cartella temporanea il problema non si risolve: non esiste. Come
+ * effetto secondario l'isolamento migliora, perché anche `projectRoot` — da cui
+ * la sonda cerca `.update.lock` — cade nel temporaneo.
+ */
+function cartellaConSoglie(override = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idlewatch-test-'));
+  const spedito = JSON.parse(JSON.stringify(
+    require('../../core/loadJson5')(CONFIG_SPEDITO)
+  ));
+  spedito.custom = { ...spedito.custom, ...override };
+  fs.writeFileSync(
+    path.join(dir, 'pluginConfig.json5'),
+    '// This file follows the JSON5 standard\n' + JSON.stringify(spedito, null, 2) + '\n',
+    'utf8'
+  );
+  return dir;
+}
 
 /**
  * Asserzione che PORTA CON SÉ LE PROVE: qui si parla di richieste HTTP, quindi
@@ -63,10 +93,13 @@ function esigiStat(stats, atteso, contesto) {
  * Fresco: lo stato di idleWatch vive in variabili di modulo, quindi senza
  * `resetModules` i test si contaminerebbero a vicenda.
  */
-async function avviaMisuratore() {
+async function avviaMisuratore(sogliePersonalizzate = null) {
   jest.resetModules();
   const plugin = require('../../plugins/idleWatch/main.js');
-  await plugin.loadPlugin({}, CARTELLA_PLUGIN);
+  const cartella = sogliePersonalizzate === null
+    ? CARTELLA_PLUGIN
+    : cartellaConSoglie(sogliePersonalizzate);
+  await plugin.loadPlugin({}, cartella);
   const condiviso = plugin.getObjectToShareToOthersPlugin();
 
   const app = new Koa();
@@ -116,6 +149,8 @@ async function avviaMisuratore() {
   });
 
   return {
+    cartella,
+    middleware: plugin.getMiddlewareToAdd()[0],
     stats: condiviso.getStats,
     verdetto: condiviso.getVerdict,
     config: condiviso.getConfig,
@@ -280,13 +315,13 @@ describe('la cucitura fra misura e giudizio', () => {
   });
 
   test('reloadConfig() cambia il verdetto SENZA riavvio', async () => {
-    m = await avviaMisuratore();
+    m = await avviaMisuratore({});   // cartella temporanea, soglie spedite
 
     // Appena avviato la quiete è ~0s: con la soglia spedita (900s) si rifiuta.
     expect(m.verdetto().reason).toBe('quiet_too_short');
     expect(m.config().quietForSeconds).toBe(900);
 
-    const configVivo = path.join(CARTELLA_PLUGIN, 'pluginConfig.json5');
+    const configVivo = path.join(m.cartella, 'pluginConfig.json5');
     const originale = fs.readFileSync(configVivo, 'utf8');
     try {
       // Scrittura chirurgica, come la farebbe una GUI admin.
@@ -296,8 +331,10 @@ describe('la cucitura fra misura e giudizio', () => {
       // quindi azzerare solo la quiete lascia scattare `admin_active`. È il
       // comportamento voluto — dopo un riavvio del CMS non sappiamo chi stesse
       // lavorando — e questo test ci è inciampato prima di presidiarlo.
-      await setJson5Key(configVivo, ['custom', 'quietForSeconds'], 0);
-      await setJson5Key(configVivo, ['custom', 'adminQuietForSeconds'], 0);
+      const dati = require('../../core/loadJson5')(configVivo);
+      dati.custom.quietForSeconds = 0;
+      dati.custom.adminQuietForSeconds = 0;
+      fs.writeFileSync(configVivo, JSON.stringify(dati, null, 2), 'utf8');
       const soglie = m.ricarica();
       expect(soglie.quietForSeconds).toBe(0);
       expect(soglie.adminQuietForSeconds).toBe(0);
@@ -323,8 +360,8 @@ describe('la cucitura fra misura e giudizio', () => {
   });
 
   test('un config rotto NON lascia il plugin senza politica', async () => {
-    m = await avviaMisuratore();
-    const configVivo = path.join(CARTELLA_PLUGIN, 'pluginConfig.json5');
+    m = await avviaMisuratore({});
+    const configVivo = path.join(m.cartella, 'pluginConfig.json5');
     const originale = fs.readFileSync(configVivo, 'utf8');
     try {
       fs.writeFileSync(configVivo, '// rotto\n{ "schemaVersion": 1 }\n', 'utf8');
@@ -342,5 +379,205 @@ describe('la cucitura fra misura e giudizio', () => {
     const copia = m.config();
     copia.quietForSeconds = 1;
     expect(m.verdetto().thresholds.quietForSeconds).toBe(900);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PRESIDI DI SALVAGUARDIA — uno per ciascuna correzione della revisione.
+// Ogni blocco cita il difetto che blocca, perché un presidio senza la sua
+// ragione è il primo che qualcuno semplifica via.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('salvaguardia — gli orologi si muovono anche alla FINE della richiesta', () => {
+  let m;
+  afterEach(async () => { if (m) { m.liberaLenta(); await m.chiudi(); m = null; } });
+
+  test('una richiesta lunga appena conclusa NON lascia una falsa quiete', async () => {
+    // IL DIFETTO CHE QUESTO BLOCCA (misurato): l'orologio era aggiornato solo
+    // PRIMA di `await next()`, cioè all'inizio della richiesta. Una richiesta
+    // tenuta aperta 3 secondi lasciava `idleSeconds: 3` nell'istante in cui
+    // finiva — e con un download da venti minuti il verdetto avrebbe dichiarato
+    // « quieto da 1200s », superato la soglia, e autorizzato un riavvio un
+    // secondo dopo l'ultimo byte consegnato a un visitatore reale.
+    //
+    // Il veto `in_flight` copre la DURATA, non l'istante successivo: è per
+    // questo che il difetto non si vedeva.
+    m = await avviaMisuratore();
+
+    const inCorso = m.richiesta('/lenta');
+    await m.quandoLentaEntra;
+    await new Promise((r) => setTimeout(r, 1100));  // la richiesta "dura"
+
+    m.liberaLenta();
+    expect(await inCorso).toBe(200);
+
+    const s = m.stats();
+    if (s.idleSeconds !== 0) {
+      throw new Error(
+        'una richiesta appena conclusa deve lasciare la quiete a ~0s, non alla propria durata.\n' +
+        `  idleSeconds ottenuto: ${s.idleSeconds}\n` +
+        `  fotografia: ${JSON.stringify(s)}\n` +
+        '  Se è pari alla durata della richiesta, gli orologi sono tornati ad aggiornarsi\n' +
+        '  solo PRIMA di await next(): vedi il finally in plugins/idleWatch/main.js.'
+      );
+    }
+  });
+
+  test('vale anche per l\'orologio dell\'admin', async () => {
+    m = await avviaMisuratore();
+    const inCorso = m.richiesta('/lenta', { 'x-test-login': '1' });
+    await m.quandoLentaEntra;
+    await new Promise((r) => setTimeout(r, 1100));
+    m.liberaLenta();
+    await inCorso;
+    esigiStat(m.stats(), { adminIdleSeconds: 0 },
+      'una richiesta autenticata appena conclusa deve azzerare anche l\'orologio admin');
+  });
+});
+
+describe('salvaguardia — misura e giudizio usano UNA sola regola del pavimento', () => {
+  let m;
+  afterEach(async () => { if (m) { m.liberaLenta(); await m.chiudi(); m = null; } });
+
+  test('getStats() e il verdetto riportano la STESSA quiete', async () => {
+    // IL DIFETTO CHE QUESTO BLOCCA: la regola `max(istante, startedAt)` esisteva
+    // in DUE implementazioni — `silenceStartedAt` nel resolver e un
+    // `secondsSince` locale in main.js. Concordavano, e niente le teneva
+    // allineate: è la forma di `isAuthenticated` (REVIEW.md → C5) e dei
+    // validatori delle GUI admin. Qui si sarebbe vista come una GUI che mostra
+    // un numero mentre il verdetto ragiona su un altro.
+    //
+    // ⚠ QUESTO CONFRONTO DA SOLO NON BASTA, e lo so per averlo mutato: in un
+    // misuratore vivo `lastTrafficAt` è sempre SUCCESSIVO a `startedAt`, quindi
+    // le due formule non possono divergere in questo scenario. Rimesso un
+    // secondo pavimento diverso in main.js, questo test restava VERDE.
+    // La protezione reale è quella strutturale qui sotto; questo resta come
+    // guardia contro divergenze di altra natura (orologi diversi, unità diverse).
+    m = await avviaMisuratore();
+    await m.richiesta('/pagina');
+
+    const s = m.stats();
+    const v = m.verdetto();
+    if (s.idleSeconds !== v.evidence.idleSeconds || s.adminIdleSeconds !== v.evidence.adminIdleSeconds) {
+      throw new Error(
+        'misura e giudizio riportano quiete diverse.\n' +
+        `  getStats():  idle=${s.idleSeconds} admin=${s.adminIdleSeconds}\n` +
+        `  verdetto:    idle=${v.evidence.idleSeconds} admin=${v.evidence.adminIdleSeconds}`
+      );
+    }
+  });
+
+  test('main.js non ri-implementa il pavimento: lo prende dal resolver', () => {
+    // PRESIDIO STRUTTURALE, ancorato alla FORMA DEL DIFETTO e non al nome di una
+    // funzione — un presidio inchiodato a un nome cade su una correzione
+    // corretta, ed è già successo in questo progetto.
+    //
+    // La forma del difetto è aritmetica del pavimento scritta dentro main.js:
+    // un `Math.max(...)` che coinvolge `startedAt`. Finché il calcolo vive solo
+    // in lib/verdictResolver.js, la regola esiste una volta sola.
+    const sorgente = fs.readFileSync(path.join(CARTELLA_PLUGIN, 'main.js'), 'utf8');
+    const senzaCommenti = sorgente
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+
+    // La discriminante è il PRIMO argomento. `Math.max(0, ...)` è un clamp a
+    // zero e compare legittimamente più volte qui (uptime, età della richiesta
+    // più vecchia); il pavimento è invece un `max` fra DUE ISTANTI, cioè un
+    // `Math.max(` il cui primo argomento non è `0`.
+    //
+    // Misurato: la prima versione di questo filtro guardava solo « contiene
+    // Math.max e startedAt » ed era ROSSA sul codice sano, segnalando i due
+    // clamp. Un presidio con un falso positivo è quello che si finisce per
+    // disattivare, quindi la precisione qui non è pedanteria.
+    const doppioni = senzaCommenti
+      .split('\n')
+      .filter((riga) => /Math\.max\s*\(\s*(?!0\s*[,)])/.test(riga) && /startedAt/.test(riga));
+
+    if (doppioni.length > 0) {
+      throw new Error(
+        'main.js contiene aritmetica del pavimento propria, invece di usare quella del resolver:\n' +
+        doppioni.map((r) => `    ${r.trim()}`).join('\n') + '\n' +
+        '\n  La regola `max(istante, startedAt)` deve esistere in UN solo posto\n' +
+        '  (silenceStartedAt in plugins/idleWatch/lib/verdictResolver.js). Due\n' +
+        '  implementazioni concordano finché nessuno ne tocca una: è la forma di\n' +
+        '  isAuthenticated (REVIEW.md → C5) e dei validatori delle GUI admin.'
+      );
+    }
+    // E la funzione condivisa deve essere effettivamente importata.
+    expect(senzaCommenti).toMatch(/silenceStartedAt/);
+  });
+});
+
+describe('salvaguardia — il config viene VALIDATO al boot, non interpretato dai veti', () => {
+  test('loadPlugin RIFIUTA un blocco custom vuoto, e nomina le chiavi mancanti', async () => {
+    // IL DIFETTO CHE QUESTO BLOCCA (misurato): `custom: {}` passava il controllo
+    // — che verificava solo `typeof === 'object'` — e ogni veto si spegneva da
+    // sé leggendo un valore assente. Il plugin si avviava dichiarando
+    // « via libera » con tre richieste in volo e traffico nello stesso secondo.
+    jest.resetModules();
+    const plugin = require('../../plugins/idleWatch/main.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idlewatch-vuoto-'));
+    fs.writeFileSync(path.join(dir, 'pluginConfig.json5'),
+      '{ "schemaVersion": 1, "active": 1, "weight": -9, "custom": {} }', 'utf8');
+
+    await expect(plugin.loadPlugin({}, dir)).rejects.toThrow(/quietForSeconds/);
+    await expect(plugin.loadPlugin({}, dir)).rejects.toThrow(/vetoOnRequestsInFlight/);
+  });
+
+  test('loadPlugin RIFIUTA una soglia malformata invece di spegnere il veto', async () => {
+    jest.resetModules();
+    const plugin = require('../../plugins/idleWatch/main.js');
+    const dir = cartellaConSoglie({ quietForSeconds: 'quindici minuti' });
+    await expect(plugin.loadPlugin({}, dir)).rejects.toThrow(/quietForSeconds/);
+  });
+
+  test('l\'idioma 1/0 del progetto è ACCETTATO (active:1, isInstalled:1, …)', async () => {
+    // Prima `vetoOnRequestsInFlight: 1` spegneva il veto: chi seguiva la
+    // convenzione booleana del progetto otteneva il contrario di ciò che leggeva.
+    const m = await avviaMisuratore({ vetoOnRequestsInFlight: 1, vetoOnInternalJobs: 0 });
+    try {
+      expect(m.config().vetoOnRequestsInFlight).toBe(true);
+      expect(m.config().vetoOnInternalJobs).toBe(false);
+      const inCorso = m.richiesta('/lenta');
+      await m.quandoLentaEntra;
+      const v = m.verdetto();
+      if (v.reason !== 'in_flight') {
+        throw new Error(
+          'con `vetoOnRequestsInFlight: 1` e una richiesta in volo il veto deve scattare.\n' +
+          `  ottenuto: quiet=${v.quiet} reason=${v.reason}\n  evidenza: ${JSON.stringify(v.evidence)}`
+        );
+      }
+      m.liberaLenta();
+      await inCorso;
+    } finally { m.liberaLenta(); await m.chiudi(); }
+  });
+});
+
+describe('salvaguardia — il percorso riportato non porta caratteri di controllo', () => {
+  test('un path con byte di controllo arriva sanificato nell\'evidenza', async () => {
+    // Il percorso finisce nell'evidenza, che un'unità systemd stampa da ROOT nel
+    // journal. `ctx.path` di Koa resta percent-encoded, quindi oggi una sequenza
+    // ANSI non può arrivare grezza — ma è un valore modellato da chi invia la
+    // richiesta e attraversa un confine di privilegio, e non fidarsene costa una
+    // regex. Il middleware si invoca qui direttamente, perché un client HTTP
+    // vero non lascerebbe passare quei byte.
+    const m = await avviaMisuratore();
+    try {
+      let sbloccaNext;
+      const ctxFinto = { headers: {}, path: '/report\u001b[31m\u0000.pdf' };
+      const inVolo = m.middleware(ctxFinto, () => new Promise((r) => { sbloccaNext = r; }));
+
+      await new Promise((r) => setImmediate(r));
+      const riportato = m.stats().oldestInFlightPath;
+      if (/[\u0000-\u001f\u007f]/.test(riportato)) {
+        throw new Error(
+          `il percorso riportato contiene caratteri di controllo: ${JSON.stringify(riportato)}`
+        );
+      }
+      expect(riportato).toBe('/report[31m.pdf');
+
+      sbloccaNext();
+      await inVolo;
+    } finally { await m.chiudi(); }
   });
 });

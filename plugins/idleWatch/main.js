@@ -38,6 +38,7 @@ const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const qualifyRequest = require('./lib/requestQualifier');
 const resolveVerdict = require('./lib/verdictResolver');
+const { normalizeThresholds, silenceStartedAt } = resolveVerdict;
 const probeInternalJobs = require('./lib/internalJobsProbe');
 
 const LOG_PREFIX = '[idleWatch]';
@@ -123,15 +124,25 @@ module.exports = {
     projectRoot = path.resolve(pathPluginFolder, '..', '..');
     const pluginConf = loadJson5(configPath);
 
-    if (!pluginConf.custom || typeof pluginConf.custom !== 'object') {
+    // Valida OGNI chiave, non solo che `custom` sia un oggetto. Il controllo
+    // precedente accettava `custom: {}` — misurato — e il plugin si avviava
+    // dichiarando « via libera » a qualunque condizione, perché ogni veto
+    // leggeva la propria impostazione da sé e in sua assenza si spegneva.
+    const { thresholds, problems } = normalizeThresholds(pluginConf.custom);
+    if (problems.length > 0) {
       throw new Error(
-        `${LOG_PREFIX} blocco "custom" assente o non valido in pluginConfig.json5 ` +
-        `(${path.join(pathPluginFolder, 'pluginConfig.json5')}): senza soglie non è ` +
-        `possibile formulare un verdetto. Ripristinalo con: npm run cli -- reset idleWatch`
+        `${LOG_PREFIX} blocco "custom" non valido in ` +
+        `${path.join(pathPluginFolder, 'pluginConfig.json5')}:\n` +
+        problems.map((p) => `  • ${p}`).join('\n') +
+        `\n  Senza soglie valide non è possibile formulare un verdetto, e un verdetto ` +
+        `permissivo per omissione autorizzerebbe un riavvio a sito occupato.` +
+        `\n  Ripristina i default con: npm run cli -- reset idleWatch`
       );
     }
 
-    config = pluginConf.custom;
+    // Si conserva la forma NORMALIZZATA: da qui in avanti i flag sono booleani
+    // veri e le durate numeri, quindi nessun lettore deve più interpretare.
+    config = thresholds;
     startedAt = Date.now();
 
     console.log(
@@ -172,10 +183,26 @@ module.exports = {
         }
 
         const id = ++inFlightSeq;
-        inFlight.set(id, { startedAt: now, path: ctx.path });
+        inFlight.set(id, { startedAt: now, path: sanitizePath(ctx.path) });
         try {
           await next();
         } finally {
+          // GLI OROLOGI SI MUOVONO ANCHE ALLA FINE, e non è una ridondanza.
+          //
+          // Aggiornarli solo all'inizio rendeva la misura falsa esattamente nel
+          // caso per cui questo plugin esiste. Misurato: una richiesta tenuta
+          // aperta 3 secondi, rilasciata, e `idleSeconds` valeva 3 — cioè la sua
+          // durata — mentre il sito aveva finito di servire 0,05s prima. Con un
+          // download da venti minuti il verdetto avrebbe dichiarato « quieto da
+          // 1200s », superando la soglia, e la macchina si sarebbe riavviata un
+          // secondo dopo l'ultimo byte consegnato a un visitatore reale.
+          //
+          // Il veto `in_flight` copre la DURATA della richiesta, non l'istante
+          // successivo: è il motivo per cui il difetto non si vedeva.
+          const fine = Date.now();
+          if (qualification.counts) lastTrafficAt = fine;
+          if (qualification.authenticated) lastAdminActivityAt = fine;
+
           // `finally` and not a line after `await next()`: a middleware
           // downstream that throws — or an AccessDeniedError, which this
           // project raises on purpose to stop a template — must not leave a
@@ -260,14 +287,38 @@ function getStats() {
     botRequestsIgnored,
   };
 
-  /** Seconds of silence, floored at the plugin's own start (see the header). */
+  /**
+   * Seconds of silence, floored at the plugin's own start.
+   *
+   * The floor rule comes from `silenceStartedAt` in lib/verdictResolver.js —
+   * the same function the verdict uses — instead of being re-implemented here.
+   * Two implementations of one rule agreed today and had nothing keeping them
+   * aligned: it is the shape behind both `isAuthenticated` (REVIEW.md → C5) and
+   * the admin-GUI validators, and it would have shown up as a GUI reporting one
+   * number while the verdict reasoned on another.
+   */
   function secondsSince(instant) {
     if (startedAt === null) return null;
-    const from = typeof instant === 'number' && Number.isFinite(instant)
-      ? Math.max(instant, startedAt)
-      : startedAt;
-    return Math.max(0, Math.floor((now - from) / 1000));
+    return Math.max(0, Math.floor((now - silenceStartedAt(instant, startedAt)) / 1000));
   }
+}
+
+/**
+ * Strips control characters from a request path before it is stored.
+ *
+ * The path ends up in the evidence, which is printed by a systemd unit running
+ * as root and lands in the journal. `ctx.path` keeps percent-encoding, so an
+ * escape sequence cannot arrive raw today — but it is a value shaped by whoever
+ * sent the request, crossing a privilege boundary, and the cost of not trusting
+ * it is one regex.
+ *
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function sanitizePath(rawPath) {
+  if (typeof rawPath !== 'string') return '';
+  /* eslint-disable-next-line no-control-regex */
+  return rawPath.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 512);
 }
 
 /**
@@ -343,13 +394,15 @@ function reloadConfig() {
   }
 
   const fresh = loadJson5(configPath);
-  if (!fresh.custom || typeof fresh.custom !== 'object') {
+  const { thresholds, problems } = normalizeThresholds(fresh.custom);
+  if (problems.length > 0) {
     throw new Error(
-      `${LOG_PREFIX} blocco "custom" assente o non valido in ${configPath}: ` +
-      'le soglie precedenti restano in vigore, nessuna modifica applicata'
+      `${LOG_PREFIX} blocco "custom" non valido in ${configPath}:\n` +
+      problems.map((p) => `  • ${p}`).join('\n') +
+      '\n  Le soglie precedenti restano in vigore: nessuna modifica applicata.'
     );
   }
 
-  config = fresh.custom;
+  config = thresholds;
   return { ...config };
 }

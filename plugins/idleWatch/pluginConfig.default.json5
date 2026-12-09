@@ -20,6 +20,21 @@
 
   "custom": {
 
+    // ⚠ OGNI CHIAVE DI QUESTO BLOCCO È VALIDATA AL BOOT, e un valore illeggibile
+    // NON spegne il veto: fa rifiutare il caricamento del plugin nominando la
+    // chiave. È una correzione, non una scelta di comodo — prima ogni veto
+    // leggeva la propria impostazione da sé e, non capendola, si disattivava in
+    // silenzio: `vetoOnRequestsInFlight: 1` con una richiesta in volo, o un
+    // `custom: {}`, producevano « via libera » a sito occupato.
+    //
+    // I flag accettano sia `true`/`false` sia `1`/`0` — l'idioma booleano usato
+    // nel resto del progetto (`active: 1`, `isInstalled: 1`, `debugMode: 1`).
+    // Le stringhe (`"1"`, `"true"`) sono rifiutate di proposito: una GUI che
+    // posta stringhe deve normalizzare prima di salvare.
+    //
+    // Le durate sono numeri di secondi >= 0, dove `0` è l'unico modo DICHIARATO
+    // di spegnere un veto. Un valore negativo è un errore, non uno spegnimento.
+
     // ────────────────────────────────────────────────────────────────
     // SOGLIE DI QUIETE
     // ────────────────────────────────────────────────────────────────
@@ -90,6 +105,15 @@
 
     // Cintura di sicurezza opzionale: fascia oraria fuori dalla quale il verdetto
     // è sempre negativo, nella forma "HH:MM-HH:MM" (es. "02:00-06:00").
+    //
+    // ⚠ L'ORA È QUELLA LOCALE DEL PROCESSO (`Date#getHours`), non UTC: su un
+    // server configurato in UTC una fascia scritta pensando all'ora italiana
+    // risulta spostata di una o due ore, e il passaggio all'ora legale la sposta
+    // di nuovo. Se la riempi, verifica con `ital8cms-cli idle` dentro e fuori
+    // dalla fascia prima di fidarti.
+    //
+    // La forma è validata al boot: una stringa non interpretabile fa rifiutare
+    // il config invece di scoprirsi alle tre di notte.
     //
     // Vuota per default, ed è la scelta giusta: l'orologio appartiene a chi
     // chiede. Su NixOS la finestra è dichiarata una volta sola nell'OnCalendar

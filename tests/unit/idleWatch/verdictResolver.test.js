@@ -147,8 +147,18 @@ describe('confine della quiete — dove cade l\'uguaglianza', () => {
     esigiVerdetto(conQuieteDi(901), { quiet: true }, 'quiete 901s, soglia 900s: deve dare via libera');
   });
 
-  test('soglia 0 o negativa disattiva il veto della quiete', () => {
+  test('soglia 0 disattiva il veto della quiete (unico modo dichiarato)', () => {
     expect(verdetto({ lastTrafficAt: NOW }, { quietForSeconds: 0 }).quiet).toBe(true);
+  });
+
+  test('soglia NEGATIVA non disattiva: rifiuta nominando la chiave', () => {
+    // Prima `required <= 0` trattava un -1 come « veto spento ». Un numero
+    // negativo non è una scelta: è un errore, e va detto invece di tradursi in
+    // silenzio nella risposta più permissiva possibile.
+    const v = verdetto({ lastTrafficAt: NOW }, { quietForSeconds: -1 });
+    esigiVerdetto(v, { quiet: false, reason: REASONS.THRESHOLDS_INVALID },
+      'quietForSeconds: -1 non deve spegnere il veto');
+    expect(v.evidence.problems.join(' ')).toMatch(/quietForSeconds/);
   });
 });
 
@@ -286,11 +296,15 @@ describe('finestra oraria opzionale', () => {
     expect(v.evidence.allowedWindow).toBe(finestra);
   });
 
-  test('finestra MALFORMATA → rinvia e la nomina (una cintura illeggibile non è una cintura che non vale)', () => {
+  test('finestra MALFORMATA → rifiuto che NOMINA la chiave (colta dalla validazione)', () => {
+    // Prima questo caso produceva `allowed_window_invalid` a tempo di verdetto.
+    // Ora la finestra è validata quando il config viene letto, quindi il
+    // problema si manifesta al BOOT e non alle tre di notte — e il ramo del
+    // checker che lo gestiva è stato rimosso perché irraggiungibile.
     const v = verdetto({}, { allowedWindow: 'dalle due alle quattro' });
-    expect(v.quiet).toBe(false);
-    expect(v.reason).toBe(REASONS.ALLOWED_WINDOW_INVALID);
-    expect(v.evidence.allowedWindow).toBe('dalle due alle quattro');
+    esigiVerdetto(v, { quiet: false, reason: REASONS.THRESHOLDS_INVALID },
+      'una finestra non interpretabile deve far rifiutare il verdetto');
+    expect(v.evidence.problems.join(' ')).toMatch(/allowedWindow/);
   });
 
   test('una finestra che scavalca la mezzanotte è letta come tale', () => {
@@ -309,6 +323,11 @@ describe('l\'ordine dei veti è un dato, e decide quale motivo si legge', () => 
   });
 
   test('con TUTTI i veti applicabili vince il primo dell\'ordine', () => {
+    // La finestra è VALIDA ma non comprende l'istante del test: serve un quinto
+    // veto applicabile, e una stringa malformata non va più bene perché adesso
+    // la validazione rifiuta l'intero config prima di consultare i veti.
+    const oraFuori = (new Date(NOW).getHours() + 3) % 24;
+    const finestraFuori = `${String(oraFuori).padStart(2, '0')}:00-${String((oraFuori + 1) % 24).padStart(2, '0')}:00`;
     const v = verdetto(
       {
         requestsInFlight: 1,
@@ -316,7 +335,7 @@ describe('l\'ordine dei veti è un dato, e decide quale motivo si legge', () => 
         lastAdminActivityAt: NOW,
         internalJobs: { writeQueueDepth: 5, updateInProgress: true },
       },
-      { allowedWindow: 'non-una-finestra' }
+      { allowedWindow: finestraFuori }
     );
     esigiVerdetto(v, { quiet: false, reason: REASONS.IN_FLIGHT }, "tutti i veti applicabili: deve vincere il PRIMO dell'ordine (inFlight)");
   });
@@ -363,5 +382,84 @@ describe('direzioni di fallimento — cosa lancia e cosa rinvia', () => {
 
   test('istante non finito lancia, e riporta il valore ricevuto', () => {
     expect(() => resolveVerdict(statoQuieto(), soglieSpedite(), NaN)).toThrow(/nowMs.*NaN/s);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('salvaguardia — normalizeThresholds(): illeggibile si DICHIARA, non si spegne', () => {
+  const { normalizeThresholds } = resolveVerdict;
+  const spedite = () => ({
+    quietForSeconds: 900, adminQuietForSeconds: 3600, countBotsAsTraffic: false,
+    vetoOnRequestsInFlight: true, vetoOnInternalJobs: true, allowedWindow: '',
+  });
+
+  test('il blocco spedito passa senza problemi', () => {
+    const { thresholds, problems } = normalizeThresholds(spedite());
+    expect(problems).toEqual([]);
+    expect(thresholds).toEqual(spedite());
+  });
+
+  test('1 e 0 valgono come true e false — è l\'idioma booleano del progetto', () => {
+    // `active: 1`, `isInstalled: 1`, `debugMode: 1`: chi scrive
+    // `vetoOnRequestsInFlight: 1` segue la convenzione di casa. Prima quel valore
+    // SPEGNEVA il veto — misurato — che è l'esito peggiore possibile per una
+    // cintura di sicurezza: si legge « acceso » e si ottiene « spento ».
+    const { thresholds, problems } = normalizeThresholds({
+      ...spedite(), vetoOnRequestsInFlight: 1, vetoOnInternalJobs: 0, countBotsAsTraffic: 1,
+    });
+    expect(problems).toEqual([]);
+    expect(thresholds.vetoOnRequestsInFlight).toBe(true);
+    expect(thresholds.vetoOnInternalJobs).toBe(false);
+    expect(thresholds.countBotsAsTraffic).toBe(true);
+  });
+
+  test('la STRINGA "1" è rifiutata, di proposito', () => {
+    // Una GUI admin che posta stringhe deve normalizzare prima di salvare, come
+    // `urlRedirect` ha imparato a fare con normalizeFormRule(): accettarle qui
+    // nasconderebbe il bug di tipo della GUI, e il precedente del progetto è un
+    // 302 scelto a mano che diventava 301 permanente in silenzio.
+    const { problems } = normalizeThresholds({ ...spedite(), vetoOnInternalJobs: '1' });
+    expect(problems.join(' ')).toMatch(/vetoOnInternalJobs/);
+  });
+
+  test('una chiave MANCANTE è un problema, non un valore di default', () => {
+    const senza = spedite(); delete senza.adminQuietForSeconds;
+    const { problems } = normalizeThresholds(senza);
+    expect(problems.join(' ')).toMatch(/adminQuietForSeconds.*manca/);
+  });
+
+  test('0 è legale (veto spento), negativo e non numerico no', () => {
+    expect(normalizeThresholds({ ...spedite(), quietForSeconds: 0 }).problems).toEqual([]);
+    expect(normalizeThresholds({ ...spedite(), quietForSeconds: -1 }).problems.join(' '))
+      .toMatch(/quietForSeconds/);
+    expect(normalizeThresholds({ ...spedite(), quietForSeconds: 'quindici' }).problems.join(' '))
+      .toMatch(/quietForSeconds/);
+  });
+
+  test('la finestra è validata nella FORMA, al boot e non alle tre di notte', () => {
+    expect(normalizeThresholds({ ...spedite(), allowedWindow: '22:00-04:00' }).problems).toEqual([]);
+    expect(normalizeThresholds({ ...spedite(), allowedWindow: '' }).problems).toEqual([]);
+    expect(normalizeThresholds({ ...spedite(), allowedWindow: '25:00-04:00' }).problems.join(' '))
+      .toMatch(/allowedWindow/);
+    expect(normalizeThresholds({ ...spedite(), allowedWindow: 120 }).problems.join(' '))
+      .toMatch(/allowedWindow/);
+  });
+
+  test('blocco vuoto, assente o non oggetto: TUTTE le chiavi riportate', () => {
+    expect(normalizeThresholds({}).problems).toHaveLength(6);
+    expect(normalizeThresholds(null).problems).toHaveLength(1);
+    expect(normalizeThresholds('soglie').problems).toHaveLength(1);
+  });
+
+  test('una sonda dei lavori interni che risponde male vale « non lo so »', () => {
+    // Prima `Number(jobs.writeQueueDepth) || 0` trasformava un NaN in uno zero
+    // rassicurante: il veto si spegneva su un dato che non si era capito.
+    const v = resolveVerdict(
+      statoQuieto({ internalJobs: { writeQueueDepth: 'molte', updateInProgress: false } }),
+      soglieSpedite(), NOW
+    );
+    esigiVerdetto(v, { quiet: false, reason: REASONS.INTERNAL_JOBS_UNKNOWN },
+      'una sonda illeggibile deve produrre « non lo so », non « nulla in corso »');
   });
 });
