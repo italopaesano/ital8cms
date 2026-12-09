@@ -75,10 +75,33 @@ function collectActivePluginRoutes() {
       continue;
     }
 
-    plugins.push({ name: entry.name, routes: Array.isArray(routes) ? routes : null, declaresRoutes: true });
+    plugins.push({ name: entry.name, routes: Array.isArray(routes) ? routes : null, declaresRoutes: true, module: pluginModule });
   }
 
   return plugins;
+}
+
+/**
+ * Invoca `getHooksPage()` come fa pluginSys — UNA VOLTA, senza argomenti — e
+ * registra cosa è tornato. Non interpreta: fotografa, così il test sotto può
+ * dire *cosa* ha ricevuto e non solo che non andava bene.
+ */
+function inspectHooksContract(plugins) {
+  return plugins
+    .filter((p) => p.module && typeof p.module.getHooksPage === 'function')
+    .map((p) => {
+      try {
+        const returned = p.module.getHooksPage();
+        return {
+          name: p.name,
+          isMap: returned instanceof Map,
+          received: returned instanceof Map ? 'Map' : (returned === null ? 'null' : typeof returned),
+          sections: returned instanceof Map ? [...returned.keys()] : [],
+        };
+      } catch (error) {
+        return { name: p.name, isMap: false, received: `throw: ${error.message}`, sections: [] };
+      }
+    });
 }
 
 const inspected = collectActivePluginRoutes();
@@ -126,6 +149,74 @@ describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
     // Il messaggio d'errore elenca plugin, metodo e path: una rotta storta si
     // corregge senza dover ricostruire dove fosse.
     expect(problems).toEqual([]);
+  });
+});
+
+describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
+  // PERCHÉ QUESTO CENSIMENTO ESISTE
+  // --------------------------------
+  // `pluginSys` invoca `getHooksPage()` senza argomenti e pretende una `Map`:
+  // qualunque altra cosa viene SCARTATA con un warning, e gli hook del plugin
+  // non arrivano mai in pagina. Il plugin funziona in tutto il resto, quindi
+  // nessun test lo nota — e il warning si perde fra le righe del boot.
+  //
+  // Era successo: `plugins/mailer` restituiva `''` perché aveva seguito la firma
+  // che CLAUDE.md documentava, `getHooksPage(section, passData, ...)`, che non è
+  // mai stata quella implementata. Uno su undici, e l'unico che aveva letto la
+  // documentazione invece di copiare un plugin esistente.
+  //
+  // Un test sul solo `mailer` avrebbe chiuso quel caso e lasciato aperta la
+  // classe: il prossimo autore che legge il doc sbagliato — o un plugin
+  // aggiunto fra sei mesi — ricadrebbe nello stesso punto a suite verde. Qui si
+  // verificano TUTTI i plugin attivi, e un membro nuovo entra da sé.
+  const hooks = inspectHooksContract(inspected);
+
+  test('lo sweep ha davvero ispezionato dei plugin (anti-vacuità)', () => {
+    // Zero plugin ispezionati farebbe passare il test sotto senza aver guardato
+    // niente. La soglia è bassa di proposito: distingue «ho controllato» da
+    // «non ho trovato nulla».
+    expect(hooks.length).toBeGreaterThanOrEqual(5);
+  });
+
+  test('getHooksPage() restituisce una Map in ogni plugin attivo', () => {
+    const wrong = hooks.filter((h) => !h.isMap);
+
+    if (wrong.length > 0) {
+      throw new Error(
+        'getHooksPage() non restituisce una Map in questi plugin:\n' +
+        wrong.map((h) => `  • ${h.name}: ricevuto ${h.received}`).join('\n') +
+        '\n\nConseguenza: pluginSys SCARTA il valore con un warning al boot e gli hook\n' +
+        'del plugin non raggiungono mai la pagina — il resto del plugin funziona,\n' +
+        'quindi il difetto non si vede da nessun altro test.\n\n' +
+        'Il contratto è `getHooksPage() -> Map<sezione, (passData) => string>`,\n' +
+        'invocata UNA VOLTA al caricamento e SENZA argomenti. Chi non ha hook da\n' +
+        'offrire restituisce una Map VUOTA (vedi plugins/mailer/main.js);\n' +
+        "l'esempio completo è in plugins/exampleComplete/main.js."
+      );
+    }
+  });
+
+  test('le sezioni dichiarate sono fra quelle che hookPage() sa servire', () => {
+    // Una sezione scritta storta («scripts» per «script») è silenziosa quanto il
+    // tipo sbagliato: la Map è valida, la chiave non viene mai chiesta.
+    const SEZIONI_NOTE = ['head', 'header', 'body', 'footer', 'script'];
+    const unknown = [];
+
+    for (const h of hooks) {
+      for (const section of h.sections) {
+        if (!SEZIONI_NOTE.includes(section)) unknown.push(`${h.name} → "${section}"`);
+      }
+    }
+
+    if (unknown.length > 0) {
+      throw new Error(
+        'Sezioni di hook che nessuna pagina chiede mai:\n' +
+        unknown.map((u) => `  • ${u}`).join('\n') +
+        `\n\nLe sezioni servite sono: ${SEZIONI_NOTE.join(', ')}.\n` +
+        'Una chiave fuori da questo elenco non produce errori: la Map è valida e\n' +
+        "l'hook semplicemente non viene mai invocato."
+      );
+    }
   });
 });
 

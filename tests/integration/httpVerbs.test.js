@@ -41,9 +41,6 @@ const { spawn } = require('child_process');
 const PROJECT_ROOT = path.join(__dirname, '..', '..');
 const CONFIG_PATH = path.join(PROJECT_ROOT, 'ital8Config.json5');
 const CLIENT_PATH = path.join(PROJECT_ROOT, 'bin', 'ital8cms-cli.js');
-// La sitemap di tests/www è un file TRACCIATO che il plugin `seo` rigenera a ogni
-// boot: va fotografata e riscritta, come già fa dirListing.test.js.
-const SITEMAP_PATH = path.join(PROJECT_ROOT, 'tests', 'www', 'sitemap.xml');
 
 const TEST_HTTP_PORT = 19340;
 const TEST_SOCKET = path.join(os.tmpdir(), `ital8cms-verbs-${process.pid}-${Date.now()}.sock`);
@@ -51,7 +48,6 @@ const TEST_SOCKET = path.join(os.tmpdir(), `ital8cms-verbs-${process.pid}-${Date
 let serverProc = null;
 let serverOutput = '';
 let configSnapshot = null;
-let sitemapSnapshot = null;
 
 /** Richiesta HTTP con verbo arbitrario. */
 function request(method, reqPath) {
@@ -126,7 +122,6 @@ function waitForSocket(timeoutMs = 30000) {
 
 beforeAll(async () => {
   configSnapshot = fs.readFileSync(CONFIG_PATH, 'utf8');
-  sitemapSnapshot = fs.existsSync(SITEMAP_PATH) ? fs.readFileSync(SITEMAP_PATH, 'utf8') : null;
 
   const cfg = json5.parse(configSnapshot);
   fs.writeFileSync(CONFIG_PATH, JSON.stringify({
@@ -157,7 +152,6 @@ afterAll(async () => {
     });
   }
   if (configSnapshot !== null) fs.writeFileSync(CONFIG_PATH, configSnapshot, 'utf8');
-  if (sitemapSnapshot !== null) fs.writeFileSync(SITEMAP_PATH, sitemapSnapshot, 'utf8');
   try { fs.unlinkSync(TEST_SOCKET); } catch (_) {}
 }, 30000);
 
