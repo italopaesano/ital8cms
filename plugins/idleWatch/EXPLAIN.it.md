@@ -76,6 +76,18 @@ L'ordine è un **dato** (`VETO_ORDER`) e non una catena di `if`, così può esse
 
 L'ordine va dal più concreto e immediato — una connessione viva che un riavvio troncherebbe — al più « politico », la finestra oraria che di norma appartiene al chiamante.
 
+### I gate del core stanno PRIMA di idleWatch
+
+Verificato nel codice: i priority middlewares — `maintenanceGate` e `reservedGate` compresi — sono montati a `index.js:190`, i middleware dei plugin a `index.js:420`. Una richiesta che un gate interrompe **non arriva** a `idleWatch`.
+
+Conseguenza utile, che altrimenti si dedurrebbe al contrario leggendo il peso `-9`: con `public stop` attivo il sito **appare quieto in fretta**, perché i 503 del maintenance gate non contano come traffico. È il comportamento che si vuole — si mette in manutenzione *per poi* riavviare — ma va saputo: `public stop` seguito da `idle` è la via per ottenere un via libera senza aspettare la soglia.
+
+### Gli orologi si muovono all'inizio E alla fine della richiesta
+
+Aggiornarli solo prima di `await next()` rendeva la misura falsa esattamente nel caso per cui il plugin esiste. **Misurato:** una richiesta tenuta aperta 3 secondi e poi rilasciata lasciava `idleSeconds: 3` — la sua durata — mentre il sito aveva finito di servire 0,05 secondi prima. Con un download da venti minuti il verdetto avrebbe dichiarato « quieto da 1200s », superando la soglia, e la macchina si sarebbe riavviata un secondo dopo l'ultimo byte consegnato a un visitatore reale.
+
+Il veto `in_flight` copre la **durata** della richiesta, non l'istante successivo: è la ragione per cui il difetto non si vedeva, ed è il motivo per cui il presidio che lo blocca sta su una richiesta *lunga* e non su una veloce.
+
 ### I due pavimenti
 
 La quiete non si misura mai da un `lastTrafficAt` nudo: **entrambi** gli orologi sono pavimentati all'istante di avvio del plugin.
@@ -92,7 +104,7 @@ Senza il pavimento, un processo su da venti secondi che non ha mai visto una ric
 |---|---|---|
 | stato malformato, `startedAt` assente | **lancia** | errore di programmazione: il chiamante non può continuare sensatamente |
 | veto dei lavori interni acceso, sonda assente | **rinvia** con `internal_jobs_unknown` | un veto che si disattiva per omissione è il difetto peggiore: il verdetto sarebbe positivo e nessuno saprebbe che quel controllo non è stato fatto |
-| `allowedWindow` non interpretabile | **rinvia** con `allowed_window_invalid` | una cintura di sicurezza illeggibile non è una cintura che non vale |
+| una qualunque soglia illeggibile, mancante o di tipo sbagliato | **rifiuta** con `thresholds_invalid`, e al boot il plugin non carica affatto | un veto che si spegne per omissione è il difetto peggiore: il verdetto sarebbe positivo e nessuno saprebbe che il controllo non è stato fatto. Vale anche per `allowedWindow` non interpretabile, colta al boot invece che alle tre di notte |
 | il plugin lancia formulando il verdetto | il bridge risponde `verdict_failed` | un errore del plugin non deve presentarsi come un guasto del canale |
 | config rotto a `reloadConfig()` | **lancia**, soglie precedenti **in vigore** | tutto-o-niente: un refuso non deve lasciare senza politica un plugin che riguarda la sicurezza |
 
@@ -137,6 +149,18 @@ Il plugin non ha superficie HTTP, non scrive su disco, non legge dati utente e n
 | `tests/integration/idleWatchMeter.test.js` | il misuratore su un'app Koa vera, e la cucitura misura↔giudizio: richiesta ancora aperta, `finally` che libera anche su handler che lancia, bot, `/api/*`, sessione autenticata, `reloadConfig()` a caldo |
 | `tests/integration/cliBridge.test.js` | il verbo `idle` end-to-end sul socket: i tre codici d'uscita distinti, `--json`, il rifiuto ottenuto creando `.update.lock` vero |
 | `tests/integration/middlewareOrder.test.js` | che `idleWatch` monti prima di ogni plugin che interrompe |
+
+**Presidi di salvaguardia aggiunti dalla revisione** (v3.56.0), ciascuno nato da un difetto misurato e verificato per mutazione:
+
+| Presidio | Difetto che blocca |
+|---|---|
+| « una richiesta lunga appena conclusa NON lascia una falsa quiete » | gli orologi aggiornati solo all'inizio: `idleSeconds` pari alla durata della richiesta nell'istante in cui finiva |
+| « `main.js` non ri-implementa il pavimento » (strutturale) | la regola `max(istante, startedAt)` esistente in due copie. ⚠ La prima stesura di questo presidio era **vacua** (confrontava due numeri che in quello scenario non possono divergere) e la seconda aveva un **falso positivo** sui `Math.max(0, …)`: entrambi gli errori sono emersi dalla mutazione, non dalla lettura |
+| « `loadPlugin` RIFIUTA un blocco custom vuoto / una soglia malformata » | ogni veto che si spegneva da sé su un valore non capito |
+| « l'idioma 1/0 del progetto è ACCETTATO » | `vetoOnRequestsInFlight: 1` che spegneva il veto leggendosi come « acceso » |
+| `normalizeThresholds()`, 8 prove | la validazione chiave per chiave, comprese le stringhe `"1"` rifiutate di proposito |
+| censimento **fronte C**: `.default` ↔ `THRESHOLD_SHAPE` | una chiave di configurazione **nuova** che nessuno valida — il test la nomina |
+| « il percorso riportato non porta caratteri di controllo » | un valore modellato dall'esterno stampato da un'unità systemd che gira da root |
 
 ## Limitazioni & sviluppi futuri
 

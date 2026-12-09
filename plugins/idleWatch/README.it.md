@@ -80,7 +80,7 @@ Su un systemd non-NixOS cambia soltanto la prima `ExecCondition`, cioè come si 
 
 Giudizio e misura sono separati di proposito: fonderli costringerebbe ogni consumatore a riapplicare le soglie da sé, che è il modo in cui due punti del codice finiscono per decidere « quieto » con criteri diversi.
 
-**Motivi di rifiuto** (`reason`): `in_flight` · `quiet_too_short` · `admin_active` · `internal_jobs` · `internal_jobs_unknown` · `outside_allowed_window` · `allowed_window_invalid`.
+**Motivi di rifiuto** (`reason`): `in_flight` · `quiet_too_short` · `admin_active` · `internal_jobs` · `internal_jobs_unknown` · `outside_allowed_window` · `thresholds_invalid`.
 
 ## Configurazione
 
@@ -93,7 +93,11 @@ Riferimento canonico — blocco `custom` di `pluginConfig.json5`:
 | `countBotsAsTraffic` | `false` | se le richieste riconosciute come bot muovono l'orologio. `true` = massima prudenza, al prezzo di rinviare indefinitamente |
 | `vetoOnRequestsInFlight` | `true` | se una connessione ancora aperta impedisce il via libera |
 | `vetoOnInternalJobs` | `true` | se una scrittura di config in corso o un self-update del CMS impediscono il via libera |
-| `allowedWindow` | `""` | cintura di sicurezza opzionale, `"HH:MM-HH:MM"` (anche a cavallo della mezzanotte). **Vuota = nessun vincolo**: l'orologio appartiene a chi chiede |
+| `allowedWindow` | `""` | cintura di sicurezza opzionale, `"HH:MM-HH:MM"` (anche a cavallo della mezzanotte), nell'**ora locale del processo** — non UTC. **Vuota = nessun vincolo**: l'orologio appartiene a chi chiede |
+
+**Ogni chiave è validata al boot**, e un valore illeggibile **non spegne il veto**: fa rifiutare il caricamento del plugin nominando la chiave. I flag accettano sia `true`/`false` sia `1`/`0` (l'idioma del progetto: `active: 1`, `isInstalled: 1`); le durate sono secondi `>= 0`, dove `0` è l'unico modo dichiarato di disattivare un veto — un valore negativo è un errore, non uno spegnimento.
+
+Se la validazione fallisce, il plugin resta `incomplete` nel boot graceful, il box `[PLUGINS]` lo nomina, il sito resta in piedi e `ital8cms-cli idle` risponde **exit 3** (« nessuno può rispondere »), che il chiamante è costruito per gestire.
 
 `weight: -9` — non è un numero arbitrario: vedi [`EXPLAIN.it.md`](./EXPLAIN.it.md) → *Perché è fatto così*.
 

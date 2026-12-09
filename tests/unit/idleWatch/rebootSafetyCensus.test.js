@@ -191,3 +191,58 @@ describe('fronte B — ogni lavoro lungo del progetto è classificato', () => {
     }
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('fronte C — ogni chiave di configurazione è VALIDATA', () => {
+  const loadJson5 = require('../../../core/loadJson5');
+  const { THRESHOLD_SHAPE } = resolveVerdict;
+
+  const spedito = loadJson5(path.join(PROJECT_ROOT, 'plugins', 'idleWatch', 'pluginConfig.default.json5'));
+
+  test('le chiavi del `.default` spedito e quelle validate COINCIDONO', () => {
+    // PERCHÉ UN CENSIMENTO E NON UN TEST: i test di normalizeThresholds provano
+    // che le sei chiavi di oggi sono validate. Nessuno di loro può accorgersi
+    // della SETTIMA, aggiunta il mese prossimo e letta direttamente da un veto
+    // con un fallback permissivo — che è esattamente il difetto chiuso dalla
+    // revisione, in cui ogni veto interpretava la propria impostazione da sé e
+    // in caso di dubbio si spegneva.
+    const nelDefault = Object.keys(spedito.custom).sort();
+    const validate = Object.keys(THRESHOLD_SHAPE).sort();
+
+    const nonValidate = nelDefault.filter((k) => !validate.includes(k));
+    const inesistenti = validate.filter((k) => !nelDefault.includes(k));
+
+    if (nonValidate.length > 0) {
+      throw new Error(
+        'chiavi presenti nel pluginConfig.default.json5 spedito e MAI validate: ' +
+        nonValidate.join(', ') + '\n' +
+        '\n  Una chiave che nessuno valida verrà letta da un veto che, non capendola,\n' +
+        '  si spegnerà in silenzio: il verdetto dirà « via libera » a sito occupato.\n' +
+        '  Dichiarala in THRESHOLD_SHAPE (plugins/idleWatch/lib/verdictResolver.js)\n' +
+        '  con il suo tipo: `seconds`, `flag` oppure `window`.'
+      );
+    }
+    if (inesistenti.length > 0) {
+      throw new Error(
+        'chiavi validate ma assenti dal `.default` spedito: ' + inesistenti.join(', ') + '\n' +
+        '  Ogni installazione fallirebbe la validazione al boot, perché una chiave\n' +
+        '  mancante è un problema dichiarato. Aggiungile al .default o togli la validazione.'
+      );
+    }
+  });
+
+  test('il `.default` spedito passa la propria validazione', () => {
+    // Se questo diventa rosso, un clone fresco non parte: il gate del boot
+    // rifiuterebbe il config che il progetto stesso distribuisce. È il gemello,
+    // per idleWatch, del presidio che legge il koaSession.default REALMENTE
+    // spedito e pretende che il gate lo rifiuti (REVIEW.md → A2).
+    const { problems } = resolveVerdict.normalizeThresholds(spedito.custom);
+    if (problems.length > 0) {
+      throw new Error(
+        'il pluginConfig.default.json5 SPEDITO non passa normalizeThresholds:\n' +
+        problems.map((p) => `  • ${p}`).join('\n')
+      );
+    }
+  });
+});

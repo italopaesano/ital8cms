@@ -172,9 +172,43 @@ const IDLE_CONFIG_PATH = path.join(PROJECT_ROOT, 'plugins', 'idleWatch', 'plugin
 const UPDATE_LOCK_PATH = path.join(PROJECT_ROOT, '.update.lock');
 let originalIdleConfigRaw = null;
 
+/**
+ * Copia di salvataggio su DISCO, non solo in memoria.
+ *
+ * Qui il config vivo va toccato davvero: il server di prova è un processo
+ * separato che legge la cartella reale del plugin, quindi la cartella
+ * temporanea usata da idleWatchMeter.test.js non è applicabile.
+ *
+ * Il ripristino in `afterAll` copre il caso normale, ma NON un `Ctrl-C` o un
+ * OOM-kill: quelli lascerebbero sull'installazione di chi sviluppa un plugin di
+ * sicurezza permanentemente permissivo (`quietForSeconds: 0`), in silenzio — il
+ * boot non avvisa e il verdetto risponde « via libera » sembrando corretto.
+ *
+ * Per questo la copia vive accanto al file: se all'avvio della suite ne trova
+ * una, significa che un run precedente è morto nel mezzo, e la ripristina
+ * dicendolo. Il recupero avviene quindi senza che nessuno debba sapere di
+ * doverlo fare.
+ */
+const IDLE_CONFIG_BACKUP = `${IDLE_CONFIG_PATH}.suite-backup`;
+
 function patchIdleConfig() {
   if (!fs.existsSync(IDLE_CONFIG_PATH)) return; // plugin assente: i test si saltano da sé
+
+  // Autoriparazione: residuo di un run interrotto.
+  if (fs.existsSync(IDLE_CONFIG_BACKUP)) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[cliBridge.test] trovata una copia di ${path.basename(IDLE_CONFIG_PATH)} da un run ` +
+      'interrotto: la ripristino prima di procedere. Il config del plugin idleWatch era ' +
+      'rimasto con le soglie azzerate.'
+    );
+    fs.copyFileSync(IDLE_CONFIG_BACKUP, IDLE_CONFIG_PATH);
+    fs.unlinkSync(IDLE_CONFIG_BACKUP);
+  }
+
   originalIdleConfigRaw = fs.readFileSync(IDLE_CONFIG_PATH, 'utf8');
+  fs.writeFileSync(IDLE_CONFIG_BACKUP, originalIdleConfigRaw, 'utf8');
+
   const cfg = json5.parse(originalIdleConfigRaw);
   cfg.custom = { ...cfg.custom, quietForSeconds: 0, adminQuietForSeconds: 0 };
   fs.writeFileSync(IDLE_CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf8');
@@ -184,6 +218,7 @@ function restoreIdleConfig() {
   if (originalIdleConfigRaw !== null) {
     fs.writeFileSync(IDLE_CONFIG_PATH, originalIdleConfigRaw, 'utf8');
   }
+  try { fs.unlinkSync(IDLE_CONFIG_BACKUP); } catch (_) {}
   try { fs.unlinkSync(UPDATE_LOCK_PATH); } catch (_) {}
 }
 

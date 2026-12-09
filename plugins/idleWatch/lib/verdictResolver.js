@@ -58,7 +58,7 @@ const REASONS = {
   INTERNAL_JOBS: 'internal_jobs',
   INTERNAL_JOBS_UNKNOWN: 'internal_jobs_unknown',
   OUTSIDE_ALLOWED_WINDOW: 'outside_allowed_window',
-  ALLOWED_WINDOW_INVALID: 'allowed_window_invalid',
+  THRESHOLDS_INVALID: 'thresholds_invalid',
 };
 
 /**
@@ -67,6 +67,133 @@ const REASONS = {
  * reading the control flow.
  */
 const VETO_ORDER = ['inFlight', 'quiet', 'admin', 'internalJobs', 'allowedWindow'];
+
+/**
+ * The shape of the `custom` block. Every field is listed, so a typo in a key
+ * name is a MISSING field rather than something silently ignored.
+ */
+const THRESHOLD_SHAPE = {
+  quietForSeconds: 'seconds',
+  adminQuietForSeconds: 'seconds',
+  countBotsAsTraffic: 'flag',
+  vetoOnRequestsInFlight: 'flag',
+  vetoOnInternalJobs: 'flag',
+  allowedWindow: 'window',
+};
+
+/**
+ * Reads a boolean flag, accepting BOTH `true/false` and `1/0`.
+ *
+ * The 1/0 form is not leniency for its own sake: it is the boolean idiom this
+ * project uses everywhere else (`active: 1`, `isInstalled: 1`, `debugMode: 1`),
+ * so an administrator writing `vetoOnRequestsInFlight: 1` is following the
+ * house convention, not making a mistake. Before this was accepted, that line
+ * SILENTLY DISABLED the veto — measured — which is the worst possible outcome
+ * for a value whose whole job is to be a safety belt.
+ *
+ * Anything else returns `null`, meaning « unreadable », which the caller turns
+ * into a refusal that names itself. A future admin GUI posting strings must
+ * normalise before saving, the way `urlRedirect` learned to with
+ * `normalizeFormRule()`: `'1'` is NOT accepted here on purpose, because
+ * accepting it would hide the GUI's own type bug.
+ *
+ * @returns {boolean|null} null = unreadable
+ */
+function readFlag(value) {
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  return null;
+}
+
+/**
+ * Reads a duration in seconds. `0` is legal and means « this veto is off » —
+ * the documented way to disable one. A negative or non-numeric value is NOT a
+ * disabled veto, it is an unreadable one.
+ *
+ * @returns {number|null} null = unreadable
+ */
+function readSeconds(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+/**
+ * Validates and normalises the whole `custom` block.
+ *
+ * WHY THIS EXISTS, and it is a defect that was measured on this very module:
+ * every veto used to read its own setting inline, and every one of those reads
+ * fell back to « veto off » when the value was not exactly what it expected.
+ * Measured consequences, all answering « via libera » while the site was busy:
+ * `vetoOnRequestsInFlight: 1` with a request in flight · `quietForSeconds:
+ * "quindici minuti"` with traffic in the same second · `custom: {}` with three
+ * requests in flight. The module's own header already said that a veto which
+ * disables itself by omission is the worst defect of all; it only applied that
+ * rule to the internal-jobs probe.
+ *
+ * The direction is now uniform: unreadable is REPORTED, never assumed.
+ *
+ * @param {object} raw The `custom` block as it comes from pluginConfig.json5
+ * @returns {{thresholds: object, problems: string[]}}
+ */
+function normalizeThresholds(raw) {
+  const problems = [];
+  const thresholds = {};
+
+  if (!raw || typeof raw !== 'object') {
+    return { thresholds, problems: ['il blocco `custom` non è un oggetto'] };
+  }
+
+  for (const [key, kind] of Object.entries(THRESHOLD_SHAPE)) {
+    const value = raw[key];
+
+    if (value === undefined) {
+      problems.push(`\`${key}\` manca`);
+      continue;
+    }
+
+    if (kind === 'flag') {
+      const flag = readFlag(value);
+      if (flag === null) {
+        problems.push(
+          `\`${key}\` deve essere true/false (oppure 1/0), ricevuto ${JSON.stringify(value)}`
+        );
+        continue;
+      }
+      thresholds[key] = flag;
+      continue;
+    }
+
+    if (kind === 'seconds') {
+      const seconds = readSeconds(value);
+      if (seconds === null) {
+        problems.push(
+          `\`${key}\` deve essere un numero di secondi >= 0 (0 disattiva il veto), ` +
+          `ricevuto ${JSON.stringify(value)}`
+        );
+        continue;
+      }
+      thresholds[key] = seconds;
+      continue;
+    }
+
+    // kind === 'window'
+    if (typeof value !== 'string') {
+      problems.push(`\`${key}\` deve essere una stringa "HH:MM-HH:MM" oppure "" (nessun vincolo), ` +
+        `ricevuto ${JSON.stringify(value)}`);
+      continue;
+    }
+    if (value.trim() !== '' && parseWindow(value) === null) {
+      // Colto al BOOT invece che alle tre di notte: il checker a runtime ha la
+      // stessa guardia, ma arrivarci significa aver già perso una notte.
+      problems.push(`\`${key}\` non è interpretabile: ${JSON.stringify(value)} ` +
+        `(forma attesa "HH:MM-HH:MM", anche a cavallo della mezzanotte)`);
+      continue;
+    }
+    thresholds[key] = value;
+  }
+
+  return { thresholds, problems };
+}
 
 /** Whole seconds between two instants, never negative. */
 function secondsBetween(fromMs, toMs) {
@@ -129,7 +256,9 @@ function isInsideWindow(window, date) {
 const CHECKERS = {
 
   inFlight(ctx) {
-    if (ctx.thresholds.vetoOnRequestsInFlight !== true) return null;
+    // Booleano già normalizzato da normalizeThresholds: qui non si fa più
+    // `=== true`, che trasformava l'idioma 1/0 del progetto in un veto spento.
+    if (!ctx.thresholds.vetoOnRequestsInFlight) return null;
     if (!(ctx.requestsInFlight > 0)) return null;
 
     const extra = { requestsInFlight: ctx.requestsInFlight };
@@ -143,8 +272,11 @@ const CHECKERS = {
   },
 
   quiet(ctx) {
-    const required = Number(ctx.thresholds.quietForSeconds);
-    if (!Number.isFinite(required) || required <= 0) return null;
+    // Già validato come numero >= 0. `0` è l'unico modo DICHIARATO di spegnere
+    // questo veto; un valore illeggibile non arriva fin qui, perché
+    // resolveVerdict rifiuta prima con `thresholds_invalid`.
+    const required = ctx.thresholds.quietForSeconds;
+    if (required === 0) return null;
     if (ctx.idleSeconds >= required) return null;
 
     return {
@@ -154,8 +286,8 @@ const CHECKERS = {
   },
 
   admin(ctx) {
-    const required = Number(ctx.thresholds.adminQuietForSeconds);
-    if (!Number.isFinite(required) || required <= 0) return null;
+    const required = ctx.thresholds.adminQuietForSeconds;
+    if (required === 0) return null;
     if (ctx.adminIdleSeconds >= required) return null;
 
     return {
@@ -165,7 +297,7 @@ const CHECKERS = {
   },
 
   internalJobs(ctx) {
-    if (ctx.thresholds.vetoOnInternalJobs !== true) return null;
+    if (!ctx.thresholds.vetoOnInternalJobs) return null;
 
     const jobs = ctx.state.internalJobs;
     // Enabled veto, no probe result: see "FAILING DIRECTIONS" in the header.
@@ -173,8 +305,17 @@ const CHECKERS = {
       return { reason: REASONS.INTERNAL_JOBS_UNKNOWN, extra: {} };
     }
 
-    const writeQueueDepth = Number(jobs.writeQueueDepth) || 0;
-    const updateInProgress = jobs.updateInProgress === true;
+    // Una sonda che risponde male vale « non lo so », non « nulla in corso ».
+    // Prima `Number(...) || 0` trasformava un NaN in uno zero rassicurante.
+    const writeQueueDepth = jobs.writeQueueDepth;
+    const updateInProgress = readFlag(jobs.updateInProgress);
+    if (typeof writeQueueDepth !== 'number' || !Number.isFinite(writeQueueDepth)
+        || writeQueueDepth < 0 || updateInProgress === null) {
+      return {
+        reason: REASONS.INTERNAL_JOBS_UNKNOWN,
+        extra: { probeOutput: JSON.stringify(jobs) },
+      };
+    }
     if (writeQueueDepth === 0 && !updateInProgress) return null;
 
     return {
@@ -188,10 +329,12 @@ const CHECKERS = {
     // Empty means "no constraint": the clock belongs to whoever asks.
     if (spec === undefined || spec === null || String(spec).trim() === '') return null;
 
+    // `spec` è già stata validata da normalizeThresholds, che rifiuta un config
+    // con una finestra non interpretabile: qui `parseWindow` non può tornare
+    // null. Il ramo che gestiva quel caso è stato RIMOSSO quando la validazione
+    // lo ha reso irraggiungibile — un presidio che non può scattare è peggio di
+    // nessun presidio, perché lo si crede attivo.
     const window = parseWindow(spec);
-    if (!window) {
-      return { reason: REASONS.ALLOWED_WINDOW_INVALID, extra: { allowedWindow: String(spec) } };
-    }
     if (isInsideWindow(window, new Date(ctx.nowMs))) return null;
 
     return {
@@ -236,6 +379,28 @@ function resolveVerdict(state, thresholds, nowMs) {
     );
   }
 
+  // Le soglie si validano PRIMA di qualunque veto. Un blocco `custom` illeggibile
+  // non è un insieme di veti spenti: è un verdetto che non si può formulare, e
+  // lo si dice. `loadPlugin`/`reloadConfig` rifiutano già un config così, quindi
+  // arrivare qui significa che qualcuno ha chiamato il resolver direttamente —
+  // difesa in profondità, non il percorso normale.
+  const { thresholds: soglie, problems } = normalizeThresholds(thresholds);
+  if (problems.length > 0) {
+    const startedAtMs = state.startedAt;
+    return {
+      quiet: false,
+      reason: REASONS.THRESHOLDS_INVALID,
+      evidence: {
+        idleSeconds: null,
+        adminIdleSeconds: null,
+        requestsInFlight: Number(state.requestsInFlight) || 0,
+        uptimeSeconds: secondsBetween(startedAtMs, nowMs),
+        problems,
+      },
+      thresholds: { ...soglie },
+    };
+  }
+
   const requestsInFlight = Number(state.requestsInFlight) || 0;
   const idleSeconds = secondsBetween(silenceStartedAt(state.lastTrafficAt, state.startedAt), nowMs);
   const adminIdleSeconds = secondsBetween(
@@ -243,7 +408,7 @@ function resolveVerdict(state, thresholds, nowMs) {
     nowMs
   );
 
-  const ctx = { state, thresholds, nowMs, requestsInFlight, idleSeconds, adminIdleSeconds };
+  const ctx = { state, thresholds: soglie, nowMs, requestsInFlight, idleSeconds, adminIdleSeconds };
 
   // The picture an operator needs no matter which veto fired — or none.
   const baseEvidence = {
@@ -260,7 +425,7 @@ function resolveVerdict(state, thresholds, nowMs) {
       quiet: false,
       reason: hit.reason,
       evidence: { ...baseEvidence, ...hit.extra },
-      thresholds: { ...thresholds },
+      thresholds: { ...soglie },
     };
   }
 
@@ -268,11 +433,22 @@ function resolveVerdict(state, thresholds, nowMs) {
     quiet: true,
     reason: null,
     evidence: baseEvidence,
-    thresholds: { ...thresholds },
+    thresholds: { ...soglie },
   };
 }
 
 module.exports = resolveVerdict;
 module.exports.REASONS = REASONS;
+module.exports.normalizeThresholds = normalizeThresholds;
+// La FORMA del blocco `custom`, esportata perché è un contratto: il censimento
+// in tests/unit/idleWatch/rebootSafetyCensus.test.js la confronta con il
+// `pluginConfig.default.json5` spedito, così una chiave di configurazione nuova
+// che nessuno valida diventa rossa e viene nominata.
+module.exports.THRESHOLD_SHAPE = THRESHOLD_SHAPE;
+// Esportata perché `main.js` la usa in getStats(): la regola del pavimento
+// esisteva in DUE implementazioni che dicevano la stessa cosa (qui e in un
+// `secondsSince` locale), ed è la classe di difetto che questo progetto ha già
+// pagato due volte — due punti che decidono lo stesso fatto con criteri propri.
+module.exports.silenceStartedAt = silenceStartedAt;
 module.exports.VETO_ORDER = VETO_ORDER;
 module.exports.parseWindow = parseWindow;
