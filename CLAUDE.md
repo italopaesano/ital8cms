@@ -259,7 +259,7 @@ module.exports = {
   setSharedObject(fromPlugin, sharedObject) {},                    // ricevi condivisione
   getObjectToShareToWebPages() { return {} },                     // funzioni template LOCALI
   getGlobalFunctionsForTemplates() { return {} },                 // funzioni template GLOBALI (whitelist)
-  getHooksPage(section, passData, pluginSys, pathPluginFolder) { return "" }, // hook di pagina
+  getHooksPage() { return new Map() },                            // hook di pagina: Map<sezione, (passData)=>html>
   getWritablePaths(pluginSys, pathPluginFolder) { return [] }     // data dir scrivibili (gate di boot, vedi sotto)
 }
 ```
@@ -392,7 +392,17 @@ getRouteArray() {
 
 ### Page hooks
 
-`getHooksPage(section, passData, ...)` restituisce HTML da iniettare nella pagina. Sezioni disponibili: `head`, `header`, `body`, `footer`, `script`.
+`getHooksPage()` è invocata **una volta al caricamento, senza argomenti**, e deve restituire una **`Map`** da sezione a funzione: `Map<string, (passData) => string>`. È la funzione nella mappa che produce l'HTML, a ogni render. Sezioni disponibili: `head`, `header`, `body`, `footer`, `script`.
+
+```javascript
+getHooksPage() {
+  const hookMap = new Map()
+  hookMap.set('head', (passData) => `<style>/* ... */</style>`)
+  return hookMap
+}
+```
+
+> ⚠️ **Non è `getHooksPage(section, passData, ...) { return "" }`** — forma che questa riga documentava e che `pluginSys` non ha mai implementato: tutto ciò che non è una `Map` viene **scartato con un warning** al boot (`getHooksPage() deve restituire una Map, ricevuto: string`). Il plugin `mailer` l'aveva seguita, ed era l'unico su undici i cui hook non arrivavano mai in pagina. Chi non ha hook da offrire restituisce una **`Map` vuota**. Lo sweep `tests/integration/routeContract.test.js` verifica il tipo di ritorno su ogni plugin attivo.
 
 ### Funzioni globali nei template (whitelist)
 
@@ -1879,8 +1889,8 @@ git push                       # Push to remote
 
 ---
 
-**Last Updated:** 2026-11-27
-**Version:** 2.20.1
+**Last Updated:** 2026-12-09
+**Version:** 2.20.2
 **Maintained By:** AI Assistant (based on codebase analysis)
 **Standard documentazione:** ital8doc v1-1 → [`docs/ITAL8DOC-latest.md`](./docs/ITAL8DOC-latest.md)
 

@@ -113,6 +113,15 @@ themes/*/node_modules/
 /www/*
 !/www/.gitkeep
 
+# tests/www: la web root delle suite. I due file qui sotto NON sono fixture, sono
+# OUTPUT del plugin `seo`, che li rigenera a ogni boot leggendo le directory di
+# wwwPath — quindi ogni esecuzione dei test li riscrive e sporca il working tree.
+# Tracciarli aveva anche un secondo costo, misurato: la sitemap committata era
+# STANTIA (elencava `/i18n-test`, che l'attuale `sitemapExclude: ["**/*test*"]`
+# esclude), e nessuno poteva accorgersene leggendo il repository.
+/tests/www/sitemap.xml
+/tests/www/robots.txt
+
 # Init system
 /scripts/initState.json5
 /plugins/*/scripts/initState.json5
