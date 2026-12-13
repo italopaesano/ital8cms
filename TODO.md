@@ -910,7 +910,17 @@ l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di Ni
 
 Fonte: `docs/roadmap.it.md` punto 16 — aggiornamenti rinviati dal bulk del 2026-05-19.
 
-**Ultimo giro di routine: 2026-11-22** (v3.41.0) — `npm outdated` pulito su root e
+**Ultimo audit: 2026-12-13** — `npm audit` segna **14 advisory** (12 moderate, 2 alte,
+nessuna critica), che sono però **5 advisory distinte** su 5 pacchetti: npm conta i
+pacchetti colpiti, non i problemi, e `jest`/`nodemon` si tirano dietro mezza catena.
+Conferma indipendente dagli alert Dependabot appena accesi, che ne elencano
+**esattamente 5** (2 `glob`, 2 `minimatch`, 1 `zod`). Fatto in questo giro: `nodemon`
+spostato in `devDependencies` (era fra le dipendenze di produzione, vedi la voce
+sotto), alert e security update Dependabot **accesi**, `dependabot.yml` passato ai
+`directories` con wildcard. Non fatto, per decisione: le 12 moderate di sviluppo e le
+2 alte di `zod` — entrambe hanno la loro voce qui sotto, con il trigger per riprenderle.
+
+**Giro di routine precedente: 2026-11-22** (v3.41.0) — `npm outdated` pulito su root e
 `plugins/adminMedia` tranne `ccxt` (allora escluso per policy; dalla v3.58.0 il
 plugin non è più in questo repository), **due major** inclusi
 (`ejs` 7.0.2, `nodemailer` 10.6.1) e `npm audit` da **25 a 21** advisory: la sola
@@ -927,21 +937,77 @@ vulnerabilities`; le ha fatte emergere `npm outdated`. (b) `npm outdated` non ve
 **transitive**, che elenca solo le dirette: oggi `qs` (via `koa-bodyparser` →
 `co-body`) e `brace-expansion` erano vulnerabili e **già risolvibili dentro i range
 dichiarati** — le ha chiuse `npm audit fix`, e nessuna delle 9 PR Dependabot aperte le
-nominava.
+nominava. (c) **E c'era un terzo insieme, che non guardava nulla.** Il 2026-12-13 si è
+misurato che gli alert Dependabot del repository erano **spenti**:
+`GET /repos/.../vulnerability-alerts` → 404, `automated-security-fixes` →
+`{"enabled": false}`, e l'API degli alert → 403 « Dependabot alerts are disabled for
+this repository ». Dependabot faceva **solo** version update, il giro del lunedì:
+nessuna PR di sicurezza è mai stata aperta in tutta la vita del repository. È la causa
+— misurata, non ipotizzata — della frase qui sopra « nessuna delle 9 PR Dependabot
+aperte le nominava »: non era una lacuna del database, era la funzione spenta. Accesa
+il 2026-12-13. Da quel momento le PR di sicurezza arrivano **fuori** dalla finestra del
+lunedì: i security update ignorano `schedule` e `open-pull-requests-limit`, e usano
+sempre il default branch.
 
 
-- [ ] **Le 21 advisory residue: il « fix » proposto da npm è un DOWNGRADE in tutti e
-      tre i casi.** Misurato con `fixAvailable` (v3.41.0), quindi non applicate:
-      - **`koa-session` → `zod` (2 alte, PRODUZIONE).** `zod` è vulnerabile sotto la
-        **4.6.6** e `koa-session@7.0.2` — l'ultima pubblicata — dichiara `zod: ^3.24.1`:
-        il suo range **non può** accettare la 4.x. npm propone `koa-session@6.4.0`, cioè
-        indietro di un major sul middleware di sessione. Nessuna correzione esiste oggi:
-        tocca a monte, e un `overrides` che forzasse `zod@4` darebbe a `koa-session` un
-        major che non ha mai dichiarato. **Da riprendere quando `koa-session` passa a
-        `zod` 4**, non prima.
-      - **`glob`/`minimatch`/`test-exclude` (19 moderate, SOLO sviluppo).** Arrivano da
-        `jest` e `nodemon`. npm propone `jest@29.7.0` (indietro di un major) e
-        `nodemon@3.1.11`. Nessuna delle due tocca il codice spedito.
+- [ ] **`koa-session` → `zod` (2 alte, PRODUZIONE): si lascia, e stavolta la ragione è
+      misurata su tre fronti.** Aggiorna e sostituisce la voce precedente, che diceva
+      « il fix proposto da npm è un downgrade in tutti e tre i casi » (vero alla
+      v3.41.0).
+      - **Non è raggiungibile dal traffico.** `koa-session` usa `zod` in **un punto
+        solo** — `dist/commonjs/index.js:188`, `SessionOptions.parse(options)` dentro
+        `createSession()` — che gira **una volta al montaggio**, sulle opzioni lette da
+        `koaSession.json5`. Il middleware per-richiesta che la factory restituisce non
+        chiama `zod`; lo schema non contiene array né `.max()`; nessun file del progetto
+        importa `zod`. L'advisory (`GHSA-mrhx-c7xc-m3w5`, memoria esaurita validando
+        collezioni sovradimensionate) è quindi vera **per range di versione** e inerte
+        **per esposizione**.
+      - **Forzare `zod` 4 non è rischioso: non funziona.** Misurato con un `overrides`
+        vero (`{"zod": "^4.6.6"}`) in una cartella usa-e-getta, con la risoluzione
+        verificata: `TypeError: zod_1.default.function(...).args is not a function` a
+        `koa-session/dist/commonjs/index.js:83`. **Al `require`**, non al mount: il CMS
+        non parte affatto. `zod` 4 ha rimosso `.args()`/`.returns()` e `koa-session@7.0.2`
+        li usa in nove punti dello schema.
+        ⚠ **Il tranello della misura, da non ripetere:** `npm install zod@4` accanto a
+        `koa-session` **non forza niente** — npm annida
+        `koa-session/node_modules/zod@3.25.76`, perché `^3.24.1` non ammette la 4. La
+        prima prova diceva « sessione funzionante » perché stava misurando `zod` 3 due
+        volte. Serve un `overrides` reale, e va verificata la versione che
+        `koa-session` risolve davvero.
+      - **Upstream non ha una data.** L'issue [koajs/session#239](https://github.com/koajs/session/issues/239)
+        (2026-11-12, aperta) riporta esattamente quell'errore con una patch
+        `patch-package` già scritta; un secondo utente si è aggiunto il 27/11. Nessuna
+        PR, e il repository è fermo: ultimo commit 2025-04-06 (un README), ultimo cambio
+        di codice 2025-01-19, cioè la 7.0.2 stessa.
+      - Scartate: `patch-package` (chiude l'audit ma si rompe in silenzio alla prossima
+        release), `koa-session@6.4.0` (pubblicata 2023-02-04: toglie `zod` e quindi
+        l'advisory, al prezzo di un major indietro su un middleware di sessione).
+      **Da riprendere quando `koa-session` passa a `zod` 4**, non prima.
+- [ ] **`glob`/`minimatch` (12 moderate, SOLO sviluppo): si aspetta che `jest` allarghi
+      il suo range — decisione del maintainer, 2026-12-13.** Le versioni corrette
+      **esistono** (`glob` 14.0.6+, `minimatch` 11.0.8+), e misurato su una copia del
+      manifest i due `overrides` già presenti, portati a `^14.0.6` e `^11.0.8`, fanno
+      scendere l'audit **da 14 a 2** — senza alcun downgrade. Non applicato:
+      `jest@30.5.2` dichiara `glob: ^13.0.6` e `nodemon@3.1.14` dichiara
+      `minimatch: ^10.2.1`, quindi l'override darebbe a entrambi un major che non hanno
+      mai dichiarato — la stessa obiezione che vale per `zod`, su un albero che **non
+      tocca il codice spedito**.
+      **Trigger per riprendere:** una release di `jest` che allarghi il range di `glob`
+      (e una di `nodemon` per `minimatch`). A quel punto la correzione arriva da sé e
+      gli `overrides` si **tolgono**, non si alzano.
+      *Nota storica:* la vecchia conclusione « il fix proposto da npm è un downgrade »
+      non vale più — era vera finché le patch non esistevano, e il presidio che lo ha
+      scoperto è stato rifare la misura invece di rileggere questa voce.
+- [x] ~~**`nodemon` fra le dipendenze di PRODUZIONE**~~ — spostato in `devDependencies`
+      il 2026-12-13. Serve solo a `npm run dev`, ma stando in `dependencies` finiva
+      installato da un `npm install --production`, portandosi dietro il `minimatch`
+      vulnerabile: l'audit di produzione segnava 4 advisory, di cui 2 di uno strumento
+      di sviluppo. Dopo lo spostamento l'audit di produzione segna **solo** la coppia
+      `zod`/`koa-session`. Verificato prima di muoverlo: `tests/unit/engineFloorCensus.test.js`
+      scandisce gli alberi `node_modules` installati e **non** il campo `dependencies`,
+      quindi nessun punto cieco nuovo nel censimento del floor; e nessuno script del
+      progetto installa con `--omit=dev`, quindi `npm run dev` continua a funzionare su
+      un clone di sviluppo.
 - [x] ~~**`ccxt`** (plugin `ccxt`), `4.5.58` → `4.5.93`~~ — **non più di questo
       repository.** Il plugin è stato spostato in
       [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt)
