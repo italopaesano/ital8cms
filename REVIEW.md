@@ -1,6 +1,14 @@
 <!-- ital8doc v1-1 · tipo: reference · lang: it -->
 # REVIEW — Revisione completa del codice ital8cms
 
+> ⚠️ **Gli SHA di commit citati in questo documento sono PRECEDENTI alla
+> riscrittura della storia del 2026-12-13** (rimozione delle chiavi API e di
+> `node_modules`, vedi `CHANGELOG.md` → v3.59.0): non risolvono più nel
+> repository. Sono conservati di proposito — riscriverli cancellerebbe la
+> tracciabilità di ciò che documentano. Per ritrovare un commit usa la **data e
+> il titolo**, non l'hash.
+
+
 > **Data revisione:** 2026-09-07
 > **Ambito:** intero codebase (~100k righe: core 11k, plugin 52k, script 5k, test 34k).
 > **Base:** branch `main` @ `0531b73`, versione progetto `0.0.1-alpha.3`.

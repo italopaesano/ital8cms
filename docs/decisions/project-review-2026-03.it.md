@@ -1,6 +1,14 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Piano d'Azione — Revisione Progetto ital8cms
 
+> ⚠️ **Gli SHA di commit citati in questo documento sono PRECEDENTI alla
+> riscrittura della storia del 2026-12-13** (rimozione delle chiavi API e di
+> `node_modules`, vedi `CHANGELOG.md` → v3.59.0): non risolvono più nel
+> repository. Sono conservati di proposito — riscriverli cancellerebbe la
+> tracciabilità di ciò che documentano. Per ritrovare un commit usa la **data e
+> il titolo**, non l'hash.
+
+
 **Data revisione:** 2026-03-21
 **Stato:** In corso
 
