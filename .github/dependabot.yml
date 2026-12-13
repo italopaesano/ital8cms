@@ -20,17 +20,19 @@ updates:
     commit-message:
       prefix: deps
       prefix-development: deps-dev
-    # Per CLAUDE.md rule #12: better-sqlite3 is excluded from routine dependency
-    # updates (it has a native build and its dbApi plugin is disabled). It is to
-    # be touched only in a dedicated, planned intervention. Ignoring it here
-    # suppresses the automatic *update PRs*; Dependabot *alerts* still fire, so a
-    # security advisory on it is still notified and can be handled deliberately.
+    # No `ignore` list, and the reason is measured rather than assumed.
     #
-    # `ccxt` used to be listed here too. The plugin that needed it moved out to
-    # its own repository (italopaesano/ital8cms-plugin-ccxt), so the root manifest
-    # no longer depends on it and there is nothing left to ignore.
-    ignore:
-      - dependency-name: better-sqlite3
+    # This block used to ignore `ccxt` and `better-sqlite3` (CLAUDE.md rule #12,
+    # now retired). `ccxt` left with its plugin, to
+    # italopaesano/ital8cms-plugin-ccxt. `better-sqlite3` is NOT in the root
+    # package.json, not in the lockfile and not installed — only the disabled
+    # `dbApi` plugin declares it, in its own `nodeModuleDependency` — so the entry
+    # was telling Dependabot to ignore a package Dependabot never sees. An inert
+    # rule that looks like a policy is worse than no rule: it invites the belief
+    # that something is being handled.
+    #
+    # The native-build warning that actually mattered now lives next to the plugin
+    # it concerns, in plugins/dbApi/README.it.md.
 
   # ── npm dependencies of the self-contained plugins (hybrid per-plugin model) ──
   # A plugin that carries its own package.json owns a dependency tree that the root

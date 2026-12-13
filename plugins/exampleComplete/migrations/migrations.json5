@@ -1,0 +1,31 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+//
+// Migrazioni del plugin exampleComplete.
+//
+// Il clock è la `schemaVersion` del DESCRITTORE (`pluginConfig.default.json5`),
+// che è la versione di struttura dell'intero pacchetto: uno step si applica
+// quando il descrittore vivo è a `from` e il `.default` è a `to`.
+//
+// ⚠️ Questo step tocca il DESCRITTORE STESSO, non un config secondario — caso
+// diverso da `adminAccessControl`, che è il modello di riferimento. È ammesso:
+// `migrationRunner.alignTouchedSchemaVersions()` salta esplicitamente il
+// descrittore (`if (livePath === targetObj.livePath) continue`), perché la
+// ricevuta su quel file la scrive il chiamante subito dopo. E la postcondizione
+// (`findMissingKeys(default, live)`) è soddisfatta da una rimozione presente in
+// entrambi: la chiave non manca nel vivo, non esiste più da nessuna parte.
+//
+// Vedi docs/decisions/config-migrations.it.md e core/migrationRunner.js.
+{
+  steps: [
+    {
+      from: 2,
+      to: 3,
+      title: "La dipendenza dura da dbApi diventa opzionale",
+      automatic: true,
+      script: "from-v2-to-v3.js",
+      touches: ["pluginConfig.json5"],
+      reason:
+        "Il merge additivo sa solo AGGIUNGERE chiavi, e qui il lavoro e l'opposto: la  chiave `dependency.dbApi` va RIMOSSA. Senza questo step un'installazione  esistente conserva il vincolo nel proprio config vivo, e il difetto resta  esattamente dov'era: chi ATTIVA questo plugin per studiarlo lo trova  `incomplete` con `reason: dep-missing`, perche `dbApi` spedisce `active: 0` e  non e fra i candidati del risolutore. Un plugin di riferimento che non si  carica insegna la cosa sbagliata a chiunque lo apra — ed e proprio quello che  CLAUDE.md indica come esempio completo del sistema plugin. Il codice non ha  mai avuto bisogno del vincolo: entrambi gli usi di dbApi in main.js sono gia  guardati. Lo step e AUTOMATICO e passa per core/removeJson5Key.js, la quinta  operazione dello strato JSON5, quindi commenti e formattazione del resto del  file sopravvivono. E IDEMPOTENTE: su un file dove la chiave e gia assente  (per esempio un vivo appena materializzato dal .default v3) e un no-op  dichiarato, non un errore.",
+    },
+  ],
+}

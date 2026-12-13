@@ -946,7 +946,9 @@ nominava.
       repository.** Il plugin è stato spostato in
       [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt)
       (v3.58.0) e `ccxt` è uscito dal `package.json` di root: l'aggiornamento, se
-      serve, si fa là. L'esclusione dalla regola 12 di `CLAUDE.md` decade con esso.
+      serve, si fa là. L'esclusione dalla regola 12 di `CLAUDE.md` decade con esso
+      — e dalla v3.63.0 la regola 12 non esiste più del tutto (vedi la voce
+      `better-sqlite3` qui sotto).
 - [x] ~~**`inquirer` 8.2.7 → 13.x**~~ — **già fatto in un intervento precedente**: la
       dipendenza dichiarata è `^14.0.2` (installata `14.0.2`). Il passaggio è avvenuto
       senza il rewrite verso `@inquirer/prompts` che questa voce dava per necessario:
@@ -973,8 +975,13 @@ nominava.
 - [ ] **`better-sqlite3`** (plugin `dbApi`, oggi `active: 0`): alla riattivazione,
       valutare la versione corrente (range del plugin `^9.2.2`, latest 12.x con
       cambi di ABI) con install e test mirati.
-      *Escluso dagli update di routine per policy (CLAUDE.md regola 12): build nativa
-      e plugin disabilitato.*
+      *L'avviso sulla build nativa vive ora in
+      [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md), accanto al plugin che
+      riguarda. La **regola 12 di `CLAUDE.md` è stata ritirata** (v3.63.0): la sua parte
+      operativa era inerte, perché `better-sqlite3` non è nel `package.json` di root né
+      nel lock né installato, quindi l'`ignore` di Dependabot agiva su un pacchetto che
+      Dependabot non vede. Una regola inerte che sembra una policy è peggio di nessuna
+      regola: fa credere che qualcosa sia presidiato.*
 - [ ] **`adminMedia` — impostare `fieldArrayIndexLimit` nei `limits` di multer.**
       La 2.3.0 introduce il limite ma il suo default è **`Infinity`** (README della
       2.3.0 riga 300; il controllo in `make-middleware.js:224` gira solo se la chiave

@@ -1,12 +1,25 @@
 // This file follows the JSON5 standard - comments and trailing commas are supported
 {
-  "schemaVersion": 2,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  "schemaVersion": 3,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
   "active": 0,
   "weight": 100,
   "installedVersion": "0.0.0",
-  "dependency": {
-    "dbApi": "^1.0.0"
-  },
+
+  // VUOTO di proposito (v3 — vedi migrations/from-v2-to-v3.md).
+  //
+  // Fino alla v2 qui c'era `{ "dbApi": "^1.0.0" }`, una dipendenza DURA. Ma
+  // `dbApi` spedisce `active: 0`, quindi non è fra i candidati del risolutore, e
+  // il risultato era che CHI ATTIVAVA QUESTO PLUGIN PER STUDIARLO — cioè l'unica
+  // ragione per cui esiste — lo trovava `incomplete` con `reason: dep-missing`:
+  // non si caricava, non registrava rotte, non dimostrava niente. Misurato con
+  // `resolvePluginStates` prima della correzione.
+  //
+  // Il CODICE non ha mai avuto bisogno della dipendenza dura: entrambi gli usi di
+  // dbApi in main.js sono già guardati (`if (dbApi)` in loadPlugin,
+  // `if (fromPlugin === 'dbApi' && sharedObject.db)` in setSharedObject). Erano
+  // scritti bene fin dall'inizio: era il descrittore a promettere un vincolo che
+  // il codice non chiedeva.
+  "dependency": {},
   "nodeModuleDependency": {
     "semver": "^7.0.0",
     "ejs": ">=3.0.0"

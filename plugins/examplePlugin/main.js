@@ -35,15 +35,15 @@ function getMiddlewareToAdd( app ){// qui saranno elencati i Middleware che poi 
 }
 
 function getObjectToShareToWebPages(){// restituisce un ogetto che sarà condiviso con i modori di template come sotto ogetto fi PassData.plugin.['nomePlugin']
-  // Esempio: passData.plugin.exaplePlugin.myFunction()
+  // Esempio: passData.plugin.examplePlugin.myFunction()
   return {};
 }
 
 function getGlobalFunctionsForTemplates(){
   // NUOVO STANDARD (2026-01-04): funzioni candidate per uso globale nei template EJS
   // Richiedono autorizzazione in ital8Config.json5 (globalFunctionsWhitelist)
-  // Se autorizzate, saranno disponibili direttamente senza passData.plugin.exaplePlugin
-  // Esempio: myFunction() invece di passData.plugin.exaplePlugin.myFunction()
+  // Se autorizzate, saranno disponibili direttamente senza passData.plugin.examplePlugin
+  // Esempio: myFunction() invece di passData.plugin.examplePlugin.myFunction()
   return {};
 }
 
