@@ -289,13 +289,58 @@ Verificati entrambi i binari presenti sul sistema:
 | `/run/current-system/sw/bin/chromium` | 158.0.8127.36 |
 | `…-playwright-browsers/chromium-1217/chrome-linux64/chrome` | 147.0.7727.15 |
 
+Il binario di `playwright-browsers` funziona anche **fuori** da `nix-shell`
+(misurato: 95 e2e verdi, 1 skipped), perché è un eseguibile costruito da nix e
+trova le proprie librerie da sé, senza l'ambiente FHS:
+
+```bash
+PW_EXECUTABLE_PATH=$PLAYWRIGHT_BROWSERS_PATH/chromium-1217/chrome-linux64/chrome \
+  npx playwright test --config=tests/playwright.config.js
+```
+
 La CI non è interessata: il workflow installa i browser da sé, e senza la
 variabile la risoluzione resta quella standard di Playwright.
 
-> `npm test` su una macchina con Nix si ferma prima, perché
-> `scripts/checkNixShell.js` pretende di essere dentro `nix-shell`. Fuori dalla
-> shell si lanciano direttamente `npx jest --config=tests/jest.config.js` e
-> `npx playwright test`.
+### `npm test` non interattivo: la trappola di `nix-shell --run`
+
+`npm test` su una macchina con Nix si ferma prima, perché
+`scripts/checkNixShell.js` pretende di essere dentro `nix-shell`. Da terminale si
+entra nella shell e si lancia `npm test`; **da script, da CI o da un agente** la
+forma corretta è pipare il comando nello stdin:
+
+```bash
+echo 'PW_EXECUTABLE_PATH=$(echo $PLAYWRIGHT_BROWSERS_PATH/chromium-*/chrome-linux64/chrome) npm test' | nix-shell
+```
+
+Verificata: jest + e2e verdi, gate soddisfatto (`IN_NIX_SHELL=impure`). Il glob
+`chromium-*` evita di inchiodare la riga alla build che nixpkgs pinna oggi.
+
+Servono **entrambe** le parti, e ciascuna da sola non basta:
+
+| Manca… | Esito misurato |
+|---|---|
+| la pipe (si usa `--run`) | il comando **non viene eseguito**: exit 0 e nessun output |
+| `PW_EXECUTABLE_PATH` | **80 e2e su 96 falliscono** — `Executable doesn't exist at …/chromium_headless_shell-1255/…` |
+
+Essere dentro `nix-shell` **non** risolve il disallineamento delle build: la shell
+porta le librerie di sistema, non il browser alla revisione che Playwright cerca.
+
+⚠️ **`nix-shell --run 'npm test'` NON esegue il comando.** Lo `shell.nix` del
+progetto è un `buildFHSEnv`, il cui `runScript` è `bash`: `--run` viene ignorato e
+parte una bash interattiva. Le due conseguenze, entrambe misurate:
+
+| Invocazione | Esito reale |
+|---|---|
+| `nix-shell --run 'echo CIAO' < /dev/null` | **nessun output, exit 0** — sembra riuscito |
+| `nix-shell --run 'npm test'` con stdin aperto | **resta appeso** in attesa di input, indefinitamente |
+
+Il primo caso è il più costoso: un `exit 0` silenzioso si legge come « i test sono
+passati ». È già stato pagato una volta — dieci minuti di attesa su un comando che
+non aveva avviato niente.
+
+Fuori dalla shell si possono comunque lanciare direttamente
+`npx jest --config=tests/jest.config.js` e `npx playwright test` (con
+`PW_EXECUTABLE_PATH`, vedi sopra), scavalcando il gate.
 
 ---
 
