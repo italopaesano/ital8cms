@@ -41,7 +41,7 @@
     "bcryptjs": "^3.0.3",
     "bootstrap": "^5.3.9",
     "bootstrap-icons": "^1.13.2",
-    "chart.js": "^4.6.2",
+    "chart.js": "^4.6.3",
     "commander": "^15.1.0",
     "ejs": "^7.0.2",
     "handlebars": "^4.7.10",
