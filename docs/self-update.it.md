@@ -102,7 +102,7 @@ della root. Questo abilita due modelli, coesistenti per costruzione:
 ### `deps-sync` (fase 6.5 dell'update)
 
 `npm run deps-sync` riconcilia entrambi i rami, per i soli plugin **attivi**
-(mirroring del boot gate; i disabilitati come `dbApi`/`ccxt` sono saltati):
+(mirroring del boot gate; i disabilitati come `dbApi` sono saltati):
 
 - self-contained → `npm install` (o `--clean` → `npm ci`) dentro la cartella;
 - legacy → `npm install --no-save <pkg>@<range>` a root per i moduli mancanti/
@@ -180,8 +180,8 @@ difetti — vanno rispettati e (in prospettiva) coperti da test di regressione.
    in `optionalDependencies`: se il build fallisce, il boot resta **graceful** (plugin
    `incomplete`) invece di crashare.
 
-5. **`deps-sync` tocca solo i plugin ATTIVI** (mirroring del boot gate; `dbApi`/`ccxt`
-   disabilitati sono saltati). Se **attivi** un plugin self-contained *dopo* aver già
+5. **`deps-sync` tocca solo i plugin ATTIVI** (mirroring del boot gate; `dbApi`
+   disabilitato è saltato). Se **attivi** un plugin self-contained *dopo* aver già
    installato, `deps-sync` da solo non lo coprirebbe fino al prossimo `npm install`/
    `npm run deps-sync`. **Rete di sicurezza:** al **primo boot** dopo l'attivazione, la
    **transizione d'installazione** in `pluginSys` (`isInstalled` non-1 → 1) esegue da

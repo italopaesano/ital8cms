@@ -154,3 +154,7 @@ ital8cms.lock
 # CLI control plane runtime state (public running/stopped), written by cliBridge:
 # stato di runtime della singola istanza, non configurazione da versionare.
 /core/cliBridge/state.json5
+
+# Bozza di revisione in corso, non ancora destinata alla pubblicazione.
+# TEMPORANEA: va tolta da qui quando il file viene pubblicato o cancellato.
+/REVIEW-2026-12.md

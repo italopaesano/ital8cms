@@ -911,7 +911,8 @@ l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di Ni
 Fonte: `docs/roadmap.it.md` punto 16 — aggiornamenti rinviati dal bulk del 2026-05-19.
 
 **Ultimo giro di routine: 2026-11-22** (v3.41.0) — `npm outdated` pulito su root e
-`plugins/adminMedia` tranne `ccxt` (escluso per policy), **due major** inclusi
+`plugins/adminMedia` tranne `ccxt` (allora escluso per policy; dalla v3.58.0 il
+plugin non è più in questo repository), **due major** inclusi
 (`ejs` 7.0.2, `nodemailer` 10.6.1) e `npm audit` da **25 a 21** advisory: la sola
 **critica** del progetto è chiusa (era `handlebars` 4.7.9) e un'alta è sparita
 (`nodemailer`). Le 21 che restano hanno tutte come « fix » un **downgrade**, e sono
@@ -941,10 +942,11 @@ nominava.
       - **`glob`/`minimatch`/`test-exclude` (19 moderate, SOLO sviluppo).** Arrivano da
         `jest` e `nodemon`. npm propone `jest@29.7.0` (indietro di un major) e
         `nodemon@3.1.11`. Nessuna delle due tocca il codice spedito.
-- [ ] **`ccxt`** (plugin `ccxt`), `4.5.58` → `4.5.93`: verificare se è ancora usato e
-      se la superficie API è cambiata fra le minor; testare le rotte prima del bump.
-      *Escluso dagli update di routine per policy (CLAUDE.md regola 12): release molto
-      frequenti legate alle API degli exchange.*
+- [x] ~~**`ccxt`** (plugin `ccxt`), `4.5.58` → `4.5.93`~~ — **non più di questo
+      repository.** Il plugin è stato spostato in
+      [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt)
+      (v3.58.0) e `ccxt` è uscito dal `package.json` di root: l'aggiornamento, se
+      serve, si fa là. L'esclusione dalla regola 12 di `CLAUDE.md` decade con esso.
 - [x] ~~**`inquirer` 8.2.7 → 13.x**~~ — **già fatto in un intervento precedente**: la
       dipendenza dichiarata è `^14.0.2` (installata `14.0.2`). Il passaggio è avvenuto
       senza il rewrite verso `@inquirer/prompts` che questa voce dava per necessario:

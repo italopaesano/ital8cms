@@ -62,7 +62,9 @@ Server runs on: `http://localhost:3000`
 
 **Optional:**
 - better-sqlite3 (SQLite database via dbApi plugin)
-- ccxt v4.1.70 (cryptocurrency exchanges via ccxt plugin)
+
+The `ccxt` plugin (cryptocurrency exchanges) now lives in its own repository:
+[ital8cms-plugin-ccxt](https://github.com/italopaesano/ital8cms-plugin-ccxt).
 
 ## Plugin System
 

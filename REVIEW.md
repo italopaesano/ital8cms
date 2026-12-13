@@ -2303,8 +2303,9 @@ prima?** Se la risposta è « l'attenzione di chi modifica », il difetto rientr
 - **Non è stato analizzato `koa-classic-server`**, che è dipendenza mantenuta dal team
   e va revisionata nel suo repository (regola 4 di `CLAUDE.md`: i bug lì vanno
   segnalati e corretti nel modulo, non aggirati qui).
-- **Copertura non uniforme:** i plugin `sentinel`, `analytics`, `mailer`, `ccxt` e
-  `dbApi` sono stati esaminati in modo più superficiale degli altri. Su `sentinel` in
+- **Copertura non uniforme:** i plugin `sentinel`, `analytics`, `mailer` e
+  `dbApi` sono stati esaminati in modo più superficiale degli altri. (Lo era anche
+  `ccxt`, uscito da questo repository alla v3.58.0.) Su `sentinel` in
   particolare — 1.700 righe di plugin di sicurezza — quanto ho letto è di buona
   qualità, ma non l'ho coperto per intero.
 

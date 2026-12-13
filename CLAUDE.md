@@ -91,7 +91,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 9. **Temi:** considera sia il tema pubblico sia quello admin.
 10. **Commenti:** l'autore usa l'italiano; per i nuovi commenti preferisci l'inglese, rispettando gli esistenti.
 11. **Progetto alpha** (v0.0.1-alpha.0): breaking changes accettabili ma documentati in `CHANGELOG.md`.
-12. **Dipendenze escluse dagli update di routine:** `ccxt` (npm + plugin `ccxt`) e `dbApi`/`better-sqlite3` (plugin `dbApi`) **non** vanno aggiornati negli aggiornamenti di routine delle dipendenze — toccarli solo in un **intervento dedicato e pianificato** (motivi: ccxt ha release molto frequenti legate alle API degli exchange; `better-sqlite3` ha build nativa e il plugin `dbApi` è disabilitato).
+12. **Dipendenze escluse dagli update di routine:** `dbApi`/`better-sqlite3` (plugin `dbApi`) **non** va aggiornato negli aggiornamenti di routine delle dipendenze — toccarlo solo in un **intervento dedicato e pianificato** (motivo: `better-sqlite3` ha build nativa e il plugin `dbApi` è disabilitato). *(Fino alla v3.57.0 la regola copriva anche `ccxt`; il plugin che lo richiedeva è stato spostato nel repository dedicato [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt), quindi il manifest di root non lo contiene più.)*
 
 ## Struttura del codebase
 
@@ -144,7 +144,6 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 │   ├── admin/                  # Plugin funzionalità core admin
 │   ├── bootstrap/              # Integrazione CSS/JS di Bootstrap
 │   ├── media/                  # Gestione media
-│   ├── ccxt/                   # API exchange di criptovalute
 │   └── ostrukUtility/          # Funzioni di utilità
 │
 ├── themes/                      # Template dei temi
@@ -193,7 +192,11 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 
 ### Dipendenze opzionali dei plugin
 - **better-sqlite3:** database SQLite (via plugin dbApi - attualmente disabilitato)
-- **ccxt v4.1.70:** integrazione exchange di criptovalute (via plugin ccxt)
+
+> Il plugin `ccxt` (exchange di criptovalute) **non fa più parte di questo
+> repository**: vive in [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt).
+> Portava ~57 MB di `node_modules` in ogni installazione pur essendo spedito
+> disattivo, e due advisory `high` nell'audit del progetto.
 
 ## Flusso di avvio dell'applicazione
 
@@ -1889,8 +1892,8 @@ git push                       # Push to remote
 
 ---
 
-**Last Updated:** 2026-12-09
-**Version:** 2.20.2
+**Last Updated:** 2026-12-13
+**Version:** 2.21.0
 **Maintained By:** AI Assistant (based on codebase analysis)
 **Standard documentazione:** ital8doc v1-1 → [`docs/ITAL8DOC-latest.md`](./docs/ITAL8DOC-latest.md)
 
