@@ -52,7 +52,6 @@
     "koa-classic-server": "^5.3.1",
     "koa-session": "^7.0.2",
     "nodemailer": "^10.6.6",
-    "nodemon": "^3.1.14",
     "semver": "^7.8.6"
   },
   "engines": {
@@ -61,7 +60,8 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/jest": "^30.0.0",
-    "jest": "^30.5.2"
+    "jest": "^30.5.2",
+    "nodemon": "^3.1.14"
   },
   "overrides": {
     "@istanbuljs/load-nyc-config": {
