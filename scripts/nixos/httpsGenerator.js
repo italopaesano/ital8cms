@@ -36,6 +36,15 @@ const WEBROOT = '/var/lib/acme-challenge';
 // Service unit name per layout: A = login user, B = dedicated service user.
 function serviceNameFor(layout) { return layout === 'A' ? 'ital8cms-web' : 'ital8cms'; }
 
+// Project path SUGGESTED by the prompts, derived from answers already given:
+// the folder is named after the site, as docs/EXPLAIN-https.it.md -> "Prima di
+// scegliere" -> Scelta 2 recommends. Layout B lives outside /home (/srv/<site>,
+// the recommended form); layout A lives in the login user's home. It is only a
+// default: the prompt accepts any absolute path, /var/lib/<site> included.
+function defaultProjectRoot(layout, { user, domain } = {}) {
+  return layout === 'A' ? `/home/${user}/${domain}` : `/srv/${domain}`;
+}
+
 function validateOpts(o) {
   const errors = [];
   if (!['A', 'B'].includes(o.layout))            errors.push('layout deve essere "A" o "B"');
@@ -262,7 +271,7 @@ async function promptOptions() {
       type: 'select', name: 'layout', message: 'Layout del servizio:',
       choices: [
         { name: 'A — gira come utente di login, codice nella home (più semplice)', value: 'A' },
-        { name: 'B — utente di servizio dedicato, codice in /var/lib (più isolato)', value: 'B' },
+        { name: 'B — utente di servizio dedicato, codice in /srv/<sito> (più isolato)', value: 'B' },
       ],
     },
     {
@@ -280,11 +289,11 @@ async function promptOptions() {
   if (base.layout === 'A') {
     extra = await inquirer.prompt([
       { type: 'input', name: 'user', message: 'Utente di login che esegue il servizio:', validate: v => isValidUser(v) || 'username non valido' },
-      { type: 'input', name: 'projectRoot', message: 'Percorso del progetto (nella home):', default: a => `/home/${a.user}/ital8cms-site`, validate: v => isAbsolutePath(v) || 'serve un percorso assoluto' },
+      { type: 'input', name: 'projectRoot', message: 'Percorso del progetto (nella home):', default: a => defaultProjectRoot('A', { user: a.user, domain: base.domain }), validate: v => isAbsolutePath(v) || 'serve un percorso assoluto' },
     ]);
   } else {
     extra = await inquirer.prompt([
-      { type: 'input', name: 'projectRoot', message: 'Percorso del progetto:', default: '/var/lib/ital8cms', validate: v => isAbsolutePath(v) || 'serve un percorso assoluto' },
+      { type: 'input', name: 'projectRoot', message: 'Percorso del progetto (raccomandato /srv/<sito>):', default: defaultProjectRoot('B', { domain: base.domain }), validate: v => isAbsolutePath(v) || 'serve un percorso assoluto' },
     ]);
   }
 
@@ -324,6 +333,6 @@ if (require.main === module) {
 
 module.exports = {
   isValidDomain, isValidEmail, isValidUser, isAbsolutePath,
-  serviceNameFor, validateOpts, generateDeployment,
+  serviceNameFor, defaultProjectRoot, validateOpts, generateDeployment,
   renderWebServiceNix, renderHttpsNix, renderItal8ConfigSnippet, renderInstructions,
 };

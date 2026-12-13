@@ -46,7 +46,7 @@ Rispondi alle domande; i file vengono scritti in `./nixos-out` (default, configu
 | Scelta | Significato | Mappa su EXPLAIN |
 |--------|-------------|------------------|
 | Layout **A** | servizio come **utente di login**, codice nella home (più semplice) | Opzione A |
-| Layout **B** | **utente di servizio dedicato**, codice in `/var/lib/ital8cms` (più isolato) | Opzione B |
+| Layout **B** | **utente di servizio dedicato**, codice in `/srv/<sito>` — o `/var/lib/<sito>`, equivalente (più isolato) | Opzione B |
 | Challenge **HTTP-01** | validazione sulla porta 80 (webroot servito da ital8cms) | A/B con HTTP-01 |
 | Challenge **DNS-01** | validazione via record DNS (niente porta 80, supporta wildcard) | Opzione C |
 

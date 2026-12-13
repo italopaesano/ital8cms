@@ -25,6 +25,56 @@ describe('nixos httpsGenerator — validators', () => {
   });
 });
 
+describe('nixos httpsGenerator — default del percorso di progetto', () => {
+  // The prompts' defaults were untested until v3.66.0: a wrong default shipped
+  // green, because every generateDeployment() case passes projectRoot explicitly.
+  test('layout B → /srv/<sito>, il nome della cartella è il sito', () => {
+    expect(gen.defaultProjectRoot('B', { domain: 'example.com' })).toBe('/srv/example.com');
+  });
+
+  test('layout A → nella home dell\'utente di login, stessa convenzione', () => {
+    expect(gen.defaultProjectRoot('A', { user: 'web', domain: 'example.com' }))
+      .toBe('/home/web/example.com');
+  });
+
+  test('il default è un percorso assoluto valido per il prompt stesso', () => {
+    // The prompt validates with isAbsolutePath: a default it would reject is a bug.
+    expect(gen.isAbsolutePath(gen.defaultProjectRoot('B', { domain: 'example.com' }))).toBe(true);
+    expect(gen.isAbsolutePath(gen.defaultProjectRoot('A', { user: 'web', domain: 'example.com' }))).toBe(true);
+  });
+
+  test('i due prompt di projectRoot derivano il default, non lo scrivono a mano', () => {
+    // Small census: the members are the projectRoot prompts (one per layout).
+    // Anchored to the invariant ("the project default is DERIVED"), not to the
+    // helper's name: renaming defaultProjectRoot keeps this green, typing a path
+    // back into a default brings it down and the message names the line.
+    // DECLARED EXEMPTION: the DNS credentials file (envFile) keeps a literal
+    // /var/lib/secrets/acme.env — it is a NixOS convention for a secret, not a
+    // project path, and nothing in the answers can derive it.
+    const src = require('fs').readFileSync(
+      require('path').join(__dirname, '../../scripts/nixos/httpsGenerator.js'), 'utf8');
+    const prompts = src.split('\n')
+      .map((line, i) => ({ n: i + 1, line }))
+      .filter(({ line }) => /name:\s*'projectRoot'/.test(line));
+
+    if (prompts.length !== 2) {
+      throw new Error(
+        `Attesi 2 prompt di projectRoot (uno per layout), trovati ${prompts.length}.\n` +
+        'Se la chiave è stata rinominata o un layout è stato aggiunto, questo presidio\n' +
+        'non sta più guardando ciò che crede: aggiornalo invece di allargare il conteggio.\n' +
+        prompts.map(({ n, line }) => `  riga ${n}: ${line.trim()}`).join('\n'));
+    }
+
+    const offenders = prompts.filter(
+      ({ line }) => /default\s*:\s*['"`]\//.test(line));
+    if (offenders.length) {
+      throw new Error(
+        'Il default di projectRoot è scritto a mano invece che derivato dalle risposte:\n' +
+        offenders.map(({ n, line }) => `  riga ${n}: ${line.trim()}`).join('\n'));
+    }
+  });
+});
+
 describe('nixos httpsGenerator — Opzione A + HTTP-01', () => {
   const { files } = gen.generateDeployment({
     layout: 'A', challenge: 'http01',
