@@ -9,8 +9,10 @@
 // NON tocca i file vivi. Verifica ogni output con loadJson5 (JSON5 valido,
 // schemaVersion presente, isInstalled assente nei descrittori).
 //
-// Esclusi per policy: plugins/ccxt/ccxt.json5 e customExchangesKey.json5
-// (ccxt = intervento dedicato; customExchangesKey può contenere segreti).
+// Nessuna esclusione per policy attiva. Fino alla v3.57.0 erano esclusi
+// plugins/ccxt/ccxt.json5 e customExchangesKey.json5 (quest'ultimo può
+// contenere segreti); il plugin ccxt è stato spostato nel repository dedicato
+// ital8cms-plugin-ccxt, quindi quei file non esistono più qui.
 //
 // Uso: node scripts/generateConfigDefaults.js [--force]
 //   --force sovrascrive eventuali *.default.json5 già presenti.

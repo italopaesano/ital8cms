@@ -148,7 +148,7 @@ Aggiornato al 2026-06-27 (Fase 5 completata) · branch `claude/dazzling-darwin-g
 ### Completato
 
 **Fase 0 — generazione `.default` + untrack (parziale)**
-- Generati i `*.default.json5` dai vivi attuali (descrittori: copia − `isInstalled` + `schemaVersion`; contenuto/dati: stato minimale/vergine). Tool one-shot `scripts/generateConfigDefaults.js`, con verifica `loadJson5` su ogni output. `ccxt` escluso per policy (`ccxt.json5`/`customExchangesKey.json5`).
+- Generati i `*.default.json5` dai vivi attuali (descrittori: copia − `isInstalled` + `schemaVersion`; contenuto/dati: stato minimale/vergine). Tool one-shot `scripts/generateConfigDefaults.js`, con verifica `loadJson5` su ogni output. `ccxt` escluso per policy (`ccxt.json5`/`customExchangesKey.json5`) — esclusione poi decaduta alla v3.58.0, quando il plugin è uscito da questo repository.
 - Untrack (`git rm --cached`) + git-ignore dei vivi di **contenuto** (`seoPages`, `redirectMap`, `accessControl`, `protectedRoutes`) e **dati utente** (`userAccount`, `userRole`) — rigenerati al boot dai `.default`.
 - `pluginInstallLog` riclassificato come **audit log runtime** → git-ignored e `.default` rimosso (creato on-demand da `pluginsInstall.js`, come `themeInstallLog`).
 - **Ancora da fare** (dipende dalle fasi successive): untrack dei **descrittori** (`pluginConfig`/`themeConfig` → Fase 2) e dei **core** (`ital8Config`/`adminConfig`/`koaSession` → Fase 3); `.npmignore`/pacchetto vergine (a untrack completo).

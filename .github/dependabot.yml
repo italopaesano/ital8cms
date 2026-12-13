@@ -20,14 +20,16 @@ updates:
     commit-message:
       prefix: deps
       prefix-development: deps-dev
-    # Per CLAUDE.md rule #12: ccxt and better-sqlite3 are excluded from routine
-    # dependency updates (ccxt ships very frequent exchange-API releases;
-    # better-sqlite3 has a native build and its dbApi plugin is disabled). They are
-    # to be touched only in a dedicated, planned intervention. Ignoring them here
+    # Per CLAUDE.md rule #12: better-sqlite3 is excluded from routine dependency
+    # updates (it has a native build and its dbApi plugin is disabled). It is to
+    # be touched only in a dedicated, planned intervention. Ignoring it here
     # suppresses the automatic *update PRs*; Dependabot *alerts* still fire, so a
-    # security advisory on either is still notified and can be handled deliberately.
+    # security advisory on it is still notified and can be handled deliberately.
+    #
+    # `ccxt` used to be listed here too. The plugin that needed it moved out to
+    # its own repository (italopaesano/ital8cms-plugin-ccxt), so the root manifest
+    # no longer depends on it and there is nothing left to ignore.
     ignore:
-      - dependency-name: ccxt
       - dependency-name: better-sqlite3
 
   # ── npm dependencies of the self-contained plugins (hybrid per-plugin model) ──
