@@ -68,6 +68,20 @@ async function main() {
     for (const w of report.warnings) process.stdout.write(`   - ${w}\n`);
   }
 
+  // Il Node in esecuzione × engines.node, come ULTIMA cosa stampata.
+  //
+  // npm avvisa già con EBADENGINE — misurato: per il pacchetto radice, per ogni
+  // dipendenza e anche per i self-contained installati qui sopra. Questo box non
+  // rileva nulla di nuovo: dà UN verdetto al posto di N warning sparsi, e lo
+  // mette dove l'utente guarda davvero, cioè in fondo. Il valore del controllo
+  // sta al boot (vedi index.js); qui è visibilità.
+  //
+  // NON gated su `quiet`: in postinstall è proprio il caso che conta, perché è
+  // l'unico momento in cui l'utente sta guardando l'output. E nessuna guardia
+  // su `--json`: quel ramo è già uscito sopra, quindi qui non ci arriva mai —
+  // una condizione che non può avverarsi direbbe il falso a chi legge.
+  require('../core/nodeVersionCheck').checkNodeVersion({ projectRoot, contesto: 'install' });
+
   // postinstall: mai far fallire l'install padre. Altrove: 0 anche con warning
   // (i warning sono non-fatali per design), 1 solo su crash (già gestito sopra).
   process.exit(0);

@@ -28,6 +28,18 @@ installProcessSafetyNet({
   },
 });
 
+// ━━━ Il Node in esecuzione × engines.node (vedi core/nodeVersionCheck.js) ━━━
+// PRIMA della config, e non per simmetria: dipende solo da package.json, che
+// c'è sempre, quindi se la piattaforma è sbagliata lo si dice prima che
+// qualunque altra cosa scorra via. E soprattutto è il controllo che npm NON può
+// fare: npm avvisa all'INSTALLAZIONE, questo guarda il processo che sta per
+// servire il sito — che può girare su un altro Node (unit systemd con un PATH
+// suo, container, `nvm`).
+// Avvisa e basta: un Node sotto il floor è NON SUPPORTATO, non pericoloso, e
+// bloccare l'avvio renderebbe morta un'installazione funzionante al primo
+// innalzamento del nostro stesso `engines`. Il modulo non esce da sé.
+require('./core/nodeVersionCheck').checkNodeVersion({ contesto: 'boot' });
+
 // Caricamento della configurazione principale. Un errore qui (file mancante o
 // sintassi JSON5 errata) è fatale: box [CONFIG] chiaro e azionabile + exit 1,
 // invece di delegarlo alla rete processSafetyNet (che darebbe un messaggio meno
