@@ -1,0 +1,220 @@
+# Major bump guard — rende VISIBILE, e verificabile, un aggiornamento major.
+#
+# ─── PERCHÉ ESISTE (v3.61.0) ─────────────────────────────────────────────────
+# Oggi un major arriva nella stessa forma di una patch: stesso prefisso `deps:`,
+# stesso label `dependencies`. Nulla distingueva `chart.js 4.6.2 → 4.6.3` da
+# `inquirer 14.3.1 → 15.0.0`, e quest'ultimo portava un `engines.node` che il
+# floor dichiarato dal progetto non soddisfa (PR #413). Il CI era verde perché
+# la matrice prova `22.x`/`24.x`, che setup-node risolve all'ultima della linea.
+#
+# Due responsabilità, nell'ordine in cui contano:
+#   1. AVVISO  — etichetta la PR e commenta cosa cambia, così un major non si
+#                confonde più con una patch.
+#   2. CONTROLLO — FALLISCE quando il pacchetto aggiornato esige un Node più
+#                recente del floor promesso in `package.json → engines.node`.
+#
+# ─── PERCHÉ `pull_request_target` E NON `pull_request` ───────────────────────
+# Le PR aperte da Dependabot ricevono un GITHUB_TOKEN di sola lettura: su
+# `pull_request` l'etichetta e il commento fallirebbero con 403, cioè proprio
+# sulle PR per cui questo guard esiste. `pull_request_target` esegue il workflow
+# del branch BASE con permessi di scrittura.
+#
+# ⚠️ Il rischio noto di `pull_request_target` è eseguire codice fornito dalla PR.
+# Qui NON accade, ed è una proprietà da preservare in ogni modifica futura:
+#   • il checkout è quello di default (il branch base), mai `head`;
+#   • i manifest della PR sono LETTI via API come dati, mai eseguiti;
+#   • `npm ci --ignore-scripts` installa le dipendenze del BASE e non esegue
+#     alcun lifecycle script.
+# Chi aggiunge uno step che faccia `checkout` di `head.sha`, o che esegua
+# qualunque cosa proveniente dalla PR, apre un'esecuzione di codice arbitrario
+# con un token di scrittura. Non farlo.
+name: Major bump guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'package.json'
+      - 'plugins/*/package.json'
+      - 'themes/*/package.json'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: major-bump-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Inspect dependency major bumps
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # Checkout di DEFAULT = branch base. Non toccare: vedi la nota in testa.
+      - name: Checkout base branch (never the PR head)
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+
+      # --ignore-scripts: serve solo `semver` per il confronto degli engines,
+      # non un ambiente funzionante. Nessun lifecycle script viene eseguito.
+      - name: Install dependencies (no scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Inspect the manifests and verify engines against the declared floor
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const fs = require('node:fs');
+          const semver = require('semver');
+
+          const { REPO, BASE_SHA, HEAD_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
+
+          /** Legge un file a un dato ref via API. I contenuti sono DATI, mai eseguiti. */
+          function manifestAt(ref, percorso) {
+            try {
+              const raw = execFileSync('gh', [
+                'api', `repos/${REPO}/contents/${percorso}?ref=${ref}`, '--jq', '.content',
+              ], { encoding: 'utf8' });
+              return JSON.parse(Buffer.from(raw.trim(), 'base64').toString('utf8'));
+            } catch {
+              return null; // il file non esiste a quel ref
+            }
+          }
+
+          const majorOf = (range) => {
+            const m = String(range).match(/(\d+)/);
+            return m ? Number(m[1]) : null;
+          };
+
+          function allDeps(manifest) {
+            const out = {};
+            for (const campo of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+              for (const [nome, range] of Object.entries(manifest[campo] || {})) out[nome] = { range, campo };
+            }
+            return out;
+          }
+
+          function majorBumps(base, head) {
+            const b = allDeps(base); const h = allDeps(head); const bumps = [];
+            for (const [nome, { range, campo }] of Object.entries(h)) {
+              if (!b[nome]) continue;                       // pacchetto nuovo: non è un bump
+              const da = majorOf(b[nome].range); const a = majorOf(range);
+              if (da === null || a === null) continue;
+              if (a > da) bumps.push({ nome, campo, da: b[nome].range, a: range });
+            }
+            return bumps.sort((x, y) => x.nome.localeCompare(y.nome));
+          }
+
+          /** `engines.node` di una versione pubblicata, dal registry. */
+          function enginesOf(nome, range) {
+            const versione = (semver.minVersion(range) || {}).version;
+            if (!versione) return null;
+            try {
+              const out = execFileSync('npm', ['view', `${nome}@${versione}`, 'engines.node'], { encoding: 'utf8' }).trim();
+              return out || null;
+            } catch { return null; }
+          }
+
+          // Il floor è DERIVATO dal manifest del base: una seconda fonte di verità
+          // scritta a mano si disallineerebbe in silenzio (cfr. v3.60.0).
+          const manifestBase = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const rangeNostro = (manifestBase.engines || {}).node;
+          const floor = rangeNostro ? (semver.minVersion(rangeNostro) || {}).version : null;
+
+          const percorsi = ['package.json'];
+          for (const contenitore of ['plugins', 'themes']) {
+            if (!fs.existsSync(contenitore)) continue;
+            for (const voce of fs.readdirSync(contenitore)) {
+              const p = `${contenitore}/${voce}/package.json`;
+              if (fs.existsSync(p)) percorsi.push(p);
+            }
+          }
+
+          const tutti = [];
+          for (const percorso of percorsi) {
+            const base = manifestAt(BASE_SHA, percorso);
+            const head = manifestAt(HEAD_SHA, percorso);
+            if (!base || !head) continue;
+            for (const b of majorBumps(base, head)) tutti.push({ ...b, percorso });
+          }
+
+          const violazioni = [];
+          for (const b of tutti) {
+            b.engines = enginesOf(b.nome, b.a);
+            if (b.engines && floor && semver.validRange(b.engines) && !semver.satisfies(floor, b.engines)) {
+              violazioni.push(b);
+            }
+          }
+
+          // ── Report ──────────────────────────────────────────────────────────
+          let md;
+          if (tutti.length === 0) {
+            md = '### ✅ Nessun aggiornamento **major**\n\nQuesta PR cambia dei manifest, ma nessuna dipendenza esistente passa a un major nuovo.';
+          } else {
+            const righe = tutti.map((b) => {
+              const eng = b.engines ? `\`${b.engines}\`` : '—';
+              const esito = !b.engines ? 'non dichiara `engines.node`'
+                : (floor && semver.validRange(b.engines) && !semver.satisfies(floor, b.engines))
+                  ? `❌ **il floor \`${floor}\` NON lo soddisfa**`
+                  : `✅ compatibile col floor \`${floor}\``;
+              return `| \`${b.nome}\` | ${b.da} → **${b.a}** | ${b.campo} | \`${b.percorso}\` | ${eng} | ${esito} |`;
+            }).join('\n');
+            md = `### ⚠️ ${tutti.length} aggiornamento/i **MAJOR** in questa PR\n\n`
+              + `Un major non è una patch: può cambiare API, comportamenti e requisiti di piattaforma. Le note di rilascio upstream vanno lette prima del merge.\n\n`
+              + `| Pacchetto | Versione | Campo | Manifest | \`engines.node\` richiesto | Verdetto |\n`
+              + `|---|---|---|---|---|---|\n${righe}\n\n`
+              + `**Floor dichiarato dal progetto:** \`${floor}\` (da \`package.json → engines.node: "${rangeNostro}"\`).\n`;
+            if (violazioni.length) {
+              md += `\n> 🔴 **Questo check FALLISCE.** ${violazioni.length} pacchetto/i esige/esigono un Node più recente del floor che il progetto promette agli utenti.\n`
+                + `> Sulle versioni della matrice principale il problema **non si vede**, perché \`actions/setup-node\` risolve \`22.x\`/\`24.x\` all'ultima della linea.\n`
+                + `> Due uscite, entrambe deliberate: **alzare \`engines.node\`** (restrizione visibile all'utente, quindi decisione di progetto) oppure **non adottare questa versione** e registrarne la ragione in \`TODO.md\`.\n`;
+            }
+          }
+
+          fs.appendFileSync(GITHUB_STEP_SUMMARY, md + '\n');
+          fs.appendFileSync(GITHUB_OUTPUT, `has_majors=${tutti.length > 0}\n`);
+          fs.appendFileSync(GITHUB_OUTPUT, `has_violation=${violazioni.length > 0}\n`);
+          fs.writeFileSync('/tmp/major-bump-report.md', `<!-- major-bump-guard -->\n${md}`);
+          NODE
+
+      - name: Label the pull request
+        if: ${{ steps.inspect.outputs.has_majors == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Il label deve esistere prima di poter essere applicato.
+          gh label create 'dependencies: major' --color B60205 \
+            --description 'Aggiornamento major di una dipendenza — richiede lettura delle note di rilascio' 2>/dev/null || true
+          gh pr edit "$PR" --add-label 'dependencies: major'
+
+      - name: Comment the report
+        if: ${{ steps.inspect.outputs.has_majors == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Si modifica il commento precedente invece di accumularne uno per push.
+          gh pr comment "$PR" --edit-last --body-file /tmp/major-bump-report.md \
+            || gh pr comment "$PR" --body-file /tmp/major-bump-report.md
+
+      - name: Fail when a major raises the Node floor
+        if: ${{ steps.inspect.outputs.has_violation == 'true' }}
+        run: |
+          echo "::error title=Il major alza il floor di Node::Un pacchetto aggiornato in questa PR esige un Node piu recente del floor dichiarato in package.json (engines.node). Dettaglio nel riepilogo del job e nel commento sulla PR."
+          exit 1

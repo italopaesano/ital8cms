@@ -107,6 +107,86 @@ jobs:
       - name: Run test suite with coverage (fails below threshold)
         run: npm run test:coverage
 
+  # ── Il floor dichiarato viene ESEGUITO, non solo promesso ────────────────────
+  # Perché esiste (v3.61.0): la matrice `test` prova `22.x` e `24.x`, che
+  # actions/setup-node risolve all'ULTIMA della linea — misurato, Node 22.24.0 e
+  # 24.24.0. La versione che `package.json → engines.node` promette agli utenti
+  # (`>=22.13.0`, quindi 22.13.0) non veniva eseguita da nessuno, mai. La PR
+  # dependabot #413 (inquirer 15, che esige `^22.22.2 || ^24.15.0 || >=26.0.0`)
+  # è passata verde proprio così.
+  #
+  # Questo job gira sul floor ESATTO, calcolato dal manifest e non scritto a mano:
+  # il giorno che si alza `engines.node`, il job segue da sé.
+  floor:
+    name: Declared Node floor
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Il floor si DERIVA dal manifest. Scritto a mano, diventerebbe una seconda
+      # fonte di verità che si disallinea in silenzio — lo stesso difetto che
+      # `package.json` a `alpha.3` ha mostrato per nove release (v3.60.0).
+      # Gira sul Node preinstallato del runner: `semver` non c'è ancora.
+      - name: Derive the floor from package.json
+        id: derive
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const range = JSON.parse(readFileSync("package.json", "utf8")).engines?.node;
+            if (!range) { console.error("package.json non dichiara engines.node"); process.exit(1); }
+            const m = range.match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+            if (!m) { console.error(`engines.node non interpretabile: ${range}`); process.exit(1); }
+            const floor = `${m[1]}.${m[2] ?? 0}.${m[3] ?? 0}`;
+            console.log(`engines.node = "${range}"  ->  floor = ${floor}`);
+            await import("node:fs").then(({ appendFileSync }) =>
+              appendFileSync(process.env.GITHUB_OUTPUT, `floor=${floor}\nrange=${range}\n`));
+          '
+
+      - name: Setup Node.js ${{ steps.derive.outputs.floor }} (the declared floor)
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.derive.outputs.floor }}
+          cache: npm
+
+      # ⚠️ Il cuore del job. `EBADENGINE` è un WARNING: npm lo stampa ed esce 0
+      # (verificato con un pacchetto che dichiara `node: ">=99.0.0"` — warning +
+      # exit 0 di default, errore + exit 1 solo con `engine-strict=true`). Quindi
+      # `npm ci` da solo resterebbe verde anche qui, ed è la seconda ragione per
+      # cui il CI non vide inquirer 15.
+      #
+      # Si trasforma in un errore QUI, nel job, invece di accendere
+      # `engine-strict` in un `.npmrc`: così la severità vale per il CI e NON
+      # cambia cosa succede sulla macchina di chi installa il CMS.
+      - name: Install dependencies on the floor (EBADENGINE is fatal here)
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee /tmp/npm-ci.log
+          if grep -q 'EBADENGINE' /tmp/npm-ci.log; then
+            echo "::error title=EBADENGINE sul floor dichiarato::Una dipendenza esige un Node piu recente di ${{ steps.derive.outputs.floor }}, che e il floor promesso in engines.node (\"${{ steps.derive.outputs.range }}\"). Sulle versioni della matrice principale il problema non si vede, perche setup-node risolve all ultima della linea."
+            echo
+            echo "Righe EBADENGINE:"
+            grep 'EBADENGINE' /tmp/npm-ci.log
+            exit 1
+          fi
+          echo "Nessun EBADENGINE: ogni dipendenza installata regge il floor dichiarato."
+
+      # Il censimento (tests/unit/engineFloorCensus.test.js) confronta
+      # `engines.node` di OGNI pacchetto installato con il floor, quindi copre
+      # anche gli alberi self-contained per-plugin che `npm ci` di root non tocca.
+      # Gira anche nella suite normale: qui serve perche sul floor ha senso
+      # eseguirlo sull albero realmente installato da questa versione di npm.
+      - name: Engine floor census
+        run: npx jest --config=tests/jest.config.js --testPathPatterns=engineFloorCensus
+
+      # Suite unitaria (non la E2E: servirebbe un browser, e questo job verifica
+      # la compatibilita della piattaforma, non il comportamento del browser).
+      - name: Run unit test suite on the floor
+        run: npm run test:unit
+
   audit:
     name: Dependency vulnerability audit
     runs-on: ubuntu-latest
