@@ -148,8 +148,25 @@ function setSharedObject(fromPlugin, sharedObject) {
 
 // ── Page hooks ────────────────────────────────────────────────────────────────
 
-function getHooksPage(section, passData, pluginSys, pathPluginFolder) {
-  return '';
+/**
+ * Il contratto vero è `getHooksPage() -> Map<sezione, (passData) => string>`:
+ * `pluginSys` la invoca UNA VOLTA al caricamento, senza argomenti, e scarta con
+ * un warning tutto ciò che non sia una `Map` (core/pluginSys.js, loadPlugins).
+ *
+ * Questa funzione restituiva `''` seguendo la firma che CLAUDE.md documentava —
+ * `getHooksPage(section, passData, ...) { return "" }` — che non è mai stata
+ * quella implementata: `mailer` era l'unico plugin su undici ad averla seguita,
+ * e quindi l'unico i cui hook venivano ignorati, con un warning a ogni boot.
+ * La documentazione è stata corretta insieme a questa funzione.
+ *
+ * Mappa vuota: il servizio email non inietta nulla nelle pagine. Restituire una
+ * `Map` vuota è diverso da non esportare `getHooksPage` — dichiara che il plugin
+ * conosce il meccanismo e non ne ha bisogno.
+ *
+ * @returns {Map<string, (passData: object) => string>} mappa sezione -> funzione
+ */
+function getHooksPage() {
+  return new Map();
 }
 
 // ── Export standard plugin ────────────────────────────────────────────────────

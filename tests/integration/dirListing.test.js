@@ -126,23 +126,14 @@ async function killProcess(proc) {
   });
 }
 
-// La sitemap di tests/www è un file TRACCIATO che il plugin `seo` rigenera a ogni
-// boot leggendo le directory con un file indice: la fixture qui sotto ci finirebbe
-// dentro, sporcando il working tree con una voce che non appartiene al repository.
-// Si fotografa prima e si riscrive dopo, come già si fa con ital8Config.json5.
-const SITEMAP_PATH = path.join(PROJECT_ROOT, 'tests', 'www', 'sitemap.xml');
-let sitemapSnapshot = null;
-
 beforeAll(() => {
   if (!fs.existsSync(EMPTY_DIR)) fs.mkdirSync(EMPTY_DIR, { recursive: true });
-  sitemapSnapshot = fs.existsSync(SITEMAP_PATH) ? fs.readFileSync(SITEMAP_PATH, 'utf8') : null;
   fs.mkdirSync(INDEXED_DIR, { recursive: true });
   fs.writeFileSync(path.join(INDEXED_DIR, 'index.ejs'), 'INDICE DELLA SOTTODIRECTORY\n', 'utf8');
 });
 
 afterAll(() => {
   fs.rmSync(INDEXED_DIR, { recursive: true, force: true });
-  if (sitemapSnapshot !== null) fs.writeFileSync(SITEMAP_PATH, sitemapSnapshot, 'utf8');
 });
 
 // ── Fase 1 — configurazione ──────────────────────────────────────────────────
