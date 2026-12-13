@@ -7,40 +7,49 @@
 # floor dichiarato dal progetto non soddisfa (PR #413). Il CI era verde perché
 # la matrice prova `22.x`/`24.x`, che setup-node risolve all'ultima della linea.
 #
-# Due responsabilità, nell'ordine in cui contano:
-#   1. AVVISO  — etichetta la PR e commenta cosa cambia, così un major non si
-#                confonde più con una patch.
-#   2. CONTROLLO — FALLISCE quando il pacchetto aggiornato esige un Node più
-#                recente del floor promesso in `package.json → engines.node`.
+# Il guard FALLISCE quando il pacchetto aggiornato esige un Node più recente del
+# floor promesso in `package.json → engines.node`, e scrive nel riepilogo del job
+# una tabella con versioni, `engines` richiesti e verdetto.
 #
-# ─── PERCHÉ `pull_request_target` E NON `pull_request` ───────────────────────
-# Le PR aperte da Dependabot ricevono un GITHUB_TOKEN di sola lettura: su
-# `pull_request` l'etichetta e il commento fallirebbero con 403, cioè proprio
-# sulle PR per cui questo guard esiste. `pull_request_target` esegue il workflow
-# del branch BASE con permessi di scrittura.
+# ─── PERCHÉ `pull_request` E NON `pull_request_target` (v3.64.0) ─────────────
+# La prima stesura usava `pull_request_target`, scelto apposta per ottenere i
+# permessi di scrittura — etichetta e commento sulla PR — dato che su
+# `pull_request` le PR di Dependabot ricevono un GITHUB_TOKEN di sola lettura.
 #
-# ⚠️ Il rischio noto di `pull_request_target` è eseguire codice fornito dalla PR.
-# Qui NON accade, ed è una proprietà da preservare in ogni modifica futura:
-#   • il checkout è quello di default (il branch base), mai `head`;
-#   • i manifest della PR sono LETTI via API come dati, mai eseguiti;
-#   • `npm ci --ignore-scripts` installa le dipendenze del BASE e non esegue
-#     alcun lifecycle script.
-# Chi aggiunge uno step che faccia `checkout` di `head.sha`, o che esegua
-# qualunque cosa proveniente dalla PR, apre un'esecuzione di codice arbitrario
-# con un token di scrittura. Non farlo.
+# ⚠️ Era esattamente la combinazione che GitHub vieta, ed è stata MISURATA:
+# riaperta la PR #413 per esercitare il guard, i due run sono finiti in
+# `startup_failure`, e l'API dice perché — `actor` e `triggering_actor` valgono
+# **`dependabot[bot]`**, non l'utente che ha riaperto. GitHub attribuisce a
+# Dependabot i run `pull_request_target` sul suo branch, e quella coppia
+# (workflow del base + token di scrittura + contesto Dependabot) è bloccata
+# all'avvio, perché fu chiusa come vettore di escalation. `actionlint` non
+# segnalava nulla: il file era strutturalmente valido, il divieto è di policy.
+#
+# Conseguenza accettata: niente etichetta e niente commento sulla PR, perché su
+# `pull_request` il token di Dependabot è comunque in sola lettura. Resta tutto
+# il resto, e non è poco: il check compare ROSSO sulla PR col suo nome, e il
+# riepilogo del job porta la tabella completa. FALLIRE non richiede permessi di
+# scrittura — è la ragione per cui questa forma funziona dove l'altra non parte.
+#
+# Se un giorno si vorranno etichetta e commento, la strada documentata è il
+# pattern `workflow_run`: questo workflow scrive il report come artifact, un
+# secondo workflow su `workflow_run` gira nel contesto del base, lo scarica e lo
+# pubblica. Più macchinario, e si affronta quando il segnale rosso non basterà.
 name: Major bump guard
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     paths:
       - 'package.json'
       - 'plugins/*/package.json'
       - 'themes/*/package.json'
 
+# Sola lettura, ed è tutto ciò che serve: il guard legge due manifest via API,
+# interroga il registry e fallisce. Nessuna scrittura, quindi nessuna dipendenza
+# da permessi che su una PR di Dependabot non verrebbero concessi comunque.
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: major-bump-${{ github.event.pull_request.number }}
@@ -53,8 +62,11 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      # Checkout di DEFAULT = branch base. Non toccare: vedi la nota in testa.
-      - name: Checkout base branch (never the PR head)
+      # Su `pull_request` il checkout è il MERGE della PR nel base. Qui non si
+      # esegue nulla del codice della PR: si leggono due manifest via API come
+      # dati e si interroga il registry. Il checkout serve solo per `npm ci`
+      # (semver) e per elencare i manifest per-pacchetto esistenti.
+      - name: Checkout
         uses: actions/checkout@v7
 
       - name: Setup Node.js
@@ -186,32 +198,12 @@ jobs:
             }
           }
 
+          // Il riepilogo del job È il canale: su una PR di Dependabot il token è in
+          // sola lettura, quindi non c'è un commento da scrivere. `has_violation` è
+          // il solo output che serve, e lo legge lo step finale.
           fs.appendFileSync(GITHUB_STEP_SUMMARY, md + '\n');
-          fs.appendFileSync(GITHUB_OUTPUT, `has_majors=${tutti.length > 0}\n`);
           fs.appendFileSync(GITHUB_OUTPUT, `has_violation=${violazioni.length > 0}\n`);
-          fs.writeFileSync('/tmp/major-bump-report.md', `<!-- major-bump-guard -->\n${md}`);
           NODE
-
-      - name: Label the pull request
-        if: ${{ steps.inspect.outputs.has_majors == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          # Il label deve esistere prima di poter essere applicato.
-          gh label create 'dependencies: major' --color B60205 \
-            --description 'Aggiornamento major di una dipendenza — richiede lettura delle note di rilascio' 2>/dev/null || true
-          gh pr edit "$PR" --add-label 'dependencies: major'
-
-      - name: Comment the report
-        if: ${{ steps.inspect.outputs.has_majors == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          # Si modifica il commento precedente invece di accumularne uno per push.
-          gh pr comment "$PR" --edit-last --body-file /tmp/major-bump-report.md \
-            || gh pr comment "$PR" --body-file /tmp/major-bump-report.md
 
       - name: Fail when a major raises the Node floor
         if: ${{ steps.inspect.outputs.has_violation == 'true' }}
