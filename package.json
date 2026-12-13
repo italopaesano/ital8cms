@@ -1,6 +1,6 @@
 {
   "name": "ital8cms",
-  "version": "0.0.1-alpha.3",
+  "version": "0.0.1-beta.12",
   "description": "Modular, plugin-based CMS built on Node.js and Koa.js (file-based storage, zero database by default)",
   "main": "index.js",
   "bin": {

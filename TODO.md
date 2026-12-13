@@ -954,6 +954,22 @@ nominava.
       `require('inquirer').default` e continuano a chiamare `inquirer.prompt([...])`,
       cioè l'interop CommonJS del pacchetto ESM. Voce rimasta indietro rispetto al
       codice.
+- [ ] **`inquirer` 14.3.1 → 15.0.0 — IN ATTESA, e la ragione è il floor di Node.**
+      PR dependabot #413, **non mergiata per decisione del maintainer** (2026-12-13).
+      Delle tre rotture dichiarate da inquirer 15, due **non ci toccano** — verificato:
+      zero occorrenze di `@inquirer/core`/`usePagination` nel codebase, e nessun
+      `disabled:` nelle nostre `choices`. La terza sì: inquirer 15 esige
+      `^22.22.2 || ^24.15.0 || >=26.0.0`, mentre `ital8cms` dichiara `>=22.13.0`.
+      Misurato con `semver`, il nostro range ammette **quattro finestre che inquirer 15
+      rifiuta**: 22.13–22.22.1, tutta la 23.x, 24.0–24.14 e tutta la 25.x. **La macchina
+      di sviluppo gira Node 22.22.0**, dentro la prima finestra: mergiare oggi
+      produrrebbe `EBADENGINE` lì. Il **CI passerebbe comunque**, perché la matrice usa
+      `22.x`/`24.x`, che risolvono all'ultima della linea — è il caso in cui il verde
+      nasconde il problema invece di segnalarlo. **Nessuna urgenza di sicurezza:**
+      `inquirer` non compare in `npm audit`.
+      *Da riprendere insieme alla decisione di alzare il floor di Node, che è una
+      restrizione visibile all'utente e non un bump di routine: in quel momento si merga
+      #413 e si allinea `engines`.*
 - [ ] **`better-sqlite3`** (plugin `dbApi`, oggi `active: 0`): alla riattivazione,
       valutare la versione corrente (range del plugin `^9.2.2`, latest 12.x con
       cambi di ABI) con install e test mirati.
