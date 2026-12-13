@@ -208,5 +208,5 @@ jobs:
       - name: Fail when a major raises the Node floor
         if: ${{ steps.inspect.outputs.has_violation == 'true' }}
         run: |
-          echo "::error title=Il major alza il floor di Node::Un pacchetto aggiornato in questa PR esige un Node piu recente del floor dichiarato in package.json (engines.node). Dettaglio nel riepilogo del job e nel commento sulla PR."
+          echo "::error title=Il major alza il floor di Node::Un pacchetto aggiornato in questa PR esige un Node piu recente del floor dichiarato in package.json (engines.node). La tabella con versioni, engines richiesti e verdetto sta nel RIEPILOGO DI QUESTO JOB (scheda Summary del run)."
           exit 1
