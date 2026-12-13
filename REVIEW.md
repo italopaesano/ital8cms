@@ -1,17 +1,20 @@
 <!-- ital8doc v1-1 · tipo: reference · lang: it -->
 # REVIEW — Revisione completa del codice ital8cms
 
-> ⚠️ **Gli SHA di commit citati in questo documento sono PRECEDENTI alla
-> riscrittura della storia del 2026-12-13** (rimozione delle chiavi API e di
-> `node_modules`, vedi `CHANGELOG.md` → v3.59.0): non risolvono più nel
-> repository. Sono conservati di proposito — riscriverli cancellerebbe la
-> tracciabilità di ciò che documentano. Per ritrovare un commit usa la **data e
-> il titolo**, non l'hash.
+> ⚠️ **Riferimento ai commit: usa la DATA e il TITOLO, non l'hash.** Gli SHA
+> citati in questo documento sono **precedenti alla riscrittura della storia del
+> 2026-12-13** (rimozione delle chiavi API e di `node_modules`, vedi `CHANGELOG.md` → v3.59.0):
+> **non risolvono più** nel repository. Sono conservati di proposito — riscriverli
+> cancellerebbe la tracciabilità di ciò che documentano — ma vanno letti come
+> etichette storiche, non come coordinate utilizzabili. Accanto a ciascuno è
+> indicata la data, che è il riferimento con valore effettivo: `git log --since
+> --until --grep` lo ritrova, l'hash no. Gli SHA originali restano raggiungibili
+> solo nel mirror di backup pre-riscrittura.
 
 
 > **Data revisione:** 2026-09-07
 > **Ambito:** intero codebase (~100k righe: core 11k, plugin 52k, script 5k, test 34k).
-> **Base:** branch `main` @ `0531b73`, versione progetto `0.0.1-alpha.3`.
+> **Base:** branch `main` @ `0531b73` (2026-08-31), versione progetto `0.0.1-alpha.3`.
 > **Metodo:** lettura del codice + esecuzione diretta dei moduli puri (`core/patternMatcher.js`)
 > per confermare i comportamenti descritti. `node_modules` non era installato
 > nell'ambiente di revisione, quindi la suite di test **non** è stata eseguita.
@@ -39,7 +42,7 @@ di mesi da chi non ha partecipato alla revisione:
 | **Verifica** | come è stato confermato (comando, output, o lettura incrociata) |
 | **Come si corregge** | la direzione della fix, con il presidio da aggiungere |
 
-I numeri di riga si riferiscono al commit `0531b73` e vanno riletti dopo ogni
+I numeri di riga si riferiscono al commit `0531b73` (2026-08-31) e vanno riletti dopo ogni
 modifica al file citato.
 
 ---

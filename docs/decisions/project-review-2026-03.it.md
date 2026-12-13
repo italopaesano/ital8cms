@@ -1,12 +1,18 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Piano d'Azione — Revisione Progetto ital8cms
 
-> ⚠️ **Gli SHA di commit citati in questo documento sono PRECEDENTI alla
-> riscrittura della storia del 2026-12-13** (rimozione delle chiavi API e di
-> `node_modules`, vedi `CHANGELOG.md` → v3.59.0): non risolvono più nel
-> repository. Sono conservati di proposito — riscriverli cancellerebbe la
-> tracciabilità di ciò che documentano. Per ritrovare un commit usa la **data e
-> il titolo**, non l'hash.
+> ⚠️ **Riferimento ai commit: usa la DATA e il TITOLO, non l'hash.** Gli SHA
+> citati in questo documento sono **precedenti alla riscrittura della storia del
+> 2026-12-13** (rimozione delle chiavi API e di `node_modules`, vedi `CHANGELOG.md` → v3.59.0):
+> **non risolvono più** nel repository. Sono conservati di proposito — riscriverli
+> cancellerebbe la tracciabilità di ciò che documentano — ma vanno letti come
+> etichette storiche, non come coordinate utilizzabili. Accanto a ciascuno è
+> indicata la data, che è il riferimento con valore effettivo: `git log --since
+> --until --grep` lo ritrova, l'hash no. Gli SHA originali restano raggiungibili
+> solo nel mirror di backup pre-riscrittura.
+> *(Tutti gli SHA citati in questo documento appartengono al **2026-03-21**, la
+> data della revisione indicata qui sotto.)*
+
 
 
 **Data revisione:** 2026-03-21
