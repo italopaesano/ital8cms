@@ -43,7 +43,9 @@
 
 let
   # ── DA ADATTARE ─────────────────────────────────────────────────────────────
-  installDir = "/srv/ital8cms";
+  # Cartella del progetto: /srv/<sito> è la forma raccomandata
+  # (docs/EXPLAIN-https.it.md → "Prima di scegliere" → Scelta 2).
+  installDir = "/srv/example.com";
   socketPath = "${installDir}/ital8cms.sock";
   destinatario = "italopaesano@gmail.com";
 

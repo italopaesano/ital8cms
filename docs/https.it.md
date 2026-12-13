@@ -189,7 +189,7 @@ Scelta della challenge:
 - **DNS-01** (consigliata quando ital8cms è il webserver): nessuna dipendenza dalla porta 80, supporta i wildcard; lascia `acmeChallenge.enabled: false` in `ital8Config.json5`.
 - **HTTP-01 via webroot**: ital8cms serve i token su :80 (anche in modalità redirect); imposta `acmeChallenge.enabled: true` con lo **stesso** `webroot` di `security.acme`.
 
-> 📖 Ricette NixOS complete con i file `.nix` di esempio — **Opzione A** (più semplice: servizio come utente di login, codice nella home, HTTP-01), **Opzione B** (isolata: utente dedicato + `/var/lib`), **Opzione C** (DNS-01, senza porta 80): [`EXPLAIN-https.it.md`](./EXPLAIN-https.it.md) → *Messa in produzione su NixOS*.
+> 📖 Ricette NixOS complete con i file `.nix` di esempio — **Opzione A** (più semplice: utente di login, codice in `/home/<utente>/<sito>`) e **Opzione B** (isolata: utente di servizio dedicato, codice in `/srv/<sito>`), più la **variante DNS-01** (Opzione C, che si innesta su entrambe): [`EXPLAIN-https.it.md`](./EXPLAIN-https.it.md) → *Prima di scegliere* e *Messa in produzione su NixOS*. Le ricette coprono **un sito per macchina**: per più siti serve il reverse proxy (*Strada A*, nello stesso documento).
 
 > 🛠️ **Generatore:** per produrre automaticamente questi file (`.nix` + il blocco `https` di `ital8Config.json5`) con validazione e output in una cartella da rivedere: `node scripts/nixos/httpsGenerator.js` — vedi [`../scripts/nixos/README.it.md`](../scripts/nixos/README.it.md).
 

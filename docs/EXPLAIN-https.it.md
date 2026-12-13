@@ -1,4 +1,4 @@
-<!-- ital8doc v1-1 · tipo: EXPLAIN · lang: it · rev: 1 · ref -->
+<!-- ital8doc v1-1 · tipo: EXPLAIN · lang: it · rev: 2 · ref -->
 > 🌐 Italian reference edition (always up to date). English `EXPLAIN-https.md` is a stub until release.
 # HTTPS — Deep-dive tecnico (teoria + ital8cms come terminatore TLS)
 
@@ -183,25 +183,66 @@ Rilevante proprio perché la Strada B usa **porte privilegiate**. Su ogni server
 
 In tutti i casi **uscita pulita `process.exit(1)`**, mai uno stack trace. Niente fallback: senza il bind non si può servire.
 
+## Prima di scegliere — utente, percorso e nomi per ogni sito
+
+Le ricette che seguono — e il modulo proxy della *Strada A*, in coda — differiscono per poche scelte indipendenti. Qui ci sono le scelte e il loro perché; nelle ricette ci sono i file completi.
+
+### Un sito per macchina (e perché il multi-sito è fuori da questa guida)
+
+In Strada B è ital8cms a terminare il TLS, quindi è **lui** a tenere la porta **443**: una seconda istanza sulla stessa macchina non ne trova una libera — `httpsManager` passa a `listen()` **solo la porta**, mai un indirizzo di bind, quindi il processo ascolta su tutte le interfacce e nemmeno due IP le separano.
+
+**Per più siti sulla stessa macchina serve un reverse proxy** → *Strada A* (in coda a questo documento): nginx termina il TLS per tutti i domini e inoltra a un'istanza di ital8cms **per sito**, ognuna su una porta di loopback diversa. Questa guida tratta **un sito**.
+
+### Scelta 1 — chi esegue il servizio
+
+| Chi | Quando | Ricetta |
+|---|---|---|
+| un **utente di login** esistente (es. `web`) | prova, sito personale, macchina a utente singolo | **Opzione A** |
+| un **utente di servizio dedicato** (`ital8cms`: di sistema, senza login) — **raccomandato** | produzione | **Opzione B** |
+
+L'utente dedicato è ciò che rende possibile l'hardening pieno (`ProtectSystem=strict`, `ProtectHome=true`): con un utente di login non regge, perché il suo codice vive proprio in `/home`.
+
+### Scelta 2 — dove vive il codice
+
+Negli esempi il percorso si scrive `<sito>`: **è un segnaposto**, sostituiscilo con il nome del tuo sito (`/srv/esempio.it`, `/srv/blog`, come preferisci).
+
+| Percorso | Perché | Con quale opzione |
+|---|---|---|
+| **`/srv/<sito>`** — raccomandato | FHS: « dati serviti da questo sistema ». La cartella non contiene solo il codice, contiene **il sito**: i config vivi, `/www`, i media caricati, i dati JSON — e il servizio ci **scrive** | A o B |
+| `/var/lib/<sito>` | equivalente nella meccanica (stessa riga `ReadWritePaths`); da preferire se un domani vuoi passare a `StateDirectory=` di systemd, che vive lì | A o B |
+| `/home/<utente>/<sito>` | comodo: nessun `chown`, una sola copia — ma **incompatibile con `ProtectHome = true`**, che renderebbe la cartella invisibile al servizio | **solo A** |
+
+> ⚠️ **ital8cms non sa dove sta.** Il servizio gira con quella cartella come `WorkingDirectory`, e basta: nessun percorso è compilato dentro il CMS. Cambiarlo significa cambiare **tre righe** del `.nix` — `home`, `WorkingDirectory`, `ReadWritePaths` — e nient'altro.
+
+### Scelta 3 — come si prova il dominio
+
+**HTTP-01** (quello delle ricette) valida sulla porta 80, servita da ital8cms stesso. **DNS-01** valida con un record DNS e non ha bisogno della porta 80: necessario dietro CGNAT e per i certificati wildcard.
+
+> ⚠️ **L'Opzione C non è una terza alternativa ad A e B: è la variante DNS-01, e si innesta su entrambe.** Le combinazioni lecite sono quattro — A+HTTP-01, A+DNS-01, B+HTTP-01, B+DNS-01.
+
+### I nomi (utente, gruppo, unità systemd)
+
+Nelle ricette si chiamano tutti e tre `ital8cms`, e va bene così **perché l'istanza è una**: un utente, un gruppo, un servizio. Nomi per sito servono solo quando le istanze sono più d'una — cioè dietro il proxy, *Strada A*. Il socket del control plane non pone problemi: vive dentro la cartella del progetto (`<percorso>/ital8cms.sock`), quindi si separa da sé.
+
 ## Messa in produzione su NixOS — ricette (dalla più semplice)
 
-Tre varianti, dalla più rapida alla più isolata, più una nota per la challenge senza porta 80 e una per chi non è su NixOS. In tutte, i **percorsi dei certificati** prodotti da `security.acme` sono `/var/lib/acme/<dominio>/` con la chiave chiamata **`key.pem`** (non `privkey.pem`); il **dominio**, l'**email**, l'**utente** e i **percorsi** negli esempi sono **placeholder da adattare**.
+**Due** ricette — dalla più rapida alla più isolata — più la variante DNS-01 (Opzione C, che si innesta su entrambe) e una nota per chi non è su NixOS. Le scelte che le distinguono, e il loro perché, stanno nella sezione precedente. In tutte, i **percorsi dei certificati** prodotti da `security.acme` sono `/var/lib/acme/<dominio>/` con la chiave chiamata **`key.pem`** (non `privkey.pem`); il **dominio**, l'**email**, l'**utente** e i **percorsi** negli esempi sono **placeholder da adattare**.
 
 > La tabella canonica dei campi `https` di ital8cms è nella guida [`https.it.md`](./https.it.md); qui si mostrano gli esempi completi e il **perché** delle scelte.
 
 > 🛠️ **Generatore:** `node scripts/nixos/httpsGenerator.js` produce automaticamente i file `.nix` + lo snippet di `ital8Config.json5` di queste ricette (con validazione degli input, output in una cartella da rivedere). Vedi [`scripts/nixos/README.it.md`](../scripts/nixos/README.it.md).
 
-### Opzione A — servizio come utente, codice nella home (più semplice, con compromessi)
+### Opzione A — utente di login, codice in `/home/<utente>/<sito>` (più semplice, con compromessi)
 
 La via più rapida per mettere online un sito: il servizio gira come un **utente di login esistente** (es. `web`), direttamente dalla **sua home**, senza creare utenti o copiare il codice altrove. Challenge **HTTP-01** (nessun token DNS).
 
 **Compromessi accettati:**
 - il servizio gira come un **utente di login**, non come un utente di servizio dedicato → meno isolamento;
-- il **codice resta nella home** dell'utente, che lo possiede ed esegue (comodo: una sola copia, niente `chown`);
+- il **codice resta nella home** dell'utente, che lo possiede ed esegue (comodo: una sola copia, niente `chown`) — ed è la ragione per cui questa ricetta **rinuncia** a `ProtectHome = true`, che renderebbe la home invisibile al servizio;
 - la **chiave privata TLS è leggibile** dall'utente (tramite il gruppo `acme`);
 - niente `ProtectSystem=strict`/`ProtectHome` rigidi.
 
-**Prerequisiti:** un utente di login esistente; il codice in `~/ital8cms-site` con le dipendenze installate (`npm ci --omit=dev`); il record **A** del dominio → IP statico pubblico; la **porta 80 raggiungibile** da Internet; niente altro già in ascolto su 80/443.
+**Prerequisiti:** un utente di login esistente; il codice in `/home/<utente>/<sito>` con le dipendenze installate (`npm ci --omit=dev`); il record **A** del dominio → IP statico pubblico; la **porta 80 raggiungibile** da Internet; niente altro già in ascolto su 80/443.
 
 **File 1 — `ital8cms-web.nix`** (il web server):
 
@@ -218,8 +259,8 @@ La via più rapida per mettere online un sito: il servizio gira come un **utente
       Type = "simple";
       User = "web";                                   # ⚠ il tuo utente di login
       # Group omesso → usa il gruppo primario dell'utente
-      WorkingDirectory = "/home/web/ital8cms-site";   # ⚠ dove vive il codice
-      ExecStart = "${pkgs.nodejs_22}/bin/node /home/web/ital8cms-site/index.js";
+      WorkingDirectory = "/home/web/example.com";     # ⚠ /home/<utente>/<sito>
+      ExecStart = "${pkgs.nodejs_22}/bin/node /home/web/example.com/index.js";
 
       AmbientCapabilities   = [ "CAP_NET_BIND_SERVICE" ];  # bind su 80/443 da non-root
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
@@ -272,7 +313,7 @@ in {
 }
 ```
 
-**Porzione di `ital8Config.json5`** (nel progetto, es. `~/ital8cms-site/ital8Config.json5`):
+**Porzione di `ital8Config.json5`** (nel progetto, es. `/home/web/example.com/ital8Config.json5`):
 
 ```json5
 "httpPort": 80,
@@ -299,16 +340,18 @@ imports = [
 
 Al primo `nixos-rebuild switch`: il web server parte (HTTP, certificato assente) e serve la challenge → `acme-<dominio>.service` emette il certificato → `reloadServices` **riavvia il web server**, che riparte in HTTPS. Senza interventi manuali.
 
-### Opzione B — utente di servizio dedicato, codice in `/var/lib` (più isolata)
+### Opzione B — utente dedicato, codice in `/srv/<sito>` (più isolata)
 
-Produzione più "pulita": un **utente di servizio dedicato** `ital8cms` e il codice in `/var/lib/ital8cms` (separato dalla tua copia di sviluppo). Hardening pieno (`ProtectSystem=strict`, `ProtectHome=true`). Un solo file `.nix`:
+Produzione più "pulita": un **utente di servizio dedicato** `ital8cms` e il codice in `/srv/<sito>` (separato dalla tua copia di sviluppo). Hardening pieno (`ProtectSystem=strict`, `ProtectHome=true`). Un solo file `.nix`:
+
+> **I due percorsi si equivalgono nella meccanica.** `/srv/<sito>` è il raccomandato (*Prima di scegliere* → Scelta 2); `/var/lib/<sito>` va altrettanto bene e si ottiene cambiando **la sola riga `projectRoot`** — le altre tre (`home`, `WorkingDirectory`, `ReadWritePaths`) la seguono, perché ne sono interpolazioni.
 
 ```nix
-# ital8cms-https.nix — variante isolata: utente dedicato, codice in /var/lib
+# ital8cms-https.nix — variante isolata: utente dedicato, codice fuori da /home
 { config, pkgs, ... }:
 let
   domain      = "example.com";
-  projectRoot = "/var/lib/ital8cms";
+  projectRoot = "/srv/example.com";          # ⚠ /srv/<sito> (o /var/lib/<sito>)
 in {
   users.users.ital8cms = { isSystemUser = true; group = "ital8cms"; home = projectRoot; };
   users.groups.ital8cms = {};
@@ -353,7 +396,7 @@ in {
       NoNewPrivileges = true;
       ProtectSystem = "strict";          # FS in sola-lettura...
       ReadWritePaths = [ projectRoot ];  # ...tranne la cartella del progetto (ital8cms ci scrive)
-      ProtectHome = true;                # il codice è in /var/lib, /home resta nascosta
+      ProtectHome = true;                # il codice sta fuori da /home, che resta nascosta
     };
   };
 }
@@ -362,17 +405,19 @@ in {
 **Deploy del codice** (necessario: la cartella non si popola da sola):
 
 ```bash
-sudo mkdir -p /var/lib/ital8cms
-sudo cp -a /percorso/del/progetto/. /var/lib/ital8cms/   # o: git clone <repo> /var/lib/ital8cms
-cd /var/lib/ital8cms && sudo npm ci --omit=dev
-sudo chown -R ital8cms:ital8cms /var/lib/ital8cms
+sudo mkdir -p /srv/example.com
+sudo cp -a /percorso/del/progetto/. /srv/example.com/   # o: git clone <repo> /srv/example.com
+cd /srv/example.com && sudo npm ci --omit=dev
+sudo chown -R ital8cms:ital8cms /srv/example.com
 ```
 
-La **porzione di `ital8Config.json5` è identica** a quella dell'Opzione A (i percorsi dei certificati non dipendono da chi fa girare ital8cms). Modello mentale: `/var/lib/ital8cms` è la copia **deployata** (di proprietà del servizio), distinta dalla tua copia di **sviluppo**.
+La **porzione di `ital8Config.json5` è identica** a quella dell'Opzione A (i percorsi dei certificati non dipendono da chi fa girare ital8cms). Modello mentale: `/srv/<sito>` è la copia **deployata** (di proprietà del servizio), distinta dalla tua copia di **sviluppo**.
 
-### Opzione C — DNS-01: challenge senza porta 80
+### Opzione C — variante DNS-01: challenge senza porta 80 (su A o su B)
 
-Quando la porta 80 **non** è raggiungibile (es. linea dietro CGNAT) o serve un **wildcard** (`*.example.com`), e il DNS è su un provider **supportato da lego** (es. Cloudflare). Sostituisci nel modulo il blocco del certificato:
+⚠️ **Non è una terza ricetta accanto ad A e B: è una variante che si innesta su entrambe** — scegli prima A o B, poi applica questa sostituzione al suo modulo.
+
+Serve quando la porta 80 **non** è raggiungibile (es. linea dietro CGNAT) o quando serve un **wildcard** (`*.example.com`), e il DNS è su un provider **supportato da lego** (es. Cloudflare). Nel modulo della ricetta scelta, sostituisci il blocco del certificato:
 
 ```nix
 security.acme.certs."example.com" = {
@@ -438,7 +483,7 @@ Su NixOS la Strada A è particolarmente pulita: nginx + `security.acme` rendono 
 { config, pkgs, ... }:
 let
   domain      = "example.com";
-  projectRoot = "/var/lib/ital8cms";
+  projectRoot = "/srv/example.com";          # ⚠ /srv/<sito>, come nelle ricette della Strada B
 in {
   users.users.ital8cms = { isSystemUser = true; group = "ital8cms"; home = projectRoot; };
   users.groups.ital8cms = {};
