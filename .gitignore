@@ -97,8 +97,26 @@ themes/*/node_modules/
 /core/priorityMiddlewares/koaSession.json5
 
 # dbApi: file di database SQLite generati a runtime (plugin opzionale, disattivo di default)
+# LEGACY — il segnaposto scriveva qui; la riscrittura (plugins/dbApi/SPEC.it.md)
+# sposta i file sotto /data/dbApi/<plugin>/. Le due righe restano finché il
+# segnaposto esiste, perché un'installazione che lo ha attivato ha già i .db lì.
 /plugins/dbApi/dbFile/*.db
 /plugins/dbApi/dbFile/pluginsDb/*.db
+
+# /data/ — dati e impostazioni VIVI, fuori dalle cartelle dei plugin.
+#
+# UNA riga al posto di una ventina. Struttura: /data/<sottosistema>/<plugin>/<file>
+# — il primo livello nomina il sottosistema che possiede quello spazio (così due
+# sottosistemi non si contendono un nome), il secondo il plugin proprietario (così
+# due plugin non si sovrappongono). Oggi esiste /data/dbApi/ (spazi dati dei
+# plugin, SPEC.it.md §4); /data/settings/ è registrato in TODO.md §2 come
+# cantiere separato.
+#
+# .gitkeep versionato come per /www: tiene la cartella nel repo senza versionarne
+# il contenuto. La cartella NON viene creata dal boot se manca — la crea dbApi
+# pigramente, dopo che il gate di scrivibilità l'ha sondata.
+/data/*
+!/data/.gitkeep
 
 # Public web root (user site content): keep the folder, ignore everything inside.
 # Covers site pages and runtime-generated files (e.g. SEO plugin's sitemap.xml / robots.txt).

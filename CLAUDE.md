@@ -91,7 +91,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 9. **Temi:** considera sia il tema pubblico sia quello admin.
 10. **Commenti:** l'autore usa l'italiano; per i nuovi commenti preferisci l'inglese, rispettando gli esistenti.
 11. **Progetto alpha** (v0.0.1-alpha.0): breaking changes accettabili ma documentati in `CHANGELOG.md`.
-12. **Dipendenze: nessuna esclusione globale dagli update di routine.** Fino alla v3.62.0 questa regola escludeva `ccxt` e `better-sqlite3`. `ccxt` è uscito col suo plugin ([`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt), v3.58.0). `better-sqlite3` **non è nel `package.json` di root, né nel lock, né installato** — lo dichiara solo il `nodeModuleDependency` del plugin `dbApi`, disattivo — quindi l'`ignore` di Dependabot agiva su un pacchetto che Dependabot non vede: era già inerte, misurato. L'**avviso** che contava (build nativa, ABI, nessun binario precompilato ovunque) non è stato buttato: vive in [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md), accanto al plugin che riguarda. **Il presidio che conta oggi è un altro:** `tests/unit/engineFloorCensus.test.js` e il job CI `floor` verificano che nessuna dipendenza esiga un Node più recente del floor promesso — un controllo su un fatto, al posto di una lista da mantenere a mano.
+12. **Dipendenze: nessuna esclusione globale dagli update di routine.** Fino alla v3.62.0 questa regola escludeva `ccxt` e `better-sqlite3`. `ccxt` è uscito col suo plugin ([`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt), v3.58.0). `better-sqlite3` **non è nel `package.json` di root, né nel lock, né installato** — lo dichiara solo il `nodeModuleDependency` del plugin `dbApi`, disattivo — quindi l'`ignore` di Dependabot agiva su un pacchetto che Dependabot non vede: era già inerte, misurato. L'**avviso** che contava vive in [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md), accanto al plugin che riguarda — ma **non dice più quello che diceva**: misurato il 14/12/2026 sulla 13.2.0, `better-sqlite3` **non richiede più un compilatore** (il pacchetto npm porta otto binari N-API già pronti, installazione in 1,3 secondi, nessuno script di install). Ciò che resta vero sono i **27 MB su disco** e le piattaforme **non** coperte — ARM a 32 bit, FreeBSD, x86 a 32 bit — dove l'installazione riesce comunque in silenzio e il guasto arriva alla prima `require`. **Il presidio che conta oggi è un altro:** `tests/unit/engineFloorCensus.test.js` e il job CI `floor` verificano che nessuna dipendenza esiga un Node più recente del floor promesso — un controllo su un fatto, al posto di una lista da mantenere a mano.
 13. **Spiegazione piana (registro predefinito).** Spiega sempre in italiano piano: prima l'esito in due righe, **una causa sola** isolata dai suoi effetti, ogni termine tecnico tradotto in linea, e ogni affermazione dichiarata come **misurata** (eseguita) o **dedotta** (previsione). Si chiude lasciando la decisione al maintainer — opzioni ordinate per valore/rischio, una raccomandata, e cosa **non** è stato toccato. Direttive complete: `~/.claude/spiegazione-piana.md` (file personale, fuori dal repository). Vale per la **conversazione**; la documentazione del progetto segue `ital8doc` (regola 6).
 
 ## Struttura del codebase
@@ -125,7 +125,8 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 │   │   ├── main.js             # Logica del plugin
 │   │   ├── pluginConfig.json5   # Configurazione del plugin
 │   │   ├── pluginDescription.json5 # Metadata del plugin
-│   │   └── dbFile/             # File del database SQLite
+│   │   └── lib/drivers/        # un driver per motore (SQLite/PostgreSQL/MariaDB)
+│   │                               # i dati vivono in /data/dbApi/<plugin>/
 │   ├── adminUsers/             # Plugin admin: gestione utenti e ruoli
 │   │   ├── main.js             # Logica del plugin
 │   │   ├── pluginConfig.json5   # Config del plugin (con array adminSections)
@@ -192,7 +193,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 - **Controllo versione:** Git
 
 ### Dipendenze opzionali dei plugin
-- **better-sqlite3:** database SQLite (via plugin dbApi - attualmente disabilitato)
+- **better-sqlite3:** database SQLite (via plugin dbApi — attualmente un **segnaposto** disattivo). La riscrittura è specificata in [`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md): tre motori (**SQLite**, **PostgreSQL**, **MariaDB**), uno spazio dati per plugin (`dbPluginSpace`), e `node:sqlite` come ripiego automatico quando `better-sqlite3` non è utilizzabile.
 
 > Il plugin `ccxt` (exchange di criptovalute) **non fa più parte di questo
 > repository**: vive in [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt).
@@ -622,44 +623,61 @@ Database come SQLite possono essere aggiunti tramite plugin quando hai bisogno d
 
 **Plugin dbApi (attualmente disabilitato):**
 
-Il plugin `dbApi` fornisce l'integrazione SQLite:
+Il plugin `dbApi` fornisce l'accesso al database — **tre motori**: `sqlite`
+(predefinito), `postgresql`, `mariadb`. Spedito `active: 0`. Specifica completa in
+[`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md), uso in
+[`README.it.md`](./plugins/dbApi/README.it.md), interni in
+[`EXPLAIN.it.md`](./plugins/dbApi/EXPLAIN.it.md).
 
-```javascript
-// Enable in plugins/dbApi/pluginConfig.json5
+**Nessun driver richiede un compilatore:** `pg` e `mysql2` sono puro JavaScript;
+`better-sqlite3` porta otto binari N-API già pronti (1,3 s di installazione,
+misurato); e dove non ne ha — ARM a 32 bit, FreeBSD, x86 a 32 bit — `dbApi`
+**ripiega automaticamente** su `node:sqlite`, che è dentro il binario di Node.
+Nessuno dei tre è in `nodeModuleDependency`, e **deve restare così**: un modulo
+dichiarato lì renderebbe il plugin `incomplete` quando manca, cioè proprio quando
+il ripiego deve entrare in azione.
+
+```json5
+// plugins/dbApi/pluginConfig.json5 (vivo)
 {
-  "active": 1,  // Set to 1 to enable
-  "nodeModuleDependency": {
-    "better-sqlite3": "^9.2.2"
-  }
+  "active": 1,
+  "custom": {
+    "selectedEngine": "sqlite",      // si sceglie UNA VOLTA: cambiarlo non migra i dati
+    "SQLitePath": "./data/dbApi",
+  },
 }
 ```
 
-Poi installa la dipendenza:
-```bash
-npm install better-sqlite3
-```
+**`dbPluginSpace` — ogni plugin ha uno spazio tutto suo**, e dentro chiama le
+tabelle come vuole (`righe`, non `analytics_righe`): un **file** su SQLite
+(`/data/dbApi/<plugin>/<plugin>.db`), uno **schema** su PostgreSQL, un
+**database** su MariaDB. Non è una barriera di sicurezza — chi prende l'handle
+nativo può leggere lo spazio degli altri — è isolamento **organizzativo**.
 
-**Posizione del database quando abilitato:**
-```
-plugins/dbApi/dbFile/
-├── mainDb.db              # Database principale dell'applicazione
-├── webDb.db               # Dati condivisi col web (disponibili nei template)
-└── pluginsDb/             # Database per-plugin
-    ├── admin.db
-    ├── media.db
-    └── ...
-```
-
-**Accesso al database nei plugin (quando dbApi è attivo):**
+**Uso da un plugin** (dichiarando i motori su cui è testato, `"dbEngines": ["sqlite"]`):
 
 ```javascript
 async loadPlugin(pluginSys, pathPluginFolder) {
   const dbApi = pluginSys.getSharedObject('dbApi')
-  if (dbApi) {
-    this.db = dbApi.db  // SQLite database available
-  }
+  if (!dbApi) return                          // degradare, non morire
+  this.db = await dbApi.openPluginSpace()     // ⚠ QUI, non alla prima query
+  this.tabella = dbApi.tableName('righe')     // ⚠ sempre da qui, mai a mano
+  await this.db.exec(`CREATE TABLE IF NOT EXISTS ${this.tabella} (id INTEGER PRIMARY KEY)`)
 }
 ```
+
+Due avvertenze che sono il contrario di quello che verrebbe da fare:
+- **aprire in `loadPlugin()`**, perché se il motore non è fra quelli dichiarati
+  `openPluginSpace()` **lancia**, e un throw lì è già « `incomplete` + box
+  `[PLUGINS]` + boot che prosegue »; alla prima richiesta sarebbe un 500;
+- **`tableName()` anche se oggi restituisce il nome invariato**, perché il giorno in
+  cui arriverà il ripiego a prefisso restituirà `analytics_righe` e chi la usa non
+  cambierà una riga.
+
+**I segnaposto sono sempre `?`**, su tutti e tre: PostgreSQL usa `$1` e `dbApi`
+converte. È l'**unica** conversione che si permette — `dbApi` **non traduce SQL fra
+dialetti**, perché la differenza fra motori è di *capacità* e un'emulazione che
+sbaglia in silenzio è peggio di una capacità assente dichiarata.
 
 ### Operazioni sui file JSON5
 
@@ -1757,9 +1775,10 @@ Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md
 
 ### Database
 
-- `/plugins/dbApi/dbFile/mainDb.db` - Database principale
-- `/plugins/dbApi/dbFile/webDb.db` - Database condiviso col web
-- `/plugins/dbApi/dbFile/pluginsDb/*.db` - Database per-plugin
+- `/data/dbApi/<plugin>/<plugin>.db` - spazio dati SQLite di un plugin (`dbPluginSpace`).
+  Su PostgreSQL l'equivalente è uno **schema**, su MariaDB un **database**: non ci sono file.
+  *(Fino alla v3.67.0 il segnaposto scriveva in `plugins/dbApi/dbFile/`, con tre database
+  — `mainDb`, `webDb`, `testDb` — che nessun plugin possedeva: rimossi dalla riscrittura.)*
 
 ## Debugging e troubleshooting
 
@@ -1882,8 +1901,8 @@ npm run restore                # Restore from a snapshot (--latest | --name <n>)
 npm run deps-sync              # Reconcile plugin/theme npm deps
 
 # Database
-# Access via better-sqlite3 in plugin code
-# Files: /plugins/dbApi/dbFile/*.db
+# Access via pluginSys.getSharedObject('dbApi').openPluginSpace() in plugin code
+# Files: /data/dbApi/<plugin>/<plugin>.db   (SQLite; su PostgreSQL/MariaDB nessun file)
 
 # Git
 git status                     # Check status

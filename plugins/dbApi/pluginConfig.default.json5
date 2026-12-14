@@ -1,10 +1,98 @@
 // This file follows the JSON5 standard - comments and trailing commas are supported
 {
-  "schemaVersion": 1,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  // Versione della STRUTTURA del file. Portata da 1 a 2 dalla riscrittura del
+  // plugin (SPEC.it.md): le chiavi di `custom` sono tutte nuove, e
+  // `nodeModuleDependency` si è svuotato. Vedi docs/decisions/config-lifecycle.it.md
+  "schemaVersion": 2,
+
+  // Spedito DISATTIVO: il CMS non richiede alcun database, e i dati del core
+  // restano su file JSON5. Si attiva quando un plugin ne ha davvero bisogno.
   "active": 0,
+
+  // Nessuna preferenza di posizione nella catena: dbApi non contribuisce
+  // middleware, quindi il suo peso conta solo per l'ordine di caricamento — e lì
+  // basta che arrivi prima di chi lo consuma, cosa che la dipendenza garantisce
+  // già da sé.
   "weight": 0,
+
   "dependency": {},
-  "nodeModuleDependency": {
-    "better-sqlite3": "^9.2.2"
+
+  // ⚠ VUOTO, ed è deliberato. `better-sqlite3` NON va dichiarato qui: un modulo
+  // elencato in nodeModuleDependency rende il plugin `incomplete` quando manca
+  // (core/pluginStateResolver.js), e dbApi si fermerebbe proprio nel caso in cui
+  // il RIPIEGO su `node:sqlite` deve entrare in azione — il ripiego sarebbe
+  // codice morto. La disponibilità dei driver la verifica lib/engineRegistry.js,
+  // che sa anche ripiegare. Vale lo stesso per `pg` e `mysql2`: chi usa
+  // PostgreSQL o MariaDB li installa, e se mancano il motore risulta « non
+  // utilizzabile » con un messaggio che dice quale pacchetto manca.
+  "nodeModuleDependency": {},
+
+  "custom": {
+    // ── Quale database usa questa installazione ─────────────────────────────
+    //
+    // Uno fra: "sqlite" · "postgresql" · "mariadb".
+    //
+    // ⚠ SI SCEGLIE UNA VOLTA E NON SI CAMBIA (SPEC.it.md §7). Cambiare motore
+    // significa MIGRARE I DATI, non riconfigurare un puntatore: le tabelle che i
+    // plugin hanno già scritto restano dov'erano. Un eventuale percorso di
+    // migrazione sarà un comando a sé.
+    "selectedEngine": "sqlite",
+
+    // ── SQLite ──────────────────────────────────────────────────────────────
+    //
+    // Radice degli spazi dati, relativa alla radice del progetto. Dentro, una
+    // cartella per plugin: <SQLitePath>/<plugin>/<plugin>.db
+    //
+    // Sta sotto /data/ e NON dentro la cartella del plugin, così la cartella di
+    // un plugin torna a contenere solo ciò che è identico al repository. Il primo
+    // livello (`dbApi`) nomina il sottosistema, il secondo il plugin proprietario.
+    // Tutto /data/ è git-ignored con una riga sola.
+    "SQLitePath": "./data/dbApi",
+
+    // Modalità di journal. "WAL" (default) fa sì che lettori e scrittore non si
+    // blocchino a vicenda. "off" lascia il default del motore.
+    "journalMode": "WAL",
+
+    // ── PostgreSQL ──────────────────────────────────────────────────────────
+    //
+    // Il blocco è ASSENTE di proposito: un motore senza configurazione non è
+    // « non disponibile », è « non configurato », e i due messaggi dicono cose
+    // diverse a chi legge il log. Per usarlo, decommenta e riempi — poi
+    // `npm install pg` (puro JavaScript, nessuna compilazione).
+    //
+    // Lo spazio di un plugin è uno SCHEMA, creato con CREATE SCHEMA IF NOT EXISTS
+    // alla prima apertura: serve il privilegio CREATE sul database.
+    //
+    // "postgresql": {
+    //   "host": "localhost",
+    //   "port": 5432,
+    //   "user": "ital8",
+    //   "password": "",
+    //   "database": "ital8cms",
+    //   "ssl": false,
+    //   "poolSize": 4,
+    // },
+
+    // ── MariaDB / MySQL ─────────────────────────────────────────────────────
+    //
+    // Come sopra: assente finché non serve. Per usarlo: `npm install mysql2`.
+    //
+    // Lo spazio di un plugin è un DATABASE (in MySQL/MariaDB « schema » e
+    // « database » sono sinonimi), creato con CREATE DATABASE IF NOT EXISTS:
+    // serve il privilegio CREATE globale — su hosting condiviso è quasi sempre
+    // negato, vedi SPEC.it.md §4 → « Il ripiego a prefisso ».
+    //
+    // `databasePrefix` NON è ornamentale: i database sono globali al server, e
+    // senza prefisso due installazioni di ital8cms sullo stesso server si
+    // contenderebbero il nome `analytics`.
+    //
+    // "mariadb": {
+    //   "host": "localhost",
+    //   "port": 3306,
+    //   "user": "ital8",
+    //   "password": "",
+    //   "databasePrefix": "ital8",
+    //   "poolSize": 4,
+    // },
   },
 }

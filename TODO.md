@@ -200,6 +200,72 @@ Fonte: [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecyc
       *Fonte: incontrato durante il Passo 4 di `sentinel`. Chiuso come R3 del
       «Piano di rifinitura».*
 
+- [ ] **Cartella `/data/` nella radice — spostare fuori dai plugin tutto ciò che è
+      « vivo ».** Decisione di direzione del maintainer (14/12/2026): i dati e le
+      impostazioni che il codice scrive a runtime non stanno dentro la cartella del
+      plugin, ma sotto una `/data/` nella radice, divisa per **sottosistema** e poi
+      per **plugin proprietario**:
+
+      ```
+      /data/dbApi/<plugin>/<file>.db        ← prima tappa, arriva con la riscrittura di dbApi
+      /data/settings/<plugin>/<file>.json5  ← questa voce: da fare separatamente
+      ```
+
+      Il primo livello (`dbApi`, `settings`, …) nomina il **sottosistema**, così due
+      sottosistemi non si contendono lo stesso nome; il secondo nomina il **plugin**,
+      così due plugin non si sovrappongono. *(Fonte: sessione del 14/12/2026 sulla
+      riscrittura di `dbApi`, dove la prima tappa è stata approvata e specificata in
+      [`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md).)*
+
+      **Il movente, misurato.** Il `.gitignore` porta oggi **una ventina di righe
+      dedicate a singoli plugin** — `plugins/analytics/data/`,
+      `plugins/sentinel/data/`, i `backups/` di tre plugin admin,
+      `plugins/urlRedirect/redirectHitCount.json5`, `seoPages.json5`,
+      `redirectMap.json5`, `accessControl.json5`, `protectedRoutes.json5`,
+      `sentinelRules.json5`, `userAccount.json5`, `userRole.json5`, i due `.db` di
+      `dbApi`, `themeInstallLog.json5`, `pluginInstallLog.json5` — su 160 righe
+      totali. Ognuna va aggiunta a mano quando nasce un plugin nuovo, e chi se ne
+      dimentica committa dati vivi. Con `/data/` diventano **una riga sola**, e la
+      cartella di un plugin torna a contenere **solo ciò che è identico al
+      repository**.
+
+      **Il costo, misurato — ed è il motivo per cui è un cantiere a sé.** Nel CMS
+      ogni config vivo sta **accanto** al suo `.default`, e **dodici moduli del core**
+      lavorano su quella coppia. Il mattone di base è già pronto:
+      `materializeFromDefault(defaultPath, livePath)` accetta **due percorsi
+      separati**, quindi non gli importa dove stia il vivo. Non lo sono i moduli che
+      **scandiscono le cartelle** cercando le coppie:
+
+      | Modulo | Assunzione da sciogliere |
+      |---|---|
+      | `core/materializeMissingConfigs.js` · `materializeDirDefaults.js` | scandisce la cartella del pacchetto e crea il vivo **lì dentro** |
+      | `core/reconcileSchemaVersions.js` | cerca le coppie per **suffisso** (`DEFAULT_SUFFIX`) nella stessa cartella |
+      | `core/ensureThemesInstalled.js` | riconosce un tema bundled perché il `.default` è **accanto al vivo** |
+      | `core/migrationRunner.js:444` | ricava il default dal vivo per **sostituzione di suffisso** (`livePath.replace(/\.json5$/, '.default.json5')`) |
+      | `core/resetConfigsToDefault.js` | rimuove i vivi **di una cartella** |
+
+      **Perché non va fatto insieme a `dbApi`:** tocca il ciclo di vita dei config,
+      cioè il sottosistema più presidiato del progetto (materializzazione, merge
+      additivo, migrazioni, reset, box `[SCHEMA]`/`[CONFIG]`/`[MIGRATE]`). Unire i
+      due lavori significa che, quando qualcosa si rompe, non si sa quale dei due è
+      stato.
+
+      **Guadagno più piccolo di quanto sembri, per una famiglia:** i
+      `pluginConfig.json5` sono **già** coperti da una riga sola
+      (`/plugins/*/pluginConfig.json5`), e i `themeConfig.json5` pure. Le righe
+      ripetute riguardano i file con **nome proprio**. Va tenuto presente nel
+      dimensionare l'intervento.
+
+      **Da decidere quando ci si lavorerà:**
+      1. se `/data/settings/` ospiti **tutti** i vivi (descrittori compresi) o i soli
+         file con nome proprio;
+      2. come la coppia default↔vivo viene **dichiarata** una volta che non è più
+         deducibile dal nome del file (una mappa? una convenzione di percorso?);
+      3. cosa succede alle installazioni **esistenti**: serve una migrazione che
+         sposti i vivi, e va scritta con gli strumenti del progetto;
+      4. se `/data/` debba essere **una sola** data dir sondata al boot
+         (`getWritablePaths`) invece di una per plugin.
+
 ## 3. Installazione di pacchetti da repo Git
 
 Fonte: intervento v2.64.0 (canonizzazione del `.default`).
@@ -242,6 +308,15 @@ Fonte: intervento v2.64.0 (canonizzazione del `.default`).
 - [ ] **Confermare il nome `_internals`** in `core/editJson5.js` — proprietà di
       export interna, introdotta in v2.66.0 per condividere il locator testuale con
       `setJson5Key` senza duplicarlo. Rinominabile senza impatto esterno.
+- [ ] **🐞 `CLAUDE.md` documenta `<%- await pluginSys.hookPage(...) %>`, che oggi non
+      compila.** Misurato: `hookPage()` è **sincrona** (`core/pluginSys.js:1056`,
+      nessun `async`), i sei template reali la chiamano **senza** `await` —
+      correttamente — e un `await` dentro un `.ejs` è un errore di sintassi finché
+      `index.js` non passa `async: true` a `ejs.renderFile` (vedi §8, *Template EJS
+      asincroni*). Chi copia quella riga in un tema nuovo ottiene
+      `missing ) after argument list`. **Correggibile subito e indipendente** dal
+      lavoro sull'async: basta togliere l'`await` dai due esempi.
+      *(Fonte: sessione del 14/12/2026 su `dbApi`.)*
 - [ ] **Riempire gli stub `.md` inglesi** (plugin, temi, core EXPLAIN, guide) alla
       prima pubblicazione importante. *(Fonte: `docs/roadmap.it.md`.)*
 - [x] ~~**Pagina segnaposto di primo avvio per `/www`.**~~ **CHIUSA in v3.25.0 —
@@ -1312,6 +1387,91 @@ Non sono debito, ma direzioni: il dettaglio vive in
       **(D6)** in §5, il cui rilievo originario — `getBackupPath()` ancorata a
       `__dirname` — è stato assorbito qui: da solo non valeva un intervento, come
       parte di questa revisione sì.
+- [ ] **Template EJS asincroni (`async: true`) — direzione approvata, rimandata di proposito.**
+      Oggi `ctx.body = await ejs.renderFile(filePath, { passData, ...globalFunctions })`
+      è invocata in **tre** punti di `index.js` (sito pubblico, pluginPages, admin)
+      **senza** l'opzione `async`, quindi nessun template può usare `await`: EJS
+      compila a una funzione sincrona e un `await` nel sorgente è un **errore di
+      sintassi** (`missing ) after argument list`). Il maintainer considera la
+      direzione giusta — template che possono attendere un dato è un miglioramento
+      per tutto il CMS — ma **non va fatta dentro un altro intervento**: è un
+      cambiamento del CMS, con la sua versione e il suo presidio.
+      *(Fonte: sessione del 14/12/2026 sulla riscrittura di `dbApi`; misurato, non dedotto.)*
+
+      **Perché non è « aggiungere un flag » — il fatto misurato:**
+
+      | Prova | Esito |
+      |---|---|
+      | `include()` **senza** `await`, con `async: true` | `"<html>\n[object Promise]\n<body>…"` |
+      | `include()` **con** `await`, con `async: true` | corretto |
+      | `include()` **con** `await`, **senza** `async: true` | `FAIL: missing ) after argument list` |
+
+      Cioè: accendere `async: true` fa stampare **`[object Promise]`** al posto di
+      ogni partial incluso. **Il fallimento è muto** — non un'eccezione, non un 500:
+      HTML servito al visitatore con quella stringa dove c'era l'`<head>`. È
+      esattamente il difetto che il *Metodo dei presidi* (principio 2) descrive:
+      un fallimento che non spiega sé stesso.
+
+      **Il perimetro, misurato sul repo:** **257 chiamate a `include()` in 85 file**
+      su 125 `.ejs` totali — `themes/` 67 in 20 file, `core/admin/webPages/` 36 in
+      12, `plugins/` 95 in 31, `www/` nessuna (è vuota per progetto). A cui si
+      aggiungono, **fuori dal repository**, i temi e i plugin di terze parti e le
+      pagine `/www` di chi ha costruito il proprio sito.
+
+      **È un salto a senso unico, quindi un breaking change:** un template corretto
+      con `await include(...)` **non compila più** su un CMS senza `async: true`.
+      Ogni tema e ogni plugin si divide in « prima » e « dopo »: va versionato come
+      tale e dichiarato in `CHANGELOG.md`.
+
+      **Lavoro da fare, quando si farà:**
+      1. `async: true` nelle tre chiamate a `ejs.renderFile` di `index.js`;
+      2. `await` davanti a tutte e 257 le `include()` del repository;
+      3. **presidio di classe** (*censimento*, non test di comportamento): la classe
+         è « ogni `include()` in ogni `.ejs` del repository », e il test deve
+         diventare rosso su un `include()` **nuovo** privo di `await`, **nominando
+         il file e la riga**. Un test che renderizzi una pagina sola non coglie la
+         classe — e il difetto è silenzioso, quindi non lo coglierebbe nemmeno
+         guardando la pagina;
+      4. mutazione obbligatoria: togliere un `await` e verificare che il censimento
+         diventi rosso nominando quel file;
+      5. aggiornare le skill di scaffolding (`ital8cms-theme-creator`,
+         `ital8cms-plugin-creator`) che generano template con `include()`;
+      6. nota di migrazione per chi ha temi e siti propri.
+
+      **Ricaduta documentale, indipendente e correggibile subito** (vedi §4):
+      `CLAUDE.md` documenta in due punti `<%- await pluginSys.hookPage("head", passData) %>`
+      — con `await`. Misurato: `pluginSys.hookPage()` è **sincrona** (nessun `async`
+      nella sua definizione, `core/pluginSys.js:1056`) e i sei template reali che la
+      usano la chiamano **senza** `await`, correttamente. Quella riga, copiata in un
+      tema nuovo, **oggi non compila**. Stesso schema già visto nel progetto: la
+      documentazione promette una forma che il codice non ha mai avuto (cfr. la
+      tabella dei « tre modi di sbagliare una rotta » e il `getHooksPage()` del
+      plugin `mailer`).
+- [ ] **Controllo automatico dello schema delle tabelle all'avvio — funzionalità
+      successiva di `dbApi`.** Nella specifica approvata il 14/12/2026
+      ([`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md)) l'aggiornamento
+      delle tabelle è **responsabilità del plugin**: il plugin aggiorna il proprio
+      schema quando si aggiorna, e **l'avvio non controlla nulla**. Decisione
+      deliberata, per non caricare ogni boot di una verifica su N database.
+
+      **L'alternativa da studiare, eventualmente, dopo:** se ogni plugin
+      **dichiarasse** il proprio schema di tabelle (non solo le migrazioni che lo
+      portano avanti, ma la forma attesa), `dbApi` potrebbe confrontare al boot il
+      dichiarato con il reale e segnalare la divergenza — un plugin aggiornato le
+      cui tabelle sono rimaste indietro, o un ripristino di backup che riporta
+      indietro il database senza riportare indietro il codice.
+
+      **Perché non ora:** servirebbe un linguaggio per descrivere uno schema in modo
+      indipendente dal motore (i tre divergono proprio sui tipi), e l'introspezione
+      a ogni avvio su più database ha un costo. Senza, il controllo sarebbe
+      approssimativo — e un controllo approssimativo su uno schema produce falsi
+      allarmi, che è il modo più rapido per far disattivare un presidio.
+
+      **Se si farà, va fatto nella forma del progetto:** il boot **rileva e basta**
+      (un box, come `[SCHEMA]` e `[MIGRATE]`), e l'applicazione resta a comando.
+
+      *(Fonte: decisione del maintainer del 14/12/2026, questione 3 della specifica
+      di `dbApi`, esplicitamente rimandata.)*
 - [ ] Migrazione a **TypeScript**
 - [ ] Configurazione via **`.env`**
 - [ ] **Documentazione API** (Swagger/OpenAPI)
