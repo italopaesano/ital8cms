@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../../core/loadJson5');
 const resolveServingRoot = require('../../../core/servingRootResolver');
+const { validateIconMarkup } = require('./navbarIconValidator');
 
 // Default settings applied when not specified in the JSON5 file
 const DEFAULT_SETTINGS = {
@@ -45,6 +46,42 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/**
+ * Icon values already reported, so a refused icon is logged ONCE and not on
+ * every request.
+ *
+ * WHY DEDUPLICATED. The renderer runs per request, so warning every time would
+ * print the same line for every page view of a site whose navbar carries one bad
+ * icon — and a signal people learn to ignore is a signal switched off
+ * (REVIEW-2026-12 → G). The set stays small by construction: icon values come
+ * from navbar config files, which are finite.
+ */
+const warnedIcons = new Set();
+
+/**
+ * Returns what may be interpolated for an item's `icon`, and reports a refusal.
+ *
+ * The decision itself lives in navbarIconValidator.js; this wrapper exists so
+ * the three interpolation points share one call instead of three copies of the
+ * same two lines.
+ *
+ * @param {*} icon - the raw `icon` field, as read from the navbar file
+ * @returns {string} - the markup when accepted, its escaped form when not
+ */
+function safeIconMarkup(icon) {
+  const iconCheck = validateIconMarkup(icon);
+
+  if (!iconCheck.valid && typeof icon === 'string' && !warnedIcons.has(icon)) {
+    warnedIcons.add(icon);
+    console.warn(
+      `[bootstrapNavbar] icon refused and escaped: ${iconCheck.reason}\n` +
+      `                  value: ${icon}`
+    );
+  }
+
+  return iconCheck.safe;
 }
 
 /**
@@ -112,7 +149,7 @@ function renderNavItem(item, settings, currentHref) {
   const activeClass = isActive ? ' active' : '';
   const ariaCurrent = isActive ? ' aria-current="page"' : '';
   const target = item.target ? ` target="${escapeHtml(item.target)}"` : '';
-  const icon = item.icon ? `${item.icon} ` : '';
+  const icon = item.icon ? `${safeIconMarkup(item.icon)} ` : '';
   const href = escapeHtml(item.href || '#');
   const label = escapeHtml(item.label || '');
 
@@ -141,7 +178,7 @@ function renderDropdownSubItem(subItem, settings, currentHref, ctx) {
   const isActive = settings.autoActive && isActivePage(subItem.href, currentHref);
   const activeClass = isActive ? ' active' : '';
   const target = subItem.target ? ` target="${escapeHtml(subItem.target)}"` : '';
-  const icon = subItem.icon ? `${subItem.icon} ` : '';
+  const icon = subItem.icon ? `${safeIconMarkup(subItem.icon)} ` : '';
   const href = escapeHtml(subItem.href || '#');
   const label = escapeHtml(subItem.label || '');
 
@@ -159,7 +196,7 @@ function renderDropdownSubItem(subItem, settings, currentHref, ctx) {
  * @returns {string} - HTML string
  */
 function renderDropdown(item, settings, currentHref, ctx) {
-  const icon = item.icon ? `${item.icon} ` : '';
+  const icon = item.icon ? `${safeIconMarkup(item.icon)} ` : '';
   const label = escapeHtml(item.label || '');
   const dropdownId = `dropdown-${escapeHtml(settings.id)}-${label.replace(/\s+/g, '-').toLowerCase()}`;
 

@@ -13,6 +13,12 @@ const fs = require('fs');
 const path = require('path');
 const JSON5 = require('json5');
 
+// Single source of truth for what `icon` may contain: the rule lives in the
+// service plugin, next to the renderer that enforces it. A second copy here
+// would be a second rule, and the two would drift (as validator and dispatcher
+// already did once, on `access`).
+const { validateIconMarkup } = require('../../bootstrapNavbar/lib/navbarIconValidator');
+
 const VALID_TYPES = ['horizontal', 'vertical', 'offcanvas'];
 const VALID_EXPAND_AT = ['sm', 'md', 'lg', 'xl', 'xxl'];
 const VALID_COLOR_SCHEMES = ['dark', 'light'];
@@ -121,6 +127,14 @@ function validateItems(items, sectionPath, errors, warnings, options) {
     // Separator and divider have no required fields
     if (item.type === 'separator' || item.type === 'divider') {
       return;
+    }
+
+    // `icon` is the one field the renderer interpolates as raw HTML
+    if (item.icon !== undefined) {
+      const iconCheck = validateIconMarkup(item.icon);
+      if (!iconCheck.valid) {
+        errors.push(`${itemPath}.icon: ${iconCheck.reason}`);
+      }
     }
 
     // Dropdown

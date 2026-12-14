@@ -153,13 +153,42 @@ All settings have built-in defaults (defined in `navbarRenderer.js` as `DEFAULT_
 {
   "label": "Home",                          // Text (HTML-escaped)
   "href": "/",                              // URL (HTML-escaped, defaults to "#")
-  "icon": "<i class='bi bi-house'></i>",    // Raw HTML (NOT escaped — trusted)
+  "icon": "<i class='bi bi-house'></i>",    // Raw HTML, but only in the closed form below
   "target": "_blank",                       // Optional link target
   "requiresAuth": true,                     // Auth filter
   "allowedRoles": [0, 1],                   // Role filter
   "showWhen": "authenticated",              // Shortcut filter
 }
 ```
+
+#### The `icon` field: what "raw HTML" means here
+
+`icon` is the one item field the renderer interpolates **without escaping**, and
+that is deliberate: the field exists to carry an icon-font element. But "raw
+HTML" is not "any HTML". `lib/navbarIconValidator.js` holds an **allowlist of a
+closed form**, and `navbarRenderer.js` applies it at all three interpolation
+points:
+
+| | |
+|---|---|
+| **Accepted** | one `<i>` or `<span>`, carrying **only** a `class` attribute, every class matching `VALID_ICON_CLASSES` (`bi`/`bi-*`, `fa`/`fas`/`far`/`fab`/`fal`/`fa-*`, `ms-*`/`me-*`), with empty content |
+| **Refused** | every other tag, **any** additional attribute (event handlers included), nested elements, text content, self-closing syntax (`<i ... />`) |
+| **On refusal** | the value is **escaped** and rendered as visible text — the item keeps its place in the navbar, and the broken icon is visible rather than silently dropped |
+
+`aria-hidden="true"`, which Bootstrap recommends on a decorative icon, is
+refused today: no shipped icon uses it, and adding an attribute allowlist is a
+separate decision.
+
+The admin GUI (`adminBootstrapNavbar`) **imports the same function** rather than
+restating the rule, and refuses to save a navbar whose `icon` is off the
+allowlist. The rule lives in this plugin, next to the renderer that enforces it,
+because a copy in the GUI would be a second rule — and the two would drift.
+
+**Why the check exists.** A navbar goes on *every* page by definition. Before
+this, `icon` accepted anything, and the GUI's write routes admitted role `2`
+(`editor`) while activating a theme, writing an `.ejs` page and installing a
+plugin all require `[0, 1]`. "Trusted" was written here and contradicted two
+folders away (`REVIEW-2026-12.md` → A1).
 
 **Dropdown:**
 ```json5

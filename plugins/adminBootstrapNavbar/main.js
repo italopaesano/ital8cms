@@ -17,6 +17,13 @@ const navbarFileManager = require('./lib/navbarFileManager');
 const navbarValidator = require('./lib/navbarValidator');
 const navbarTemplates = require('./lib/navbarTemplates');
 
+// Same rule the public renderer enforces. The admin PREVIEW is a second,
+// independent renderer (renderPreviewItems below) and it interpolates `icon`
+// exactly as the public one does: a fix applied only to the public renderer
+// would leave the preview - which renders inside the admin panel, in the browser
+// of a root/admin - with the original behaviour. See REVIEW-2026-12 -> A1.
+const { validateIconMarkup } = require('../bootstrapNavbar/lib/navbarIconValidator');
+
 let myPluginSys = null;
 let cachedNavbarList = null; // Cached scan results
 let bootstrapUrls = null; // Shared URLs from bootstrap plugin
@@ -26,10 +33,29 @@ const projectRoot = path.join(__dirname, '..', '..');
 const wwwDir = path.join(projectRoot, ital8Conf.wwwPath);
 const backupDir = path.join(__dirname, 'backups');
 
-// Access configuration for all routes: root (0), admin (1), editor (2)
+// Access configuration — READ routes: root (0), admin (1), editor (2).
+// An editor may look at the navbars and preview them; it may not write one.
 const pluginAccess = {
   requiresAuth: true,
   allowedRoles: [0, 1, 2],
+};
+
+// Access configuration — WRITE routes: root (0) and admin (1) only.
+//
+// WHY THIS IS NARROWER (REVIEW-2026-12 → A1). A navbar file carries `icon`, the
+// one field the renderer interpolates as raw HTML, and a navbar goes on EVERY
+// page that renders it. Writing one therefore belongs with the operations that
+// already require [0, 1]: activating a theme, writing an .ejs page, installing a
+// plugin from a Git repository. Until this split, the same [0, 1, 2] object
+// guarded all 11 routes, so the role allowed to edit content was also the role
+// allowed to put markup in every page — a trust boundary declared in one file
+// and contradicted two folders away.
+//
+// Same name and same value as `adminAccess` in adminAnalytics/main.js, on
+// purpose: it is the project's existing way of saying "root and admin".
+const adminAccess = {
+  requiresAuth: true,
+  allowedRoles: [0, 1],
 };
 
 /**
@@ -187,7 +213,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'POST',
     path: '/save',
-    access: pluginAccess,
+    access: adminAccess,
     handler: async (ctx) => {
       const { file, content } = ctx.request.body;
       const resolved = resolveAndValidateFilePath(file);
@@ -316,7 +342,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'POST',
     path: '/create',
-    access: pluginAccess,
+    access: adminAccess,
     handler: async (ctx) => {
       const { name, mode, templateId, sourceFile } = ctx.request.body;
 
@@ -399,7 +425,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'POST',
     path: '/duplicate',
-    access: pluginAccess,
+    access: adminAccess,
     handler: async (ctx) => {
       const { name, sourceFile } = ctx.request.body;
 
@@ -414,7 +440,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'POST',
     path: '/delete',
-    access: pluginAccess,
+    access: adminAccess,
     handler: async (ctx) => {
       const { file } = ctx.request.body;
       const resolved = resolveAndValidateFilePath(file);
@@ -560,14 +586,14 @@ function renderPreviewItems(items, settings) {
     const indicatorBadge = indicator.badge;
 
     if (item.type === 'dropdown') {
-      const icon = item.icon ? `${item.icon} ` : '';
+      const icon = item.icon ? `${validateIconMarkup(item.icon).safe} ` : '';
       const label = escapeHtml(item.label || '');
       const subItems = (item.items || []).map(subItem => {
         if (subItem.type === 'divider') {
           return '<li><hr class="dropdown-divider"></li>';
         }
         const subIndicator = getVisibilityIndicator(subItem);
-        const subIcon = subItem.icon ? `${subItem.icon} ` : '';
+        const subIcon = subItem.icon ? `${validateIconMarkup(subItem.icon).safe} ` : '';
         const subLabel = escapeHtml(subItem.label || '');
         return `<li><a class="dropdown-item ${subIndicator.class}" href="#">${subIcon}${subLabel}${subIndicator.badge}</a></li>`;
       }).join('');
@@ -579,7 +605,7 @@ function renderPreviewItems(items, settings) {
     }
 
     // Regular item
-    const icon = item.icon ? `${item.icon} ` : '';
+    const icon = item.icon ? `${validateIconMarkup(item.icon).safe} ` : '';
     const label = escapeHtml(item.label || '');
     return `<li class="nav-item"><a class="nav-link ${indicatorClass}" href="#">${icon}${label}${indicatorBadge}</a></li>`;
   }).join('\n');

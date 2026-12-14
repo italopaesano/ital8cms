@@ -736,7 +736,11 @@ function getHooksPage(){
       let message;
 
       if(passData.ctx.session.user){
-        message = `ciao ${passData.ctx.session.user.username} <br> <a href="/${ital8Conf.pluginPagesPrefix}/adminUsers/userProfile.ejs">Profilo</a> | <a href="/${ital8Conf.pluginPagesPrefix}/adminUsers/logout.ejs">Logout</a>` ;
+        // escapeHtml: difesa in profondità. Lo username è validato alla
+        // creazione (`/^[A-Za-z0-9_\-]+$/` in userManagement.js), quindi un `<`
+        // non può entrarci per via dell'API — ma questo punto non deve dipendere
+        // da un invariante che vive in un altro file. (Censimento di A1.)
+        message = `ciao ${escapeHtml(passData.ctx.session.user.username)} <br> <a href="/${ital8Conf.pluginPagesPrefix}/adminUsers/userProfile.ejs">Profilo</a> | <a href="/${ital8Conf.pluginPagesPrefix}/adminUsers/logout.ejs">Logout</a>` ;
       }else{
         message = `non sei loggato <br> <a href="/${ital8Conf.pluginPagesPrefix}/adminUsers/login.ejs">Login</a>`;
       }

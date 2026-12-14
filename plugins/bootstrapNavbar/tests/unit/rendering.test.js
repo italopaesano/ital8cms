@@ -481,12 +481,26 @@ describe('navbarRenderer.render()', () => {
       expect(result).not.toContain('<b>Bold</b>');
     });
 
-    test('icon NON escaped (HTML raw)', () => {
+    // ⚠ CONTRATTO CAMBIATO (REVIEW-2026-12 → A1). `icon` resta l'unico campo
+    // interpolato come HTML grezzo — è il motivo per cui esiste — ma non più per
+    // QUALUNQUE contenuto: solo per la forma chiusa che
+    // `lib/navbarIconValidator.js` ammette (un <i>/<span> con il solo attributo
+    // class, classi su allowlist, contenuto vuoto). Tutto il resto viene
+    // escapato invece che eseguito. Prima di questo cambio il test qui sotto
+    // usava `<i class="test"></i>` e verificava la sola prima metà.
+    test('icon sull\'allowlist → HTML raw; fuori allowlist → escaped', () => {
       loadJson5.mockReturnValue(minConfig({
-        left: [{ label: 'X', href: '/', icon: '<i class="test"></i>' }],
+        left: [{ label: 'X', href: '/', icon: '<i class="bi bi-house"></i>' }],
       }));
-      const result = navbarRenderer.render({ name: 'main' }, passData(), true, cache);
-      expect(result).toContain('<i class="test"></i>');
+      expect(navbarRenderer.render({ name: 'main' }, passData(), true, cache))
+        .toContain('<i class="bi bi-house"></i>');
+
+      loadJson5.mockReturnValue(minConfig({
+        left: [{ label: 'X', href: '/', icon: '<img src=x onerror=alert(1)>' }],
+      }));
+      const ostile = navbarRenderer.render({ name: 'main' }, passData(), true, cache);
+      expect(ostile).not.toContain('<img');
+      expect(ostile).toContain('&lt;img');
     });
   });
 
