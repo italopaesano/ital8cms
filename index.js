@@ -830,6 +830,7 @@ function gracefulShutdown(signal, opts = {}) {
   const closePluginsThenFinalize = (exitCode) => {
     if (!pluginSysRef || typeof pluginSysRef.shutdownPlugins !== 'function') {
       // Errore fatale prima che il sistema plugin esista: non c'è nulla da chiudere.
+      clearTimeout(forceExit);
       finalize(exitCode);
       return;
     }
@@ -845,10 +846,28 @@ function gracefulShutdown(signal, opts = {}) {
       .catch((err) => {
         console.warn('[Shutdown] Errore nella chiusura dei plugin:', err && err.message ? err.message : err);
       })
-      .finally(() => finalize(exitCode));
+      .finally(() => {
+        // ⚠ SOLO ORA si disarma la rete di sicurezza. La prima stesura la
+        // cancellava PRIMA di chiamare questa funzione, e il commento dichiarava
+        // che restava « la rete di ultima istanza »: non era vero. Misurato — con
+        // i plugin appesi e l'event loop vuoto, il processo usciva in 0,03 s con
+        // codice 0 senza mai eseguire `finalize()`: exit 0 su un crash, e nessun
+        // respawn dove era richiesto.
+        clearTimeout(forceExit);
+        finalize(exitCode);
+      });
   };
 
+  // ⚠ Una volta sola. Il `forceExit` resta armato durante l'attesa dei plugin, e
+  // se scatta chiama `finalize(1)` mentre la chiusura è ancora in corso: quando
+  // poi i plugin finiscono, il `finally` chiamerebbe `finalize` una seconda volta.
+  // Con `process.exit()` vince la prima, ma nel RESPAWN un secondo `selfRespawn()`
+  // avvierebbe due processi.
+  let finalized = false;
+
   const finalize = (exitCode) => {
+    if (finalized) return;
+    finalized = true;
     if (respawn) {
       selfRespawn();
       return; // selfRespawn schedula il process.exit
@@ -856,12 +875,12 @@ function gracefulShutdown(signal, opts = {}) {
     process.exit(exitCode);
   };
 
-  // ⚠ Il forceExit resta la rete di ultima istanza, e il suo timer NON viene
-  // riarmato per i plugin: `shutdownTimeout` è UN numero solo per tutta la
-  // chiusura (decisione del maintainer), quindi server e plugin se lo dividono.
-  // Chiama `finalize` diretto, non `closePluginsThenFinalize`: se siamo qui
-  // qualcosa non si è chiuso, e aggiungere un'altra attesa sarebbe il contrario
-  // di una chiusura forzata.
+  // ⚠ Il forceExit è la rete di ultima istanza e resta ARMATO per tutta la
+  // chiusura — server E plugin — perché `shutdownTimeout` è UN numero solo
+  // (decisione del maintainer): a disarmarlo è `closePluginsThenFinalize` quando
+  // ha finito, non i callback dei server. Chiama `finalize` diretto, non
+  // `closePluginsThenFinalize`: se siamo qui qualcosa non si è chiuso, e
+  // aggiungere un'altra attesa sarebbe il contrario di una chiusura forzata.
   const forceExit = setTimeout(() => {
     console.log('[Shutdown] Timeout raggiunto (' + shutdownTimeout + 'ms), chiusura forzata');
     finalize(1);
@@ -873,7 +892,8 @@ function gracefulShutdown(signal, opts = {}) {
 
   if (total === 0) {
     console.log('[Shutdown] Nessun server attivo, chiudo i plugin');
-    clearTimeout(forceExit);
+    // Il forceExit NON si cancella qui: resta armato a coprire l'attesa dei
+    // plugin, e lo disarma `closePluginsThenFinalize` quando ha finito.
     closePluginsThenFinalize(normalExitCode);
     return;
   }
@@ -883,7 +903,7 @@ function gracefulShutdown(signal, opts = {}) {
       closed++;
       if (closed >= total) {
         console.log('[Shutdown] Tutti i server chiusi correttamente');
-        clearTimeout(forceExit);
+        // Come sopra: il forceExit copre anche la chiusura dei plugin.
         closePluginsThenFinalize(normalExitCode);
       }
     });

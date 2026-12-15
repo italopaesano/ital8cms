@@ -91,6 +91,12 @@ class pluginSys{
   #routes;// variabile privata che conterrà le rotte aggiunte dai vari plugin
   #objectToShareToWebPages = {};// variabile che conterà gli ogetti restituiti dai vari plugin che saranno messi a dispozione del motore ejs e degli altri moduli
   #activePlugins = new Map();// Mappa che conterrà i plugin attivi
+
+  /**
+   * La chiusura dei plugin in corso, se c'è: rende `shutdownPlugins()`
+   * idempotente. @type {Promise<object>|null}
+   */
+  #shutdownInFlight = null;
   #themeSys = null;// riferimento al sistema dei temi (impostato dopo l'inizializzazione)
   #reservedGate = null;// gate della superficie riservata (impostato da index.js dopo i priority middlewares)
   #reservedRoutePaths = new Set();// path completi delle rotte che appartengono alla superficie riservata (popolato da loadRoutes)
@@ -1250,6 +1256,26 @@ class pluginSys{
    *   fatto in tempo: è ciò che il chiamante deve poter nominare nel log.
    */
   async shutdownPlugins({ timeoutMs = 10000, reason = 'shutdown' } = {}) {
+    // ⚠ UNA VOLTA SOLA. La protezione viveva nel chiamante (`shuttingDown` di
+    // index.js), ma il metodo è pubblico sul contratto di pluginSys: un secondo
+    // percorso di chiusura — il control plane, un test, un `uncaughtException`
+    // durante la chiusura — chiamerebbe `shutdownPlugin()` due volte su ogni
+    // plugin. `dbApi` lo regge, ma un plugin con un flush non idempotente
+    // scriverebbe due volte. Si restituisce la PRIMA promessa, così il secondo
+    // chiamante attende lo stesso esito invece di riceverne uno finto.
+    if (this.#shutdownInFlight) return this.#shutdownInFlight;
+    this.#shutdownInFlight = this.#runShutdownPlugins({ timeoutMs, reason });
+    return this.#shutdownInFlight;
+  }
+
+  /**
+   * Il corpo vero della chiusura. Separato da `shutdownPlugins()` perché la
+   * guardia di idempotenza deve memoizzare la promessa, non il risultato.
+   *
+   * @param {{timeoutMs: number, reason: string}} params
+   * @returns {Promise<{closed: string[], failed: Array, timedOut: boolean, pending: string[]}>}
+   */
+  async #runShutdownPlugins({ timeoutMs, reason }) {
     const closed = [];
     const failed = [];
 
@@ -1285,8 +1311,14 @@ class pluginSys{
 
     let timer;
     const scaduto = new Promise((resolve) => {
+      // ⚠ NIENTE `timer.unref()`, e la prima stesura ce l'aveva — copiato da
+      // `writeTracker.drain()`, dove ha senso. Qui è dannoso: un timer unref'd non
+      // tiene vivo il processo, quindi se tutti i plugin fossero appesi su promesse
+      // prive di handle attivi l'event loop risulterebbe VUOTO e Node uscirebbe da
+      // solo, con codice 0, senza che questa funzione ritorni mai. Misurato: 0,03
+      // secondi, `finalize()` del chiamante mai eseguita — quindi exit 0 su un
+      // crash, e nessun respawn dove il respawn era richiesto.
       timer = setTimeout(() => resolve('timeout'), timeoutMs);
-      if (typeof timer.unref === 'function') timer.unref();
     });
 
     const esito = await Promise.race([chiusuraOrdinata.then(() => 'fine'), scaduto]);
@@ -1299,10 +1331,17 @@ class pluginSys{
         + `${[...pending].join(', ')} non ${pending.size === 1 ? 'ha' : 'hanno'} fatto in tempo. `
         + 'Si procede comunque con lo spegnimento.'
       );
-      return { closed, failed, timedOut: true, pending: [...pending] };
+      // ⚠ COPIE, non riferimenti. `chiusuraOrdinata` prosegue in sottofondo dopo
+      // lo scadere — ed è voluto, un plugin può ancora finire di salvare — quindi
+      // `closed` e `failed` CONTINUANO a riempirsi. Restituirli per riferimento
+      // dava un risultato internamente incoerente: misurato, lo stesso oggetto
+      // aveva `closed: []` e `pending: ['lento','dopo']` al ritorno, e
+      // `closed: ['lento','dopo']` 250 ms dopo. Il chiamante logga subito, quindi
+      // affermava il contrario di quello che stava succedendo.
+      return { closed: [...closed], failed: [...failed], timedOut: true, pending: [...pending] };
     }
 
-    return { closed, failed, timedOut: false, pending: [] };
+    return { closed: [...closed], failed: [...failed], timedOut: false, pending: [] };
   }
 
 }
