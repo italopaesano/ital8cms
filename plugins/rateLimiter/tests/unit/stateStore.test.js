@@ -76,7 +76,7 @@ describe('stateStore — init', () => {
 });
 
 describe('stateStore — flush', () => {
-  test('scrive lo stato (atomico) quando dirty, e azzera dirty', () => {
+  test('scrive lo stato (atomico) quando dirty, e azzera dirty', async () => {
     const engine = makeFakeEngine();
     const ss = newStore(engine, { flushIntervalSeconds: 0 });
     ss.init();
@@ -85,7 +85,10 @@ describe('stateStore — flush', () => {
       '203.0.113.5|adminLogin': { clientId: '203.0.113.5', ruleName: 'adminLogin', tier: 'long', blockedUntil: 9999999999999 },
     };
     engine.dirty = true;
-    ss.flush();
+    // ⚠ `await`: il flush è ASINCRONO dalla fase 2 (v3.71.0). Era
+    // `writeFileSync` + `renameSync` — atomica ma bloccante, e questo flush gira
+    // anche a regime, a ogni intervallo.
+    await ss.flush();
 
     const file = path.join(tmpDir, 'state', 'activeBlocks.json5');
     const data = loadJson5(file);
@@ -123,17 +126,43 @@ describe('stateStore — timer e handler', () => {
     expect(ss.flushTimer).toBeNull();
   });
 
-  test('init registra handler SIGTERM/SIGINT, shutdown li rimuove', () => {
+  test('init NON registra più handler di segnale — la chiusura passa dal plugin', async () => {
+    // ⚠ TEST ROVESCIATO dalla FASE 2 (v3.71.0). Prima verificava che `init()`
+    // registrasse `process.on('SIGTERM')` e che `shutdown()` lo rimuovesse: era
+    // il presidio del vecchio meccanismo, e il vecchio meccanismo era il difetto.
+    //
+    // Il contratto dei plugin ha ora `shutdownPlugin()`, che
+    // `pluginSys.shutdownPlugins()` chiama e **attende** — quindi un flush
+    // asincrono funziona davvero. Prima reggeva solo perché il flush era
+    // SINCRONO: un handler sincrono gira tutto d'un fiato prima che il processo
+    // esca, mentre uno asincrono sarebbe stato troncato.
+    //
+    // Presidiato a livello di classe dal censimento in tests/unit/pluginSys.test.js.
     const termBefore = process.listenerCount('SIGTERM');
     const intBefore = process.listenerCount('SIGINT');
 
     const ss = new StateStore(tmpDir, makeFakeEngine(), { flushIntervalSeconds: 0 });
     ss.init();
-    expect(process.listenerCount('SIGTERM')).toBe(termBefore + 1);
-    expect(process.listenerCount('SIGINT')).toBe(intBefore + 1);
-
-    ss.shutdown();
     expect(process.listenerCount('SIGTERM')).toBe(termBefore);
     expect(process.listenerCount('SIGINT')).toBe(intBefore);
+
+    await ss.shutdown();
+    expect(process.listenerCount('SIGTERM')).toBe(termBefore);
+    expect(process.listenerCount('SIGINT')).toBe(intBefore);
+  });
+
+  test('shutdown() ATTENDE il flush finale', async () => {
+    // L'invariante della fase 2: lo stato dev'essere su disco quando shutdown()
+    // ritorna, non « un tick dopo ». È ciò che rende sensato che
+    // pluginSys.shutdownPlugins() la attenda.
+    const engine = makeFakeEngine();
+    engine.dirty = true;
+    const ss = new StateStore(tmpDir, engine, { flushIntervalSeconds: 0 });
+    ss.init();
+
+    await ss.shutdown();
+
+    const scritto = fs.readFileSync(path.join(tmpDir, 'state', 'activeBlocks.json5'), 'utf8');
+    expect(scritto).toContain('This file follows the JSON5 standard');
   });
 });

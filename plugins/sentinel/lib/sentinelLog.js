@@ -28,6 +28,28 @@
 
 const fs = require('fs');
 const path = require('path');
+const fsp = require('fs').promises;
+const { createWriteQueue } = require('../../../core/writeQueue');
+
+/**
+ * Coda di scrittura, per file di log.
+ *
+ * ⚠ PERCHÉ SERVE con l'append asincrono (fase 2, v3.71.0) — e NON per la ragione
+ * che sembra. `appendFileSync` era una sola syscall per chunk, ma anche
+ * `fs.promises.appendFile` lo è: `MAX_ATOMIC_WRITE_BYTES = 4096` **è** `PIPE_BUF`
+ * di Linux, e sotto quella soglia una `write` in `O_APPEND` è **atomica** pure in
+ * asincrono. **Nessuna riga può spezzarsi**, con o senza coda — l'avevo scritto, era
+ * sbagliato, e l'ha smascherato la mutazione del presidio (restava verde).
+ *
+ * Quello che la coda garantisce davvero: **i chunk di uno stesso flush restano
+ * contigui**. Senza, un flush che emette più chunk li vede intercalati con quelli
+ * di un altro, e il file perde l'ordine cronologico degli eventi — su un registro
+ * che serve a ricostruire un attacco, leggerli nell'ordine in cui sono avvenuti
+ * ha un valore. Presidiato da `tests/unit/logAppendAtomicity.test.js`, verificato
+ * per mutazione: senza coda, 48 eventi su 120 finiscono fuori posto.
+ */
+const writeQueue = createWriteQueue({ normalizeKey: (filePath) => path.resolve(filePath) });
+
 
 const FILE_PREFIX = 'sentinel';
 
@@ -154,6 +176,14 @@ class SentinelLog {
 
     this.buffer = [];
     this.flushTimer = null;
+
+    /**
+     * L'ultimo flush ACCODATO, per poterlo attendere: `flush()` che trova il
+     * buffer vuoto deve essere una BARRIERA, non un no-op, altrimenti
+     * `shutdown()` non garantirebbe nulla su un flush ancora in volo.
+     * @type {Promise<void>}
+     */
+    this._lastFlush = Promise.resolve();
     this.writeFailureLogged = false;
     this.alertSent = false;
 
@@ -168,13 +198,17 @@ class SentinelLog {
     this.enforceSizeBudget();
 
     if (this.flushIntervalSeconds > 0) {
-      this.flushTimer = setInterval(() => this.flush(), this.flushIntervalSeconds * 1000);
+      // `.catch()`: una unhandled rejection arriverebbe a processSafetyNet e
+      // farebbe USCIRE il processo. L'errore è già registrato dentro flush().
+      this.flushTimer = setInterval(
+        () => { this.flush().catch(() => {}); },
+        this.flushIntervalSeconds * 1000
+      );
       if (this.flushTimer.unref) this.flushTimer.unref();
     }
 
-    this._onShutdown = () => this.shutdown();
-    process.on('SIGTERM', this._onShutdown);
-    process.on('SIGINT', this._onShutdown);
+    // ⚠ NESSUN handler di segnale (fase 2, v3.71.0): la chiusura passa da
+    // `shutdownPlugin()` del plugin, che `pluginSys` chiama e ATTENDE.
   }
 
   /**
@@ -183,15 +217,18 @@ class SentinelLog {
    */
   append(event) {
     this.buffer.push(event);
-    if (this.flushIntervalSeconds <= 0) this.flush();
+    // Fire-and-forget: `push()` è chiamata dal filtro su ogni richiesta e NON
+    // deve attendere il disco. La coda garantisce comunque l'ordine.
+    if (this.flushIntervalSeconds <= 0) this.flush().catch(() => {});
   }
 
   /** Scrive il buffer su disco. Non solleva mai. */
-  flush() {
-    if (this.buffer.length === 0) return;
+  async flush() {
+    // Barriera: niente di nuovo da scrivere, ma si attende ciò che è in volo.
+    if (this.buffer.length === 0) return this._lastFlush;
     const toWrite = this.buffer.splice(0);
 
-    if (!this._ensureDataDir()) return;
+    if (!this._ensureDataDir()) return this._lastFlush;
 
     const filePath = path.join(this.dataDir, getFileName(this.rotationMode, this.instanceId));
 
@@ -214,17 +251,23 @@ class SentinelLog {
     // già così prima (una riga = una write), quindi non si perde nulla che si
     // avesse. Un evento simile è comunque patologico — l'UA è troncato a 512 e
     // il resto dei campi è limitato.
-    try {
-      for (const chunk of batchLines(toWrite, MAX_ATOMIC_WRITE_BYTES)) {
-        fs.appendFileSync(filePath, chunk, 'utf8');
+    // ⚠ TUTTI i chunk nello STESSO turno di coda: spezzarli in turni diversi
+    // permetterebbe a un altro flush di infilarsi in mezzo, e le righe di due
+    // flush si mescolerebbero.
+    this._lastFlush = writeQueue.enqueue(filePath, async () => {
+      try {
+        for (const chunk of batchLines(toWrite, MAX_ATOMIC_WRITE_BYTES)) {
+          await fsp.appendFile(filePath, chunk, 'utf8');
+        }
+        this.writeFailureLogged = false;
+      } catch (err) {
+        if (!this.writeFailureLogged) {
+          this.log('error', `scrittura su ${filePath} fallita: ${err.message} — log sospeso finché il problema persiste`);
+          this.writeFailureLogged = true;
+        }
       }
-      this.writeFailureLogged = false;
-    } catch (err) {
-      if (!this.writeFailureLogged) {
-        this.log('error', `scrittura su ${filePath} fallita: ${err.message} — log sospeso finché il problema persiste`);
-        this.writeFailureLogged = true;
-      }
-    }
+    });
+    return this._lastFlush;
   }
 
   /** Elimina i file più vecchi della retention. */
@@ -326,17 +369,21 @@ class SentinelLog {
     return this.buffer.length;
   }
 
-  shutdown() {
+  /**
+   * Ferma il timer ed esegue il flush finale, ATTENDENDOLO.
+   *
+   * ⚠ Chiamata da `shutdownPlugin()` del plugin (fase 2, v3.71.0), non più da un
+   * `process.on('SIGTERM')`: `pluginSys.shutdownPlugins()` la attende, quindi un
+   * flush asincrono funziona davvero. Prima reggeva solo perché era sincrono.
+   *
+   * @returns {Promise<void>}
+   */
+  async shutdown() {
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
-    this.flush();
-    if (this._onShutdown) {
-      process.removeListener('SIGTERM', this._onShutdown);
-      process.removeListener('SIGINT', this._onShutdown);
-      this._onShutdown = null;
-    }
+    await this.flush();
   }
 
   _ensureDataDir() {

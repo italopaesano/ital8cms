@@ -1227,20 +1227,22 @@ describe('censimento: la chiusura passa da shutdownPlugin, non da process.on', (
   const PLUGINS_DIR = path.join(__dirname, '..', '..', 'plugins');
 
   /**
-   * ESENZIONI DICHIARATE — con la loro ragione E la loro scadenza.
+   * ESENZIONI DICHIARATE, con la loro ragione.
    *
-   * ⚠ Tutte e cinque sono TEMPORANEE: è la FASE 2 di questo lavoro, decisa dal
-   * maintainer. Scrivono in modo SINCRONO (`writeFileSync`, `appendFileSync`), il
-   * che oggi funziona — un handler sincrono gira tutto d'un fiato prima che il
-   * processo esca — ma blocca l'intero processo mentre il disco lavora. La fase 2
-   * le porta ad `async` dentro `shutdownPlugin`, con una coda per i log (dove un
-   * append asincrono può interlacciare le righe).
+   * ⚠ VUOTA DALLA FASE 2 (v3.71.0), e la cosa è notevole: fino a poche ore prima
+   * conteneva **quattro** voci — `analytics`, `rateLimiter`, `sentinel`,
+   * `urlRedirect` — tutte marcate « FASE 2 ». Ora quei quattro plugin passano da
+   * `shutdownPlugin()` e scrivono in modo asincrono, quindi non c'è più nulla da
+   * esentare.
+   *
+   * **È stata la guardia contro le voci morte a dirlo**: il test « ogni esenzione
+   * corrisponde a un plugin che esiste E che si registra davvero » è diventato
+   * rosso appena i quattro sono stati migrati. Senza, quelle quattro righe
+   * sarebbero rimaste lì a dichiarare un lavoro già fatto — e la prossima persona
+   * le avrebbe lette come una decisione ancora valida.
    */
   const ESENZIONI = Object.freeze({
-    'analytics': 'FASE 2: bufferManager.js usa appendFileSync per il flush del buffer eventi.',
-    'rateLimiter': 'FASE 2: stateStore.js usa writeFileSync + renameSync per lo stato dei blocchi.',
-    'sentinel': 'FASE 2: main.js (persistAll) e sentinelLog.js (appendFileSync del log JSONL).',
-    'urlRedirect': 'FASE 2: hitCounter.js usa writeFileSync + renameSync per i contatori.',
+    // 'nomePlugin': 'la ragione per cui questo plugin è escluso dal censimento',
   });
 
   /** @returns {Array<{plugin: string, file: string, riga: number, testo: string}>} */
@@ -1318,7 +1320,6 @@ describe('censimento: la chiusura passa da shutdownPlugin, non da process.on', (
     for (const [plugin, ragione] of Object.entries(ESENZIONI)) {
       expect(fs.existsSync(path.join(PLUGINS_DIR, plugin))).toBe(true);
       expect(registrati.has(plugin)).toBe(true);
-      expect(ragione).toMatch(/FASE 2/);
       expect(ragione.trim().length).toBeGreaterThan(30);
     }
   });

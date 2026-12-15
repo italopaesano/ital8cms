@@ -3,13 +3,33 @@
  *
  * Tracks how many times each redirect rule is used.
  * Stores counters in redirectHitCount.json5 with periodic flush to disk.
- * Registers SIGTERM/SIGINT handlers for graceful shutdown flush.
+ *
+ * ⚠ LA CHIUSURA PASSA DA `shutdownPlugin()` DEL PLUGIN (fase 2, v3.71.0), non più
+ * da `process.on('SIGTERM')` montato qui dentro. Il contratto dei plugin ha ora
+ * una funzione di chiusura che `pluginSys` chiama e **attende**: un flush
+ * asincrono funziona davvero, cosa che un handler di segnale non poteva garantire
+ * perché `gracefulShutdown()` usciva appena i server erano chiusi.
+ *
+ * ⚠ E LA SCRITTURA È ASINCRONA. Era `writeFileSync` + `renameSync`: atomica, ma
+ * **bloccante** — e questo flush gira anche a regime, a ogni intervallo e, con
+ * `hitCounterFlushInterval: 0`, **a ogni redirect**. Ora passa da una coda
+ * (`core/writeQueue.js`), che serializza: due flush non possono sovrapporsi, e
+ * l'ultimo stato vince senza corse.
  */
 
 const fs = require('fs');
+const fsp = require('fs').promises;
 const path = require('path');
+const { createWriteQueue } = require('../../../core/writeQueue');
 
 const LOG_PREFIX = '[urlRedirect]';
+
+/**
+ * Coda di scrittura, per percorso. Istanza propria: non va condivisa con
+ * `core/json5UpdateQueue`, il cui `pendingQueueCount()` alimenta un veto di
+ * riavvio in `idleWatch` e deve continuare a contare solo ciò che contava.
+ */
+const writeQueue = createWriteQueue({ normalizeKey: (filePath) => path.resolve(filePath) });
 
 class HitCounter {
   /**
@@ -27,6 +47,21 @@ class HitCounter {
     /** @type {boolean} Track if there are unsaved changes */
     this.dirty = false;
 
+    /**
+     * L'ultimo flush ACCODATO, per poterlo attendere.
+     *
+     * ⚠ PERCHÉ SERVE (fase 2, v3.71.0). Con il flush asincrono, `flush()` che
+     * trova `dirty === false` non ha nulla di nuovo da scrivere — ma un flush
+     * precedente può essere ancora **in volo**. Ritornando subito, `flushNow()` e
+     * `shutdown()` non garantivano niente: misurato, un `recordHit` con intervallo
+     * 0 accodava la scrittura e il `flush()` successivo la scavalcava, così chi
+     * rileggeva il file trovava lo stato di PRIMA. Ora si restituisce la promessa
+     * di quel flush, e l'attesa è reale.
+     *
+     * @type {Promise<void>}
+     */
+    this._lastFlush = Promise.resolve();
+
     /** @type {NodeJS.Timeout|null} */
     this.flushTimer = null;
 
@@ -40,7 +75,6 @@ class HitCounter {
   init() {
     this._loadFromDisk();
     this._startFlushTimer();
-    this._registerShutdownHandlers();
   }
 
   /**
@@ -65,9 +99,11 @@ class HitCounter {
 
     this.dirty = true;
 
-    // Immediate write if flushInterval is 0
+    // Immediate write if flushInterval is 0.
+    // Fire-and-forget: `recordHit` è chiamata dal middleware su ogni richiesta e
+    // NON deve attendere il disco. La coda garantisce comunque l'ordine.
     if (this.flushInterval === 0) {
-      this.flush();
+      this.flush().catch(() => { /* già registrato dentro flush() */ });
     }
   }
 
@@ -75,26 +111,39 @@ class HitCounter {
    * Flushes the in-memory counters to disk (atomic write).
    * Only writes if there are unsaved changes.
    */
-  flush() {
-    if (!this.dirty) return;
+  async flush() {
+    // Niente di nuovo da scrivere: si attende comunque il flush eventualmente
+    // ancora in volo, così questa chiamata è una BARRIERA e non un no-op.
+    if (!this.dirty) return this._lastFlush;
 
-    try {
-      const data = {};
-      for (const [key, value] of this.counters) {
-        data[key] = value;
-      }
-
-      const jsonContent = '// This file follows the JSON5 standard - comments and trailing commas are supported\n'
-        + JSON.stringify(data, null, 2) + '\n';
-
-      const tempPath = this.filePath + '.tmp';
-      fs.writeFileSync(tempPath, jsonContent, 'utf8');
-      fs.renameSync(tempPath, this.filePath);
-
-      this.dirty = false;
-    } catch (err) {
-      console.error(`${LOG_PREFIX} ERROR: Failed to write hit counters to disk: ${err.message}`);
+    // ⚠ Lo stato si fotografa PRIMA di entrare in coda, e `dirty` si abbassa qui:
+    // fra l'accodamento e la scrittura passa del tempo, e un `recordHit` che
+    // arrivasse nel mezzo deve poter rialzare `dirty` per il flush successivo.
+    // Abbassandolo DOPO la scrittura, quella modifica andrebbe persa.
+    const data = {};
+    for (const [key, value] of this.counters) {
+      data[key] = value;
     }
+    this.dirty = false;
+
+    const jsonContent = '// This file follows the JSON5 standard - comments and trailing commas are supported\n'
+      + JSON.stringify(data, null, 2) + '\n';
+
+    this._lastFlush = writeQueue.enqueue(this.filePath, async () => {
+      try {
+        // Scrittura ATOMICA come prima (temp + rename), ma senza bloccare il
+        // processo: `fs.promises` invece di `fs.*Sync`.
+        const tempPath = this.filePath + '.tmp';
+        await fsp.writeFile(tempPath, jsonContent, 'utf8');
+        await fsp.rename(tempPath, this.filePath);
+      } catch (err) {
+        // Fail-soft come prima: un contatore di hit non deve togliere il sito a
+        // nessuno. `dirty` resta a false — riprovare la stessa scrittura al tick
+        // successivo non aiuterebbe se la causa è il disco pieno o i permessi.
+        console.error(`${LOG_PREFIX} ERROR: Failed to write hit counters to disk: ${err.message}`);
+      }
+    });
+    return this._lastFlush;
   }
 
   /**
@@ -121,11 +170,11 @@ class HitCounter {
    *
    * @returns {number} How many counters were dropped
    */
-  resetAll() {
+  async resetAll() {
     const dropped = this.counters.size;
     this.counters.clear();
     this.dirty = true;
-    this.flush();
+    await this.flush();
     return dropped;
   }
 
@@ -140,23 +189,25 @@ class HitCounter {
    * @param {string} fromPattern
    * @returns {boolean} true if a counter existed and was dropped
    */
-  forget(fromPattern) {
+  async forget(fromPattern) {
     if (!this.counters.delete(fromPattern)) return false;
     this.dirty = true;
-    this.flush();
+    await this.flush();
     return true;
   }
 
   /**
    * Stops the flush timer, performs a final flush, and removes shutdown handlers.
    */
-  shutdown() {
+  async shutdown() {
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
-    this.flush();
-    this._removeShutdownHandlers();
+    // ⚠ ATTESO, non lanciato e dimenticato: è il flush finale, e chi lo chiama
+    // (`shutdownPlugin` del plugin) deve poter garantire che sia finito prima
+    // che il processo esca.
+    await this.flush();
   }
 
   // ── Private Methods ──
@@ -208,7 +259,7 @@ class HitCounter {
     if (this.flushInterval <= 0) return;
 
     this.flushTimer = setInterval(() => {
-      this.flush();
+      this.flush().catch(() => { /* già registrato dentro flush() */ });
     }, this.flushInterval * 1000);
 
     // Allow the process to exit even if the timer is active
@@ -218,46 +269,21 @@ class HitCounter {
   }
 
   /**
-   * Registers process event handlers for graceful shutdown.
-   * Ensures counters are flushed before the process exits.
+   * ⚠ GLI HANDLER DI SEGNALE NON CI SONO PIÙ (fase 2, v3.71.0).
    *
-   * The guard flag is PER INSTANCE, not module-level — this doc comment used to
-   * claim the opposite, and the mismatch mattered: a module-level flag would
-   * mean the second counter never registers a handler and therefore never
-   * flushes on exit, silently losing its counts. Each instance needs its own
-   * handler, because each has its own file to write.
+   * Fino alla v3.70.0 questa classe montava da sé `process.on('SIGTERM')` e
+   * `process.on('SIGINT')`, perché il contratto dei plugin non aveva una
+   * funzione di chiusura e non c'era un altro posto dove metterla. Reggeva solo
+   * perché il flush era SINCRONO: un handler sincrono gira tutto d'un fiato prima
+   * che il processo esca, mentre uno asincrono sarebbe stato troncato.
    *
-   * The consequence to know: handlers are removed by shutdown(), so whoever
-   * creates a counter owns the job of shutting it down. In production that is
-   * trivial — there is exactly one, and reloadConfig() shuts the old one down
-   * before replacing it. It bites in TESTS, where many instances are created in
-   * one process: Node warns at eleven listeners. A test that calls init() must
-   * reach shutdown() too.
+   * Ora la chiusura passa da `shutdownPlugin()` del plugin, che `pluginSys`
+   * chiama e **attende** — quindi il flush può essere asincrono, come ora è.
+   *
+   * Conseguenza per i test: `shutdown()` va ancora chiamata da chi crea un
+   * contatore, ma non per togliere listener (non ce ne sono più): per fermare il
+   * **timer** di flush, che altrimenti tiene vivo il processo.
    */
-  _registerShutdownHandlers() {
-    if (this.shutdownRegistered) return;
-    this.shutdownRegistered = true;
-
-    // Keep reference for potential cleanup
-    this._onShutdown = () => {
-      this.shutdown();
-    };
-
-    process.on('SIGTERM', this._onShutdown);
-    process.on('SIGINT', this._onShutdown);
-  }
-
-  /**
-   * Removes process shutdown handlers (useful for cleanup in tests).
-   */
-  _removeShutdownHandlers() {
-    if (this._onShutdown) {
-      process.removeListener('SIGTERM', this._onShutdown);
-      process.removeListener('SIGINT', this._onShutdown);
-      this._onShutdown = null;
-      this.shutdownRegistered = false;
-    }
-  }
 }
 
 module.exports = HitCounter;

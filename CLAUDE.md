@@ -294,9 +294,19 @@ plugin che lancia non ferma gli altri. Copre anche i crash, perché
 > processo esca. Il primo plugin con una chiusura **asincrona** — `dbApi`, che
 > attende scritture su un database di rete — vedeva la propria attesa **troncata**.
 > Presidiato da un **censimento** in `tests/unit/pluginSys.test.js`: un plugin nuovo
-> che si registri da sé diventa rosso. Quattro plugin sono ancora esentati
-> (`analytics`, `rateLimiter`, `sentinel`, `urlRedirect`): è la **fase 2**, che li
-> porta ad async dentro `shutdownPlugin` (`TODO.md` §8).
+> che si registri da sé diventa rosso, con il file e la riga. **Nessuna esenzione**:
+> la fase 2 (v3.71.0) ha migrato tutti e quattro i plugin che restavano —
+> `analytics`, `rateLimiter`, `sentinel`, `urlRedirect` — portandoli a scritture
+> **asincrone** dentro `shutdownPlugin`.
+
+> ⚠️ **Se scrivi un plugin che salva dati, due cose da sapere.** La prima: le
+> scritture periodiche vanno **asincrone**, perché una `writeFileSync` che gira ogni
+> pochi secondi blocca l'intero processo mentre il disco lavora. La seconda, meno
+> ovvia: la funzione di flush deve essere una **barriera** — se non ha nulla di
+> nuovo da scrivere deve comunque attendere un flush già in volo, altrimenti
+> `shutdownPlugin()` non garantisce niente e chi rilegge il file subito dopo trova
+> lo stato di prima. È un difetto misurato durante la fase 2. Per serializzare le
+> scritture c'è `core/writeQueue.js`.
 
 **Data dir scrivibili (`getWritablePaths`):** un plugin che scrive dati propri su disco a runtime (data dir che crea pigramente e su cui scrive) **deve** dichiararla con `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. Al boot `pluginSys` la sonda con una scrittura **effettiva** (crea la dir + write/delete di un file temporaneo, pre-creandola); se una dir dichiarata **non** è scrivibile (FS read-only, sandbox systemd senza `ReadWritePaths=`, permessi/owner errati, disco pieno) quel plugin è **saltato in modo graceful** (box `[STORAGE]`, il boot prosegue; un `essentialPlugin` resta fatale). Il path va risolto **offline dal config** (`custom.dataPath`), perché il gate gira **prima** di `loadPlugin` e il wizard introspeziona i plugin senza caricarli; le scritture a runtime devono essere **fail-soft** (atomiche + try/catch, mai lanciare). Modulo: `core/storageWritabilityCheck.js`; riferimento reale: plugin `analytics`; esempio didattico: `plugins/exampleComplete/`.
 

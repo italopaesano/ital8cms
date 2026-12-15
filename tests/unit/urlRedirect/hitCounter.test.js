@@ -47,17 +47,17 @@ describe('HitCounter', () => {
   // ── Initialization ──
 
   describe('init', () => {
-    test('creates redirectHitCount.json5 if it does not exist', () => {
+    test('creates redirectHitCount.json5 if it does not exist', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
       const filePath = path.join(tempDir, 'redirectHitCount.json5');
       expect(fs.existsSync(filePath)).toBe(true);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('loads existing hit counts from disk', () => {
+    test('loads existing hit counts from disk', async () => {
       const filePath = path.join(tempDir, 'redirectHitCount.json5');
       const existingData = {
         '/old-page': { hitCount: 42, firstHit: '2026-01-01T00:00:00.000Z', lastHit: '2026-03-01T00:00:00.000Z' },
@@ -71,10 +71,10 @@ describe('HitCounter', () => {
       expect(all['/old-page'].hitCount).toBe(42);
       expect(all['/old-page'].firstHit).toBe('2026-01-01T00:00:00.000Z');
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('starts with empty counters if file is corrupted', () => {
+    test('starts with empty counters if file is corrupted', async () => {
       const filePath = path.join(tempDir, 'redirectHitCount.json5');
       fs.writeFileSync(filePath, 'INVALID JSON {{{', 'utf8');
 
@@ -89,14 +89,14 @@ describe('HitCounter', () => {
       expect(Object.keys(all)).toHaveLength(0);
 
       console.warn = originalWarn;
-      counter.shutdown();
+      await counter.shutdown();
     });
   });
 
   // ── Recording hits ──
 
   describe('recordHit', () => {
-    test('creates new counter entry for first hit', () => {
+    test('creates new counter entry for first hit', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
@@ -107,10 +107,10 @@ describe('HitCounter', () => {
       expect(all['/old-page'].firstHit).toBeTruthy();
       expect(all['/old-page'].lastHit).toBeTruthy();
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('increments existing counter', () => {
+    test('increments existing counter', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
@@ -121,10 +121,10 @@ describe('HitCounter', () => {
       const all = counter.getAll();
       expect(all['/old-page'].hitCount).toBe(3);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('tracks multiple different patterns', () => {
+    test('tracks multiple different patterns', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
@@ -136,10 +136,10 @@ describe('HitCounter', () => {
       expect(all['/page-a'].hitCount).toBe(2);
       expect(all['/page-b'].hitCount).toBe(1);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('firstHit does not change after subsequent hits', () => {
+    test('firstHit does not change after subsequent hits', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
@@ -149,10 +149,10 @@ describe('HitCounter', () => {
       counter.recordHit('/page');
       expect(counter.getAll()['/page'].firstHit).toBe(firstHit);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('lastHit updates on each hit', () => {
+    test('lastHit updates on each hit', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
@@ -166,19 +166,27 @@ describe('HitCounter', () => {
       // lastHit2 should be >= lastHit1
       expect(new Date(lastHit2).getTime()).toBeGreaterThanOrEqual(new Date(lastHit1).getTime());
 
-      counter.shutdown();
+      await counter.shutdown();
     });
   });
 
   // ── Flush ──
 
   describe('flush', () => {
-    test('writes counters to disk with immediate flush', () => {
+    test('writes counters to disk with immediate flush', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
       counter.recordHit('/test');
-      // With flushInterval 0, recordHit triggers immediate flush
+      // With flushInterval 0, recordHit triggers immediate flush.
+      //
+      // ⚠ Dalla FASE 2 (v3.71.0) quel flush è ASINCRONO e fire-and-forget:
+      // `recordHit` è chiamata dal middleware su ogni richiesta e NON deve
+      // attendere il disco — era il motivo della conversione, perché prima
+      // `writeFileSync` bloccava l'intero processo a ogni redirect. `flush()` è
+      // ora una BARRIERA: con nulla di nuovo da scrivere attende comunque il
+      // flush in volo, quindi basta chiamarla per sapere che il dato è su disco.
+      await counter.flush();
 
       const filePath = path.join(tempDir, 'redirectHitCount.json5');
       const content = fs.readFileSync(filePath, 'utf8');
@@ -188,10 +196,10 @@ describe('HitCounter', () => {
       // Should contain the counter data
       expect(content).toContain('/test');
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('does not write if no changes (dirty flag)', () => {
+    test('does not write if no changes (dirty flag)', async () => {
       const counter = new HitCounter(tempDir, defaultConfig({ hitCounterFlushInterval: 9999 }));
       counter.init();
 
@@ -199,20 +207,20 @@ describe('HitCounter', () => {
       const mtimeBefore = fs.statSync(filePath).mtimeMs;
 
       // Flush without any hits
-      counter.flush();
+      await counter.flush();
 
       const mtimeAfter = fs.statSync(filePath).mtimeMs;
       expect(mtimeAfter).toBe(mtimeBefore);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('atomic write creates temp file and renames', () => {
+    test('atomic write creates temp file and renames', async () => {
       const counter = new HitCounter(tempDir, defaultConfig({ hitCounterFlushInterval: 9999 }));
       counter.init();
 
       counter.recordHit('/atomic-test');
-      counter.flush();
+      await counter.flush();
 
       // Temp file should not exist after successful rename
       const tempPath = path.join(tempDir, 'redirectHitCount.json5.tmp');
@@ -223,14 +231,14 @@ describe('HitCounter', () => {
       const content = fs.readFileSync(filePath, 'utf8');
       expect(content).toContain('atomic-test');
 
-      counter.shutdown();
+      await counter.shutdown();
     });
   });
 
   // ── getAll ──
 
   describe('getAll', () => {
-    test('returns a copy of counters (not reference)', () => {
+    test('returns a copy of counters (not reference)', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
@@ -243,44 +251,44 @@ describe('HitCounter', () => {
       // Internal counter should not be affected
       expect(counter.getAll()['/page'].hitCount).toBe(1);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('returns empty object when no hits recorded', () => {
+    test('returns empty object when no hits recorded', async () => {
       const counter = new HitCounter(tempDir, defaultConfig());
       counter.init();
 
       const all = counter.getAll();
       expect(Object.keys(all)).toHaveLength(0);
 
-      counter.shutdown();
+      await counter.shutdown();
     });
   });
 
   // ── Shutdown ──
 
   describe('shutdown', () => {
-    test('performs final flush on shutdown', () => {
+    test('performs final flush on shutdown', async () => {
       const counter = new HitCounter(tempDir, defaultConfig({ hitCounterFlushInterval: 9999 }));
       counter.init();
 
       counter.recordHit('/shutdown-test');
       // No manual flush — let shutdown handle it
 
-      counter.shutdown();
+      await counter.shutdown();
 
       const filePath = path.join(tempDir, 'redirectHitCount.json5');
       const content = fs.readFileSync(filePath, 'utf8');
       expect(content).toContain('shutdown-test');
     });
 
-    test('clears interval timer on shutdown', () => {
+    test('clears interval timer on shutdown', async () => {
       const counter = new HitCounter(tempDir, defaultConfig({ hitCounterFlushInterval: 1 }));
       counter.init();
 
       expect(counter.flushTimer).not.toBeNull();
 
-      counter.shutdown();
+      await counter.shutdown();
 
       expect(counter.flushTimer).toBeNull();
     });
@@ -289,22 +297,22 @@ describe('HitCounter', () => {
   // ── Periodic flush ──
 
   describe('periodic flush', () => {
-    test('starts timer when flushInterval > 0', () => {
+    test('starts timer when flushInterval > 0', async () => {
       const counter = new HitCounter(tempDir, defaultConfig({ hitCounterFlushInterval: 60 }));
       counter.init();
 
       expect(counter.flushTimer).not.toBeNull();
 
-      counter.shutdown();
+      await counter.shutdown();
     });
 
-    test('does not start timer when flushInterval is 0', () => {
+    test('does not start timer when flushInterval is 0', async () => {
       const counter = new HitCounter(tempDir, defaultConfig({ hitCounterFlushInterval: 0 }));
       counter.init();
 
       expect(counter.flushTimer).toBeNull();
 
-      counter.shutdown();
+      await counter.shutdown();
     });
   });
 });

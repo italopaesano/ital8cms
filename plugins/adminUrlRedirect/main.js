@@ -411,7 +411,7 @@ module.exports = {
             // commenti).
             safeConfigWrite.backup(file, backupDir(), maxBackups);
             await editJson5(file, 'custom', parsed.value);
-            const stato = ur.reloadConfig();
+            const stato = await ur.reloadConfig();   // async dalla fase 2 (v3.71.0)
             ctx.body = { success: true, warnings: esito.warnings, ...stato };
           } catch (e) {
             ctx.status = 500;
@@ -470,7 +470,8 @@ module.exports = {
           // azzerare" o "il contatore è spento, quindi non esiste nulla da
           // azzerare". `hitCounterEnabled` scioglie l'ambiguità per la GUI,
           // invece di lasciarle dedurre la causa da un numero.
-          ctx.body = { success: true, dropped: ur.resetHitCounts(), hitCounterEnabled: ur.getConfig().enableHitCounter };
+          // `await`: async dalla fase 2 (v3.71.0)
+          ctx.body = { success: true, dropped: await ur.resetHitCounts(), hitCounterEnabled: ur.getConfig().enableHitCounter };
         },
       },
 
@@ -488,7 +489,8 @@ module.exports = {
             return;
           }
           const ur = getUrlRedirect();
-          ctx.body = { success: true, forgotten: ur.forgetHitCount(from), hitCounterEnabled: ur.getConfig().enableHitCounter };
+          // `await`: async dalla fase 2 (v3.71.0)
+          ctx.body = { success: true, forgotten: await ur.forgetHitCount(from), hitCounterEnabled: ur.getConfig().enableHitCounter };
         },
       },
     ];

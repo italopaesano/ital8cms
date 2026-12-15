@@ -79,7 +79,7 @@ describe('fileManager — robustezza scritture (fail-soft + log-once)', () => {
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
 
-    test('NON lancia e ritorna false se mkdir fallisce, loggando una volta', () => {
+    test('NON lancia e ritorna false se mkdir fallisce, loggando una volta', async () => {
       mockMkdirFailure('EACCES');
       const { ensureDataDir } = require('../lib/fileManager');
 
@@ -94,33 +94,38 @@ describe('fileManager — robustezza scritture (fail-soft + log-once)', () => {
   // ── writeEvents: fail-soft ────────────────────────────────────────────────
 
   describe('writeEvents() — fail-soft', () => {
-    test('non lancia e salta la scrittura se la dir non è creabile', () => {
+    test('non lancia e salta la scrittura se la dir non è creabile', async () => {
       mockMkdirFailure();
-      const appendSpy = jest.spyOn(fs, 'appendFileSync');
+      const appendSpy = jest.spyOn(fs.promises, 'appendFile');
       const { writeEvents } = require('../lib/fileManager');
 
-      expect(() => writeEvents('/ro/data', 'monthly', [{ id: 1 }])).not.toThrow();
+      // ⚠ `writeEvents` è ASINCRONA dalla fase 2 (v3.71.0): l'invariante « non
+      // lancia » si verifica con `.resolves`, non con `.not.toThrow()` su una
+      // arrow — che con un `await` dentro non compila nemmeno.
+      await expect(writeEvents('/ro/data', 'monthly', [{ id: 1 }])).resolves.not.toThrow();
       expect(appendSpy).not.toHaveBeenCalled(); // niente scrittura tentata
     });
 
-    test('non lancia se appendFileSync fallisce (dir esiste ma non scrivibile)', () => {
+    test('non lancia se appendFileSync fallisce (dir esiste ma non scrivibile)', async () => {
       jest.spyOn(fs, 'existsSync').mockReturnValue(true);
-      jest.spyOn(fs, 'appendFileSync').mockImplementation(() => {
-        throw fsError('EROFS', 'read-only file system, open');
-      });
+      // ⚠ `fs.promises.appendFile`, non più `fs.appendFileSync` (fase 2,
+      // v3.71.0): la scrittura è asincrona e il mock deve RIFIUTARE, non lanciare.
+      jest.spyOn(fs.promises, 'appendFile').mockRejectedValue(
+        fsError('EROFS', 'read-only file system, open')
+      );
       const { writeEvents } = require('../lib/fileManager');
 
-      expect(() => writeEvents('/ro/data', 'monthly', [{ id: 1 }])).not.toThrow();
+      await expect(writeEvents('/ro/data', 'monthly', [{ id: 1 }])).resolves.not.toThrow();
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy.mock.calls[0][0]).toContain('impossibile scrivere');
     });
 
-    test('buffer vuoto → nessun accesso al filesystem', () => {
+    test('buffer vuoto → nessun accesso al filesystem', async () => {
       const existsSpy = jest.spyOn(fs, 'existsSync');
-      const appendSpy = jest.spyOn(fs, 'appendFileSync');
+      const appendSpy = jest.spyOn(fs.promises, 'appendFile');
       const { writeEvents } = require('../lib/fileManager');
 
-      writeEvents('/data', 'monthly', []);
+      await writeEvents('/data', 'monthly', []);
       expect(existsSpy).not.toHaveBeenCalled();
       expect(appendSpy).not.toHaveBeenCalled();
     });
@@ -129,43 +134,45 @@ describe('fileManager — robustezza scritture (fail-soft + log-once)', () => {
   // ── log-once ──────────────────────────────────────────────────────────────
 
   describe('log-once (throttling del journal)', () => {
-    test('mkdir che fallisce di continuo → logga UNA sola volta', () => {
+    test('mkdir che fallisce di continuo → logga UNA sola volta', async () => {
       mockMkdirFailure();
       const { writeEvents } = require('../lib/fileManager');
 
-      for (let i = 0; i < 5; i++) writeEvents('/ro/data', 'monthly', [{ id: i }]);
+      for (let i = 0; i < 5; i++) await writeEvents('/ro/data', 'monthly', [{ id: i }]);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
     });
 
-    test('append che fallisce di continuo → logga UNA sola volta', () => {
+    test('append che fallisce di continuo → logga UNA sola volta', async () => {
       jest.spyOn(fs, 'existsSync').mockReturnValue(true);
-      jest.spyOn(fs, 'appendFileSync').mockImplementation(() => {
-        throw fsError('EROFS', 'read-only file system, open');
-      });
+      // ⚠ `fs.promises.appendFile`, non più `fs.appendFileSync` (fase 2,
+      // v3.71.0): la scrittura è asincrona e il mock deve RIFIUTARE, non lanciare.
+      jest.spyOn(fs.promises, 'appendFile').mockRejectedValue(
+        fsError('EROFS', 'read-only file system, open')
+      );
       const { writeEvents } = require('../lib/fileManager');
 
-      for (let i = 0; i < 5; i++) writeEvents('/ro/data', 'monthly', [{ id: i }]);
+      for (let i = 0; i < 5; i++) await writeEvents('/ro/data', 'monthly', [{ id: i }]);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
     });
 
-    test('una scrittura riuscita resetta il latch: un guasto successivo torna a loggare', () => {
+    test('una scrittura riuscita resetta il latch: un guasto successivo torna a loggare', async () => {
       jest.spyOn(fs, 'existsSync').mockReturnValue(true);
       let shouldFail = true;
-      jest.spyOn(fs, 'appendFileSync').mockImplementation(() => {
+      jest.spyOn(fs.promises, 'appendFile').mockImplementation(async () => {
         if (shouldFail) throw fsError('EROFS', 'read-only file system, open');
         // successo: no-op (non tocca il disco reale)
       });
       const { writeEvents } = require('../lib/fileManager');
 
-      writeEvents('/data', 'monthly', [{ id: 1 }]);        // guasto → log #1
+      await writeEvents('/data', 'monthly', [{ id: 1 }]);        // guasto → log #1
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
 
       shouldFail = false;
-      writeEvents('/data', 'monthly', [{ id: 2 }]);        // successo → reset latch
+      await writeEvents('/data', 'monthly', [{ id: 2 }]);        // successo → reset latch
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
 
       shouldFail = true;
-      writeEvents('/data', 'monthly', [{ id: 3 }]);        // nuovo guasto → log #2
+      await writeEvents('/data', 'monthly', [{ id: 3 }]);        // nuovo guasto → log #2
       expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
     });
   });
@@ -173,7 +180,7 @@ describe('fileManager — robustezza scritture (fail-soft + log-once)', () => {
   // ── happy path (regressione: la scrittura reale funziona ancora) ───────────
 
   describe('happy path (filesystem reale)', () => {
-    test('writeEvents scrive davvero le righe JSONL e readEventsFromFile le rilegge', () => {
+    test('writeEvents scrive davvero le righe JSONL e readEventsFromFile le rilegge', async () => {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'analytics-fm-'));
       try {
         const { writeEvents, readEventsFromFile, getFileName, listDataFiles } = require('../lib/fileManager');
@@ -182,7 +189,7 @@ describe('fileManager — robustezza scritture (fail-soft + log-once)', () => {
           { timestamp: '2026-07-23T10:01:00.000Z', path: '/b', statusCode: 404 },
         ];
 
-        writeEvents(tmpDir, 'monthly', events);
+        await writeEvents(tmpDir, 'monthly', events);
 
         const filePath = path.join(tmpDir, getFileName('monthly'));
         expect(readEventsFromFile(filePath)).toEqual(events);

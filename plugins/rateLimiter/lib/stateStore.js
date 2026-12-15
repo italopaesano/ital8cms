@@ -17,11 +17,20 @@
 
 const fs = require('fs');
 const path = require('path');
+const fsp = require('fs').promises;
 const logger = require('../../../core/logger');
+const { createWriteQueue } = require('../../../core/writeQueue');
 const loadJson5 = require('../../../core/loadJson5');
 
 const LOG_PREFIX = 'rateLimiter';
 const JSON5_HEADER = '// This file follows the JSON5 standard - comments and trailing commas are supported\n';
+
+/**
+ * Coda di scrittura, per percorso. Istanza propria: non va condivisa con
+ * `core/json5UpdateQueue`, il cui `pendingQueueCount()` alimenta un veto di
+ * riavvio in `idleWatch` e deve continuare a contare solo ciò che contava.
+ */
+const writeQueue = createWriteQueue({ normalizeKey: (filePath) => path.resolve(filePath) });
 
 class StateStore {
   /**
@@ -49,7 +58,18 @@ class StateStore {
       ? config.normalizeClientId
       : (id) => id;
     this.flushTimer = null;
-    this._onShutdown = null;
+
+    /**
+     * L'ultimo flush ACCODATO, per poterlo attendere.
+     *
+     * ⚠ Con il flush asincrono, `flush()` che trova `dirty === false` non ha
+     * nulla di nuovo da scrivere — ma un flush precedente può essere ancora in
+     * volo. Ritornando subito, `shutdown()` non garantirebbe niente: ora si
+     * restituisce la promessa di quel flush, e l'attesa è reale.
+     *
+     * @type {Promise<void>}
+     */
+    this._lastFlush = Promise.resolve();
   }
 
   init() {
@@ -60,32 +80,55 @@ class StateStore {
     }
     this._loadFromDisk();
     this._startFlushTimer();
-    this._registerShutdownHandlers();
   }
 
-  /** Scrive lo stato su disco (atomico) se ci sono modifiche. */
-  flush() {
-    if (!this.engine.dirty) return;
-    try {
-      const data = this.engine.serialize();
-      const content = JSON5_HEADER + JSON.stringify(data, null, 2) + '\n';
-      const tempPath = this.filePath + '.tmp';
-      fs.writeFileSync(tempPath, content, 'utf8');
-      fs.renameSync(tempPath, this.filePath);
-      this.engine.dirty = false;
-    } catch (err) {
-      logger.error(LOG_PREFIX, `Salvataggio stato fallito: ${err.message}`);
-    }
+  /**
+   * Scrive lo stato su disco (atomico) se ci sono modifiche.
+   *
+   * ⚠ ASINCRONA dalla fase 2 (v3.71.0). Era `writeFileSync` + `renameSync`:
+   * atomica ma **bloccante**, e questo flush gira anche a regime, a ogni
+   * intervallo. Ora passa da una coda, che serializza: due flush non possono
+   * sovrapporsi. Se non c'è nulla di nuovo, si attende comunque il flush
+   * eventualmente in volo — questa chiamata è una BARRIERA, non un no-op.
+   *
+   * @returns {Promise<void>}
+   */
+  async flush() {
+    if (!this.engine.dirty) return this._lastFlush;
+
+    // Lo stato si fotografa PRIMA di entrare in coda, e `dirty` si abbassa qui:
+    // una richiesta che arrivasse nel mezzo deve poter rialzare il flag per il
+    // flush successivo. Abbassandolo dopo la scrittura, quella andrebbe persa.
+    const content = JSON5_HEADER + JSON.stringify(this.engine.serialize(), null, 2) + '\n';
+    this.engine.dirty = false;
+
+    this._lastFlush = writeQueue.enqueue(this.filePath, async () => {
+      try {
+        const tempPath = this.filePath + '.tmp';
+        await fsp.writeFile(tempPath, content, 'utf8');
+        await fsp.rename(tempPath, this.filePath);
+      } catch (err) {
+        logger.error(LOG_PREFIX, `Salvataggio stato fallito: ${err.message}`);
+      }
+    });
+    return this._lastFlush;
   }
 
-  /** Ferma il timer, esegue un flush finale e rimuove gli handler. */
-  shutdown() {
+  /**
+   * Ferma il timer ed esegue il flush finale, ATTENDENDOLO.
+   *
+   * ⚠ Chiamata da `shutdownPlugin()` del plugin (fase 2, v3.71.0), non più da un
+   * `process.on('SIGTERM')` montato qui dentro: `pluginSys.shutdownPlugins()` la
+   * attende, quindi un flush asincrono funziona davvero.
+   *
+   * @returns {Promise<void>}
+   */
+  async shutdown() {
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
-    this.flush();
-    this._removeShutdownHandlers();
+    await this.flush();
   }
 
   // ── Private ──
@@ -156,25 +199,22 @@ class StateStore {
     if (this.flushInterval <= 0) {
       return; // 0 = scrittura immediata gestita altrove (qui nessun timer)
     }
-    this.flushTimer = setInterval(() => this.flush(), this.flushInterval * 1000);
+    // `.catch()`: il flush è asincrono e il timer non lo attende. L'errore è già
+    // registrato dentro flush(), qui si impedisce solo una unhandled rejection —
+    // che arriverebbe a processSafetyNet e farebbe USCIRE il processo.
+    this.flushTimer = setInterval(
+      () => { this.flush().catch(() => {}); },
+      this.flushInterval * 1000
+    );
     if (this.flushTimer.unref) {
       this.flushTimer.unref();
     }
   }
 
-  _registerShutdownHandlers() {
-    this._onShutdown = () => this.shutdown();
-    process.on('SIGTERM', this._onShutdown);
-    process.on('SIGINT', this._onShutdown);
-  }
-
-  _removeShutdownHandlers() {
-    if (this._onShutdown) {
-      process.removeListener('SIGTERM', this._onShutdown);
-      process.removeListener('SIGINT', this._onShutdown);
-      this._onShutdown = null;
-    }
-  }
+  // ⚠ GLI HANDLER DI SEGNALE NON CI SONO PIÙ (fase 2, v3.71.0). La chiusura passa
+  // da `shutdownPlugin()` del plugin, che `pluginSys` chiama e ATTENDE — quindi il
+  // flush finale può essere asincrono, come ora è. Prima reggeva solo perché era
+  // sincrono: un handler sincrono gira tutto d'un fiato prima che il processo esca.
 }
 
 module.exports = StateStore;

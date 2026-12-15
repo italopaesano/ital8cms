@@ -1490,7 +1490,7 @@ Non sono debito, ma direzioni: il dettaglio vive in
       `dbApi` è migrato: era l'unico con una chiusura **asincrona**, e la sua attesa
       veniva troncata. Presidiato da un **censimento** in `tests/unit/pluginSys.test.js`,
       verificato per mutazione.
-- [ ] **FASE 2 dello shutdown: i quattro plugin che scrivono in modo SINCRONO.**
+- [x] ~~**FASE 2 dello shutdown: i quattro plugin che scrivono in modo SINCRONO.**~~ **FATTA (v3.71.0).** Tutti e quattro migrati a `shutdownPlugin` con scritture asincrone; il censimento non ha più esenzioni. Il perimetro che era previsto, per memoria:
       `analytics` (`lib/bufferManager.js`), `rateLimiter` (`lib/stateStore.js`),
       `sentinel` (`main.js` + `lib/sentinelLog.js`) e `urlRedirect`
       (`lib/hitCounter.js`) si registrano ancora da sé sui segnali, ed è il motivo
