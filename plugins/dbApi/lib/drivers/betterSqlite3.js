@@ -22,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const writeTracker = require('../writeTracker');
+const transactionQueue = require('../transactionQueue');
 
 const ENGINE = 'sqlite';
 const DRIVER_NAME = 'better-sqlite3';
@@ -110,53 +111,75 @@ async function openSpace(space, engineConfig = {}) {
 
 /**
  * Avvolge l'handle di better-sqlite3 nel contratto comune.
+ *
+ * ⚠ OGNI OPERAZIONE PASSA DALLA CODA (`transactionQueue`), e non solo le
+ * transazioni. La connessione è **una sola per plugin** e SQLite non conosce le
+ * transazioni annidate: finché una transazione è aperta in attesa del suo corpo
+ * `async`, qualunque altra operazione sulla stessa connessione cade dentro di
+ * essa — una `run()` viene annullata dal `ROLLBACK` altrui dopo aver risposto
+ * « riuscito », e una `SELECT` legge dati non confermati.
+ *
  * @param {object} db
  * @param {object} space
+ * @param {{serialize?: boolean}} [options] - `serialize: false` per la
+ *   connessione passata al corpo di una transazione: è GIÀ dentro il turno della
+ *   coda, e rimetterla in fila la farebbe aspettare sé stessa (blocco).
  * @returns {object}
  */
-function buildConnection(db, space) {
-  const run = (sql, params = []) => writeTracker.track(async () => {
-    const info = db.prepare(sql).run(...params);
-    return {
-      changes: info.changes,
-      lastInsertId: info.lastInsertRowid === undefined ? null : info.lastInsertRowid,
-    };
-  });
+function buildConnection(db, space, { serialize = true } = {}) {
+  /** Esegue `fn` nel turno della connessione, o subito se già dentro un turno. */
+  const inTurn = serialize ? (fn) => transactionQueue.enqueue(db, fn) : (fn) => fn();
 
   return {
     engine: ENGINE,
     driverName: DRIVER_NAME,
     space,
 
-    async all(sql, params = []) { return db.prepare(sql).all(...params); },
-    async get(sql, params = []) {
-      const row = db.prepare(sql).get(...params);
-      return row === undefined ? null : row;
+    async all(sql, params = []) {
+      return inTurn(async () => db.prepare(sql).all(...params));
     },
-    run,
+
+    async get(sql, params = []) {
+      return inTurn(async () => {
+        const row = db.prepare(sql).get(...params);
+        return row === undefined ? null : row;
+      });
+    },
+
+    async run(sql, params = []) {
+      return inTurn(() => writeTracker.track(async () => {
+        const info = db.prepare(sql).run(...params);
+        return {
+          changes: info.changes,
+          lastInsertId: info.lastInsertRowid === undefined ? null : info.lastInsertRowid,
+        };
+      }));
+    },
 
     async exec(sql) {
-      return writeTracker.track(async () => { db.exec(sql); });
+      return inTurn(() => writeTracker.track(async () => { db.exec(sql); }));
     },
 
     /**
      * Transazione. `better-sqlite3` ha `db.transaction()`, ma richiede una
      * funzione SINCRONA: qui il corpo è `async` per contratto, quindi la
-     * transazione si guida a mano con BEGIN/COMMIT/ROLLBACK. È anche il motivo per
-     * cui non si può usare `db.transaction()` e aspettarsi che funzioni.
+     * transazione si guida a mano con BEGIN/COMMIT/ROLLBACK — ed è esattamente
+     * per questo che serve la coda.
+     *
+     * ⚠ Il corpo riceve una connessione con `serialize: false`: è già nel turno.
      */
     async transaction(fn) {
-      return writeTracker.track(async () => {
+      return inTurn(() => writeTracker.track(async () => {
         db.exec('BEGIN');
         try {
-          const result = await fn(buildConnection(db, space));
+          const result = await fn(buildConnection(db, space, { serialize: false }));
           db.exec('COMMIT');
           return result;
         } catch (err) {
           try { db.exec('ROLLBACK'); } catch (_) { /* già chiusa: l'errore vero è err */ }
           throw err;
         }
-      });
+      }));
     },
 
     /** L'handle nativo — `getNativeDriver()` di SPEC §5. */

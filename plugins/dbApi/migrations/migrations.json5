@@ -1,0 +1,31 @@
+// This file follows the JSON5 standard - comments and trailing commas are supported
+//
+// Migrazioni del plugin dbApi.
+//
+// Il clock è la `schemaVersion` del DESCRITTORE (`pluginConfig.default.json5`),
+// che è la versione di struttura dell'intero pacchetto: uno step si applica
+// quando il descrittore vivo è a `from` e il `.default` è a `to`.
+//
+// ⚠️ Questo step tocca il DESCRITTORE STESSO, non un config secondario. È
+// ammesso, ed è lo stesso caso di `plugins/exampleComplete`:
+// `migrationRunner.alignTouchedSchemaVersions()` salta esplicitamente il
+// descrittore, perché la ricevuta su quel file la scrive il chiamante subito
+// dopo; e la postcondizione (`findMissingKeys(default, live)`) è soddisfatta da
+// una rimozione presente in entrambi — la chiave non manca nel vivo, non esiste
+// più da nessuna parte.
+//
+// Vedi docs/decisions/config-migrations.it.md e core/migrationRunner.js.
+{
+  steps: [
+    {
+      from: 2,
+      to: 3,
+      title: "better-sqlite3 esce da nodeModuleDependency",
+      automatic: true,
+      script: "from-v2-to-v3.js",
+      touches: ["pluginConfig.json5"],
+      reason:
+        "La riscrittura del plugin (v3.68.0) ha svuotato `nodeModuleDependency` nel  .default, ma il merge additivo del boot sa solo AGGIUNGERE chiavi: su  un'installazione esistente la vecchia `better-sqlite3: ^9.2.2` resta nel  config vivo, e il difetto e' esattamente quello che la riscrittura voleva  evitare. Un modulo dichiarato in nodeModuleDependency rende il plugin  `incomplete` quando manca (core/pluginStateResolver.js), quindi dbApi si  fermerebbe proprio nel caso in cui il RIPIEGO su node:sqlite deve entrare in  azione: il ripiego sarebbe codice morto, e chi aggiorna si ritroverebbe un  plugin che non parte dove l'installazione nuova parte benissimo. MISURATO su  questo repository: schemaVersion vivo gia' allineata a 2 dal merge, e  nodeModuleDependency vivo ancora {\"better-sqlite3\": \"^9.2.2\"}. Lo step e'  AUTOMATICO e passa per core/removeJson5Key.js, quindi commenti e  formattazione del resto del file sopravvivono. E' IDEMPOTENTE: su un vivo  dove la chiave e' gia' assente (per esempio appena materializzato dal  .default v3) e' un no-op dichiarato, non un errore.",
+    },
+  ],
+}

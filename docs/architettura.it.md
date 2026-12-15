@@ -223,7 +223,7 @@ Ciò che una sostituzione non può preservare finisce nel resoconto `droppedComm
 
 - **Dati strutturati**: file JSON5 dentro i plugin che li possiedono (`adminUsers` → account e ruoli; `seo` → `seoPages`; `urlRedirect` → `redirectMap`; …).
 - **Contenuti**: file EJS/HTML/CSS/JS in `www/`, nei temi e nelle `webPages/` dei plugin. **Media**: file su disco, gestiti dal plugin `media`.
-- **Database opzionale**: il plugin `dbApi` (disattivo di default) espone SQLite via `better-sqlite3` ai plugin che lo chiedono con `getSharedObject('dbApi')`.
+- **Database opzionale**: il plugin `dbApi` (disattivo di default) dà accesso a **tre motori** — SQLite, PostgreSQL, MariaDB — ai plugin che lo chiedono con `getSharedObject('dbApi', '<nomePlugin>')`. Ogni plugin riceve uno spazio dati tutto suo (`dbPluginSpace`): un file su SQLite, uno schema su PostgreSQL, un database su MariaDB. → [`plugins/dbApi/README.it.md`](../plugins/dbApi/README.it.md)
 - Un plugin che scrive una propria data dir la dichiara con `getWritablePaths()`; il boot la **sonda con una scrittura reale** e salta il plugin se la dir non è scrivibile (box `[STORAGE]`).
 
 > **Perché così** — Lo zero-DB compra deploy e backup banali al costo di rinunciare a query e lock; il confine dichiarato è "dataset piccoli e medi". JSON5 vince su JSON/YAML perché i commenti sono documentazione; da lì discende tutta la chirurgia testuale. Nodi **[D2](./storia-e-albero-delle-scelte.it.md#d2), [D2a](./storia-e-albero-delle-scelte.it.md#d2a)-[D2d](./storia-e-albero-delle-scelte.it.md#d2d)** del documento delle scelte.

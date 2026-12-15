@@ -111,6 +111,25 @@ describe('placeholderLeveler — ciò che NON è un segnaposto', () => {
     expect(toNumberedPlaceholders("SELECT * FROM t WHERE dati ? 'chiave'").count).toBe(1);
   });
 
+  test('`?||` è un segnaposto seguito da concatenazione — rilievo 8 della revisione', () => {
+    // ⚠ IL DIFETTO: `?||'x'` veniva letto come l'operatore JSONB `?|`, quindi il
+    // segnaposto non era convertito né contato, e PostgreSQL rifiutava la query con
+    // un errore di conteggio dei parametri. Rumoroso, ma su una query corretta.
+    // Il discriminante è il carattere successivo: `?|` seguito da un altro `|` è
+    // `?` + `||`.
+    expect(toNumberedPlaceholders("SELECT ?||'x'")).toEqual({ sql: "SELECT $1||'x'", count: 1 });
+    expect(toNumberedPlaceholders("SELECT ? || ' x'")).toEqual({ sql: "SELECT $1 || ' x'", count: 1 });
+    expect(toNumberedPlaceholders('SELECT a || ? || b')).toMatchObject({ count: 1 });
+  });
+
+  test("l'ordine degli operatori è dal più lungo al più corto", () => {
+    // Il riconoscimento è greedy: `?-|` va provato prima di `?-`, altrimenti il
+    // secondo corrisponde e la barra resta fuori. La prima stesura aveva un ordine
+    // solo parzialmente corretto.
+    expect(toNumberedPlaceholders('SELECT * FROM t WHERE a ?-| b').count).toBe(0);
+    expect(toNumberedPlaceholders('SELECT * FROM t WHERE a ?- b').count).toBe(0);
+  });
+
   test('un cast :: non viene spezzato', () => {
     const r = toNumberedPlaceholders('SELECT a::text FROM t WHERE b = ?');
     expect(r.sql).toBe('SELECT a::text FROM t WHERE b = $1');

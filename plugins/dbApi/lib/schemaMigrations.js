@@ -198,6 +198,31 @@ async function applyPending({ pluginName, pluginFolder, connection, logger, dryR
     };
   }
 
+  // ⚠ E DEVE ESSERE CONTINUA, non solo attaccata. Il controllo qui sopra guarda
+  // il PRIMO step; un buco in mezzo — per esempio 0→1 e 2→3, senza 1→2 — passava
+  // inosservato, e il ciclo applicava 1 e 3 registrando la versione 3: misurato
+  // `applied: [1, 3]`, con la v2 mai eseguita e la ricevuta che impedisce di
+  // riprovare, perché 3 è « più avanti » di 2. Lo schema finisce in uno stato che
+  // nessuno step descrive, e la migrazione mancante non è più applicabile.
+  //
+  // La validazione dell'indice (readIndex) non basta: lì si verifica che ogni
+  // step avanzi di uno al suo interno (`to === from + 1`), non che gli step siano
+  // CONSECUTIVI fra loro — due step corretti possono lasciare un buco in mezzo.
+  for (let i = 1; i < pending.length; i += 1) {
+    if (pending[i].from !== pending[i - 1].to) {
+      return {
+        applied: [], from: current, to: current, skipped: false,
+        error: `[dbApi] "${pluginName}": la catena di migrazione ha un buco — dopo lo `
+          + `step ${pending[i - 1].from} → ${pending[i - 1].to} il successivo parte da `
+          + `${pending[i].from}, quindi manca lo step ${pending[i - 1].to} → `
+          + `${pending[i - 1].to + 1} in ${index.indexPath}. `
+          + 'Nessuno step è stato applicato: applicarne una parte lascerebbe lo schema '
+          + 'in uno stato che nessuna migrazione descrive, e la ricevuta impedirebbe '
+          + 'di riprovare.',
+      };
+    }
+  }
+
   const applied = [];
   for (const step of pending) {
     const scriptPath = path.join(pluginFolder, MIGRATIONS_SUBDIR, step.script);

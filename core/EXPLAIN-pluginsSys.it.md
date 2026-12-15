@@ -517,8 +517,10 @@ async function loadPlugin(pluginSys, pathPluginFolder) {
   this.counter = 0;
   this.loadedAt = new Date();
 
-  // Connetti a servizi
-  this.db = pluginSys.getSharedObject('dbApi').db;
+  // Connetti a servizi. ⚠ dbApi pretende il nome del chiamante (il suo spazio
+  // dati È l'identità di chi lo chiede) e restituisce una connessione ASINCRONA.
+  const dbApi = pluginSys.getSharedObject('dbApi', 'myPlugin');
+  if (dbApi) this.db = await dbApi.openPluginSpace();
 
   console.log('MyPlugin loaded!');
 }
@@ -532,7 +534,8 @@ Chiamata **una sola volta**, alla **transizione `isInstalled` non-1 → 1** (clo
 
 ```js
 async function installPlugin(pluginSys, pathPluginFolder) {
-  const db = pluginSys.getSharedObject('dbApi').db;
+  const dbApi = pluginSys.getSharedObject('dbApi', 'myPlugin');
+  const db = await dbApi.openPluginSpace();
 
   // Crea tabelle
   db.exec(`
@@ -581,7 +584,10 @@ Tre regole del ciclo:
 
 ```js
 async function upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion) {
-  const db = pluginSys.getSharedObject('dbApi').db;
+  const dbApi = pluginSys.getSharedObject('dbApi', 'myPlugin');
+  // Per lo SCHEMA delle tabelle preferisci le migrazioni dichiarate:
+  //   await dbApi.applySchemaMigrations()
+  const db = await dbApi.openPluginSpace();
 
   // Migrazione da 1.0.0 a 1.1.0
   if (oldVersion === '1.0.0' && newVersion === '1.1.0') {
@@ -606,7 +612,8 @@ Chiamata quando il plugin viene disinstallato. Pulisce risorse.
 
 ```js
 async function uninstallPlugin(pluginSys, pathPluginFolder) {
-  const db = pluginSys.getSharedObject('dbApi').db;
+  const dbApi = pluginSys.getSharedObject('dbApi', 'myPlugin');
+  const db = await dbApi.openPluginSpace();
 
   // Rimuovi tabelle
   db.exec('DROP TABLE IF EXISTS my_items');
@@ -824,8 +831,9 @@ LOG_LEVEL=DEBUG npm start
 
 ```js
 async function loadPlugin(pluginSys, pathPluginFolder) {
-  // Ottieni oggetto condiviso da altro plugin
-  const dbApi = pluginSys.getSharedObject('dbApi');
+  // Ottieni oggetto condiviso da altro plugin.
+  // ⚠ Il secondo argomento è opzionale per pluginSys, ma dbApi lo PRETENDE.
+  const dbApi = pluginSys.getSharedObject('dbApi', 'myPlugin');
 
   // Accedi alla configurazione
   const apiPrefix = pluginSys.apiPrefix;

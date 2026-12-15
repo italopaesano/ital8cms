@@ -29,6 +29,7 @@
 const fs = require('fs');
 const path = require('path');
 const writeTracker = require('../writeTracker');
+const transactionQueue = require('../transactionQueue');
 
 const ENGINE = 'sqlite';
 const DRIVER_NAME = 'node:sqlite';
@@ -103,11 +104,20 @@ async function openSpace(space, engineConfig = {}) {
 }
 
 /**
+ * Avvolge l'handle di node:sqlite nel contratto comune.
+ *
+ * ⚠ OGNI OPERAZIONE PASSA DALLA CODA: stessa ragione del driver
+ * `better-sqlite3` — connessione unica, nessuna transazione annidata, corpo
+ * `async`. Vedi `lib/transactionQueue.js` per il difetto che chiude.
+ *
  * @param {object} db
  * @param {object} space
+ * @param {{serialize?: boolean}} [options]
  * @returns {object}
  */
-function buildConnection(db, space) {
+function buildConnection(db, space, { serialize = true } = {}) {
+  const inTurn = serialize ? (fn) => transactionQueue.enqueue(db, fn) : (fn) => fn();
+
   return {
     engine: ENGINE,
     driverName: DRIVER_NAME,
@@ -115,14 +125,19 @@ function buildConnection(db, space) {
 
     // Lo spread è LA differenza da better-sqlite3: senza, un array verrebbe
     // interpretato come oggetto di parametri nominati e nessun `?` sarebbe legato.
-    async all(sql, params = []) { return db.prepare(sql).all(...params); },
+    async all(sql, params = []) {
+      return inTurn(async () => db.prepare(sql).all(...params));
+    },
+
     async get(sql, params = []) {
-      const row = db.prepare(sql).get(...params);
-      return row === undefined ? null : row;
+      return inTurn(async () => {
+        const row = db.prepare(sql).get(...params);
+        return row === undefined ? null : row;
+      });
     },
 
     async run(sql, params = []) {
-      return writeTracker.track(async () => {
+      return inTurn(() => writeTracker.track(async () => {
         const info = db.prepare(sql).run(...params);
         return {
           changes: Number(info.changes),
@@ -130,25 +145,25 @@ function buildConnection(db, space) {
             ? null
             : Number(info.lastInsertRowid),
         };
-      });
+      }));
     },
 
     async exec(sql) {
-      return writeTracker.track(async () => { db.exec(sql); });
+      return inTurn(() => writeTracker.track(async () => { db.exec(sql); }));
     },
 
     async transaction(fn) {
-      return writeTracker.track(async () => {
+      return inTurn(() => writeTracker.track(async () => {
         db.exec('BEGIN');
         try {
-          const result = await fn(buildConnection(db, space));
+          const result = await fn(buildConnection(db, space, { serialize: false }));
           db.exec('COMMIT');
           return result;
         } catch (err) {
           try { db.exec('ROLLBACK'); } catch (_) { /* già chiusa: l'errore vero è err */ }
           throw err;
         }
-      });
+      }));
     },
 
     get native() { return db; },

@@ -658,7 +658,9 @@ nativo può leggere lo spazio degli altri — è isolamento **organizzativo**.
 
 ```javascript
 async loadPlugin(pluginSys, pathPluginFolder) {
-  const dbApi = pluginSys.getSharedObject('dbApi')
+  // ⚠ il secondo argomento è OPZIONALE per il CMS, OBBLIGATORIO per dbApi:
+  //   lo spazio dati È l'identità del chiamante
+  const dbApi = pluginSys.getSharedObject('dbApi', 'ilTuoNomePlugin')
   if (!dbApi) return                          // degradare, non morire
   this.db = await dbApi.openPluginSpace()     // ⚠ QUI, non alla prima query
   this.tabella = dbApi.tableName('righe')     // ⚠ sempre da qui, mai a mano
@@ -1901,7 +1903,7 @@ npm run restore                # Restore from a snapshot (--latest | --name <n>)
 npm run deps-sync              # Reconcile plugin/theme npm deps
 
 # Database
-# Access via pluginSys.getSharedObject('dbApi').openPluginSpace() in plugin code
+# Access via pluginSys.getSharedObject('dbApi', '<yourPlugin>').openPluginSpace()
 # Files: /data/dbApi/<plugin>/<plugin>.db   (SQLite; su PostgreSQL/MariaDB nessun file)
 
 # Git

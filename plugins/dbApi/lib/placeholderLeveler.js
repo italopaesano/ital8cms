@@ -29,9 +29,13 @@
 /**
  * Operatori di PostgreSQL che CONTENGONO un punto interrogativo e non sono
  * segnaposto: esistenza di chiave JSON(B) e contenimento geometrico.
- * Ordinati dal più lungo al più corto: il riconoscimento è greedy.
+ *
+ * ⚠ ORDINATI DAL PIÙ LUNGO AL PIÙ CORTO, e l'ordine conta: il riconoscimento è
+ * greedy, quindi `?-|` deve essere provato prima di `?-`, altrimenti il secondo
+ * corrisponderebbe e la barra resterebbe fuori. La prima stesura aveva `?&` e
+ * `?|` prima di `?-|`, cioè un ordine solo parzialmente corretto.
  */
-const QUESTION_MARK_OPERATORS = ['?&', '?|', '?-|', '?#', '?-', '?'];
+const QUESTION_MARK_OPERATORS = ['?-|', '?&', '?|', '?#', '?-', '?'];
 
 /**
  * Converte i segnaposto `?` nella forma numerata `$1, $2, ...` di PostgreSQL.
@@ -114,6 +118,19 @@ function toNumberedPlaceholders(sql) {
       const operator = matchQuestionMarkOperator(sql, i);
       // Un operatore JSON/geometrico di PostgreSQL che contiene `?` non è un
       // segnaposto: va copiato così com'è. `?` da solo invece lo è.
+      //
+      // ⚠ `?||'x'` NON è l'operatore `?|`: è un segnaposto seguito dalla
+      // concatenazione `||`. La prima stesura lo leggeva come `?|` e non
+      // convertiva il segnaposto né lo contava, quindi PostgreSQL rifiutava la
+      // query con un errore di conteggio dei parametri — rumoroso, ma su una
+      // query corretta. Il discriminante è il carattere SUCCESSIVO: se l'operatore
+      // è seguito da un altro `|`, siamo davanti a `?` + `||`.
+      if (operator === '?|' && sql[i + 2] === '|') {
+        n += 1;
+        out += '$' + n;
+        i += 1;
+        continue;
+      }
       if (operator && operator.length > 1) {
         out += operator;
         i += operator.length;

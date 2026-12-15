@@ -13,7 +13,9 @@
  * `.ejs`, non cambia database una volta scelto, e non controlla lo schema
  * all'avvio.
  *
- * API CONDIVISA (SPEC §5) — `pluginSys.getSharedObject('dbApi')`:
+ * API CONDIVISA (SPEC §5) — `pluginSys.getSharedObject('dbApi', 'ilTuoNome')`:
+ *   ⚠ il secondo argomento è OPZIONALE per il CMS, OBBLIGATORIO qui (vedi
+ *     requireConsumerName in fondo al file)
  *   openPluginSpace()        la connessione già posizionata nel proprio spazio
  *   getNativeDriver()        l'handle nativo, per chi vuole scendere al metallo
  *   getConnectableEngines()  i motori a cui ci si può DAVVERO connettere
@@ -95,6 +97,26 @@ function engineConfigsFrom(custom) {
  * Se una richiesta di chiusura arriva MENTRE una scrittura è in corso, emette un
  * warning — una volta sola, non a ogni segnale ripetuto — così chi legge i log
  * può collegare un riavvio lento alla sua causa.
+ *
+ * ⚠ LIMITE DICHIARATO, trovato in revisione (15/12/2026): QUESTA ATTESA NON
+ * TRATTIENE IL PROCESSO. `gracefulShutdown()` di `index.js` chiama
+ * `process.exit()` non appena i server HTTP si sono chiusi, e non attende nessun
+ * plugin: il nostro handler gira in parallelo e viene troncato. Il gancio che
+ * servirebbe — uno shutdown dei plugin coordinato da `pluginSys` — **non esiste
+ * nel core**, ed è già un lavoro aperto (`TODO.md` §8, « Cleanup dei plugin allo
+ * shutdown »).
+ *
+ * Il messaggio dice quindi ciò che è vero e non ciò che vorremmo: la prima
+ * stesura prometteva un'attesa che il processo non fa, ed era la stessa forma di
+ * difetto — una promessa scritta che il codice non mantiene — che questo progetto
+ * si porta dietro in più punti.
+ *
+ * QUANTO GRANDE SIA IL RISCHIO, misurato: su SQLite nessuno. Tutte le operazioni
+ * passano dalla coda (`transactionQueue`) e il motore è **sincrono**: una
+ * scrittura non cede il controllo, quindi `process.exit()` non può tagliarla a
+ * metà. Il rischio è reale solo su PostgreSQL e MariaDB, dove una query è
+ * davvero asincrona — e lì il motore ha comunque le proprie transazioni: una
+ * scrittura troncata viene disfatta dal server, non lasciata a metà.
  */
 function wireShutdown() {
   if (shutdownWired) return;
@@ -105,8 +127,10 @@ function wireShutdown() {
     if (first && inFlight > 0) {
       logger.warn(
         LOG_PREFIX,
-        `${signal}: attendo ${inFlight} scrittur${inFlight === 1 ? 'a' : 'e'} in corso `
-        + 'prima di chiudere — le scritture hanno la precedenza (SPEC.it.md §7)'
+        `${signal}: ${inFlight} scrittur${inFlight === 1 ? 'a' : 'e'} in corso. `
+        + 'Attendo, ma il core può uscire prima: gracefulShutdown() di index.js non '
+        + 'attende i plugin (TODO.md §8). Su SQLite non è un rischio — le scritture '
+        + 'sono sincrone e non si interrompono a metà.'
       );
     }
     const drained = await writeTracker.drain();
@@ -127,8 +151,12 @@ function wireShutdown() {
 
 /** Chiude tutte le connessioni aperte. Fail-soft: un errore non blocca le altre. */
 async function closeAllSpaces() {
-  for (const [name, connection] of openSpaces.entries()) {
+  // ⚠ La Map contiene PROMESSE di connessione (vedi openSpaceFor), non
+  // connessioni: vanno attese prima di chiuderle. Chiudere senza attendere
+  // lascerebbe aperta proprio la connessione che si sta aprendo in quel momento.
+  for (const [name, apertura] of openSpaces.entries()) {
     try {
+      const connection = await apertura;
       await connection.close();
     } catch (err) {
       logger.warn(LOG_PREFIX, `chiusura dello spazio di "${name}" fallita: ${err.message}`);
@@ -213,8 +241,38 @@ async function selectEngine(custom) {
  * @returns {Promise<object>}
  */
 async function openSpaceFor(consumerName, consumerFolder) {
-  if (openSpaces.has(consumerName)) return openSpaces.get(consumerName);
+  // ⚠ SI MEMOIZZA LA PROMESSA, NON IL VALORE. Scrivere nella Map dopo l'`await`
+  // lasciava una finestra fra il controllo e la scrittura: due aperture
+  // concorrenti dello stesso spazio — due middleware, due richieste al boot —
+  // superavano entrambe il controllo, aprivano DUE connessioni, e la Map ne
+  // conservava una sola. L'altra restava aperta e irraggiungibile: su SQLite un
+  // descrittore di file in più, su PostgreSQL e MariaDB un intero Pool che nessuno
+  // chiuderà mai.
+  const esistente = openSpaces.get(consumerName);
+  if (esistente) return esistente;
 
+  const apertura = openSpaceUncached(consumerName, consumerFolder);
+  openSpaces.set(consumerName, apertura);
+
+  try {
+    return await apertura;
+  } catch (err) {
+    // Un'apertura fallita NON va memoizzata: resterebbe a rifiutare per sempre
+    // anche dopo che la causa è stata rimossa (il driver installato, il server
+    // riavviato, il privilegio concesso).
+    if (openSpaces.get(consumerName) === apertura) openSpaces.delete(consumerName);
+    throw err;
+  }
+}
+
+/**
+ * L'apertura vera e propria, senza memoizzazione.
+ *
+ * @param {string} consumerName
+ * @param {string} consumerFolder
+ * @returns {Promise<object>}
+ */
+async function openSpaceUncached(consumerName, consumerFolder) {
   const declared = readDeclaredEngines(consumerFolder);
   const verdict = engineGate.checkPlugin({ pluginName: consumerName, declared, selectedEngine });
   if (!verdict.ok) throw new Error(verdict.message);
@@ -237,7 +295,6 @@ async function openSpaceFor(consumerName, consumerFolder) {
     space,
     engineConfigsFrom(customConfig || {})[selectedEngine] || {}
   );
-  openSpaces.set(consumerName, connection);
   logger.debug(LOG_PREFIX, `spazio aperto per "${consumerName}"`, { engine: selectedEngine, kind: space.kind });
   return connection;
 }
@@ -313,14 +370,29 @@ module.exports = {
    * @returns {object}
    */
   getObjectToShareToOthersPlugin(forPlugin, pluginSys) {
-    const consumerFolder = resolveConsumerFolder(forPlugin, pluginSys);
+    // ⚠ La cartella si risolve PIGRAMENTE, non qui: `forPlugin` può essere
+    // indefinito (vedi requireConsumerName), e risolverlo subito farebbe lanciare
+    // la creazione stessa dell'oggetto condiviso — cioè al boot, dentro il push
+    // automatico, invece che al primo uso che ha davvero bisogno dell'identità.
+    const consumer = () => {
+      const nome = requireConsumerName(forPlugin);
+      return { nome, cartella: resolveConsumerFolder(nome, pluginSys) };
+    };
 
     return {
       /** @returns {Promise<object>} la connessione posizionata nel proprio spazio */
-      openPluginSpace: () => openSpaceFor(forPlugin, consumerFolder),
+      // `async` anche dove il corpo è breve: il contratto promette una Promise, e
+      // un `throw` sincrono da qui sfuggirebbe a `openPluginSpace().catch(...)`.
+      openPluginSpace: async () => {
+        const { nome, cartella } = consumer();
+        return openSpaceFor(nome, cartella);
+      },
 
       /** @returns {Promise<object>} l'handle nativo del driver in uso */
-      getNativeDriver: async () => (await openSpaceFor(forPlugin, consumerFolder)).native,
+      getNativeDriver: async () => {
+        const { nome, cartella } = consumer();
+        return (await openSpaceFor(nome, cartella)).native;
+      },
 
       /** @returns {Promise<string[]>} i motori a cui ci si può davvero connettere */
       getConnectableEngines: () => engineRegistry.listConnectableEngines(engineConfigsFrom(customConfig || {})),
@@ -358,10 +430,11 @@ module.exports = {
        * @returns {Promise<object>}
        */
       applySchemaMigrations: async ({ dryRun = false } = {}) => {
-        const connection = await openSpaceFor(forPlugin, consumerFolder);
+        const { nome, cartella } = consumer();
+        const connection = await openSpaceFor(nome, cartella);
         return schemaMigrations.applyPending({
-          pluginName: forPlugin,
-          pluginFolder: consumerFolder,
+          pluginName: nome,
+          pluginFolder: cartella,
           connection,
           logger,
           dryRun,
@@ -369,9 +442,10 @@ module.exports = {
       },
 
       /** A che versione è lo schema di questo spazio. */
-      getSchemaVersion: async () => schemaMigrations.getCurrentVersion(
-        await openSpaceFor(forPlugin, consumerFolder)
-      ),
+      getSchemaVersion: async () => {
+        const { nome, cartella } = consumer();
+        return schemaMigrations.getCurrentVersion(await openSpaceFor(nome, cartella));
+      },
     };
   },
 
@@ -394,6 +468,12 @@ module.exports = {
 
 /**
  * Dove sta la cartella del plugin che chiede lo spazio.
+ *
+ * ⚠ Chiamata SOLO dopo `requireConsumerName()`: senza quella guardia un
+ * `forPlugin` indefinito arrivava a `path.resolve(__dirname, '..', undefined)`,
+ * che lancia `TypeError: paths[2] must be of type string` — un errore che non
+ * nomina nemmeno dbApi, su un consumatore che muore dentro `loadPlugin()`.
+ *
  * @param {string} forPlugin
  * @param {object} [pluginSys]
  * @returns {string}
@@ -405,4 +485,37 @@ function resolveConsumerFolder(forPlugin, pluginSys) {
   }
   // Ripiego sulla convenzione: i plugin stanno in `plugins/<nome>/`.
   return path.resolve(__dirname, '..', forPlugin);
+}
+
+/**
+ * Pretende il nome del plugin chiamante, e se manca lo DICE.
+ *
+ * ⚠ IL CASO CHE QUESTA FUNZIONE COPRE, e che era il difetto peggiore della prima
+ * stesura. `pluginSys.getSharedObject(provider, callerName)` ha il secondo
+ * argomento **opzionale** (`core/pluginSys.js:1195`): chi scrive
+ * `getSharedObject('dbApi')` — la forma più naturale, e quella che la
+ * documentazione di dbApi mostrava — fa arrivare qui `forPlugin: undefined`.
+ *
+ * `dbApi` però non può servire uno spazio dati senza sapere **di chi è**: lo
+ * spazio È l'identità del chiamante. Quindi l'argomento non è opzionale per noi,
+ * e l'unica cosa onesta è pretenderlo con un messaggio che dica la forma giusta.
+ *
+ * NON si lancia alla creazione dell'oggetto condiviso, ma al primo uso che ha
+ * bisogno dell'identità: così `getConnectableEngines()` e `tableName()` — che
+ * non ne hanno bisogno — restano utilizzabili anche senza nome.
+ *
+ * @param {*} forPlugin
+ * @returns {string}
+ * @throws {Error} con la forma corretta da usare
+ */
+function requireConsumerName(forPlugin) {
+  if (typeof forPlugin === 'string' && forPlugin.length > 0) return forPlugin;
+  throw new Error(
+    '[dbApi] manca il nome del plugin chiamante: dbApi non può servire uno spazio '
+    + 'dati senza sapere di chi è.\n'
+    + "  usa:   pluginSys.getSharedObject('dbApi', 'ilTuoNomePlugin')\n"
+    + "  non:   pluginSys.getSharedObject('dbApi')\n"
+    + 'Il secondo argomento è opzionale per il CMS, obbligatorio per dbApi. '
+    + 'Vedi README.it.md → « Usarlo da un plugin ».'
+  );
 }

@@ -1,4 +1,4 @@
-<!-- ital8doc v1-1 · tipo: README · lang: it · rev: 3 · ref -->
+<!-- ital8doc v1-1 · tipo: README · lang: it · rev: 4 · ref -->
 > 🌐 Italian reference edition (always up to date). The English `README.md` is a stub until release.
 
 # dbApi
@@ -73,7 +73,9 @@ let db = null;
 let tabella = null;
 
 async function loadPlugin(pluginSys, pathPluginFolder) {
-  const dbApi = pluginSys.getSharedObject('dbApi');
+  // ⚠ IL SECONDO ARGOMENTO È OBBLIGATORIO per dbApi, anche se il CMS lo tratta
+  // come opzionale: dbApi non può servire uno spazio dati senza sapere di chi è.
+  const dbApi = pluginSys.getSharedObject('dbApi', 'ilTuoNomePlugin');
   if (!dbApi) return;                       // dbApi non attivo: degradare, non morire
 
   db = await dbApi.openPluginSpace();       // ⚠ qui, non alla prima query (vedi sotto)
@@ -109,11 +111,28 @@ await db.transaction(async (trx) => {
 });
 ```
 
+> ⚠️ **Dentro una transazione usa il `trx` che ricevi, non la connessione
+> esterna.** `db.transaction(async (trx) => { await db.run(...) })` è un errore —
+> e dbApi te lo dice invece di bloccarsi, perché quella chiamata aspetterebbe il
+> turno che la transazione stessa sta occupando.
+
+> ⚠️ **`exec()` accetta una sola istruzione su MariaDB.** I due driver SQLite
+> eseguono uno script intero; MariaDB lo rifiuta, perché il driver imposta
+> `multipleStatements: false` — è la difesa che rende inoffensiva un'eventuale
+> iniezione in un punto dimenticato. Una istruzione per chiamata è anche la forma
+> portabile; chi ha davvero bisogno di uno script passa da `getNativeDriver()`.
+
 **I segnaposto sono sempre `?`**, su tutti e tre i motori. PostgreSQL usa `$1`, e
 `dbApi` converte: è l'**unica** conversione che si permette, perché è l'unica
 differenza puramente grafica fra i tre dialetti (vedi *Portabilità* sotto).
 
 ### L'API completa
+
+> ⚠️ **`getSharedObject('dbApi')` senza il tuo nome non funziona.** Il secondo
+> argomento è opzionale per il CMS ma **obbligatorio per dbApi**: lo spazio dati
+> *è* l'identità del chiamante. Senza, le funzioni che hanno bisogno dell'identità
+> rifiutano con un messaggio che mostra la forma giusta — `tableName()` e
+> `getConnectableEngines()`, che non ne hanno bisogno, continuano a funzionare.
 
 | Funzione | Restituisce |
 |---|---|
@@ -208,7 +227,7 @@ E nel tuo `upgradePlugin()`:
 
 ```javascript
 async function upgradePlugin(pluginSys) {
-  const dbApi = pluginSys.getSharedObject('dbApi');
+  const dbApi = pluginSys.getSharedObject('dbApi', 'ilTuoNomePlugin');
   if (dbApi) await dbApi.applySchemaMigrations();
 }
 ```
@@ -321,6 +340,7 @@ lib/spaceResolver.js         dove sta lo spazio di un plugin            (puro)
 lib/engineGate.js            « questo plugin può usare questo motore? » (puro)
 lib/placeholderLeveler.js    ? → $1                                     (puro)
 lib/writeTracker.js          scritture in volo, per lo spegnimento      (puro)
+lib/transactionQueue.js      serializza le operazioni su una connessione (puro)
 lib/schemaMigrations.js      le migrazioni delle tabelle
 lib/drivers/                 betterSqlite3 · nodeSqlite · postgresql · mariadb
 pluginConfig.default.json5   descrittore (sidecar committato)

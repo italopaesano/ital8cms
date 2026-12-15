@@ -19,6 +19,7 @@ lib/
 ├── engineGate.js            « questo plugin può usare questo motore? » (PURO)
 ├── placeholderLeveler.js    ? → $1, l'unica conversione permessa     (PURO)
 ├── writeTracker.js          scritture in volo, per lo spegnimento    (PURO)
+├── transactionQueue.js      serializza le operazioni su una connessione (puro)
 ├── schemaMigrations.js      le migrazioni delle TABELLE
 └── drivers/
     ├── betterSqlite3.js     SQLite, predefinito
@@ -27,7 +28,7 @@ lib/
     └── mariadb.js           MariaDB / MySQL (`mysql2`)
 ```
 
-Quattro moduli sono **puri**: nessun I/O, nessuno stato, nessuna connessione.
+Cinque moduli sono **puri**: nessun I/O, nessuno stato, nessuna connessione.
 Non è eleganza fine a sé stessa — `spaceResolver` **deve** girare offline, perché
 `getWritablePaths()` risolve il percorso **prima** che `loadPlugin()` sia girato, e
 il wizard di installazione introspeziona i plugin senza caricarli.
@@ -57,12 +58,27 @@ E ogni connessione espone:
   async all(sql, params),      // righe
   async get(sql, params),      // una riga, o null
   async run(sql, params),      // → { changes, lastInsertId }
-  async exec(sql),             // DDL o più istruzioni, senza parametri
+  async exec(sql),             // DDL, senza parametri (⚠ una sola istruzione su MariaDB)
   async transaction(fn),       // fn riceve una connessione dentro la transazione
   get native(),                // l'handle grezzo
   async close(),
 }
 ```
+
+> ⚠️ **`exec()` accetta PIÙ istruzioni solo su SQLite.** Il `db.exec()` dei due
+> driver SQLite esegue uno script intero; su MariaDB il driver imposta
+> `multipleStatements: false`, quindi una stringa con due istruzioni separate da
+> `;` viene **rifiutata** dal server. Su PostgreSQL `pg` le accetta, ma solo
+> quando la query non ha parametri.
+>
+> Non si allinea alzando il flag: `multipleStatements: true` è la difesa che
+> rende inoffensiva un'eventuale iniezione in un punto che avessimo dimenticato di
+> parametrizzare. Si allinea **dicendo la verità**, cioè una istruzione per
+> chiamata — che è anche la forma portabile. Chi ha davvero bisogno di uno script
+> intero su un motore-server passa da `getNativeDriver()`.
+>
+> *(Era il rilievo 7 della revisione: la documentazione prometteva più di quanto
+> il codice permettesse. Il flag resta dov'è.)*
 
 > **`get` restituisce `null`, mai `undefined`.** I tre motori dicono « nessuna
 > riga » in tre modi (`undefined`, array vuoto, `[]` dentro un array): uniformarlo
@@ -117,7 +133,7 @@ essere trasparente.
 
 ---
 
-## Le transazioni: perché non si usa `db.transaction()` di better-sqlite3
+## Le transazioni: scritte a mano, e serializzate
 
 `better-sqlite3` ha un suo `db.transaction(fn)`, ed è ottimo — ma pretende una
 funzione **sincrona**. L'API di `dbApi` è `async` per contratto (SPEC §5), quindi
@@ -128,6 +144,52 @@ Di qui il `BEGIN` / `COMMIT` / `ROLLBACK` scritti a mano in entrambi i driver
 SQLite. Non è una svista, ed è il genere di cosa che qualcuno « semplificherà »
 una volta all'anno: il test `la transazione viene disfatta su errore` è lì per
 accorgersene.
+
+### Ma a mano non bastava: serviva la coda
+
+> ⚠️ **Il difetto trovato in revisione (15/12/2026), e la sua forma esatta.** La
+> connessione è **una sola per plugin**, e SQLite non conosce le transazioni
+> annidate. Con un `await` nel corpo:
+>
+> ```
+> richiesta A   BEGIN ──────────── (await) ──── ROLLBACK
+> richiesta B          run() → changes: 1  ↑
+>                            └── finiva DENTRO la transazione di A,
+>                                e il ROLLBACK di A la annullava.
+> ```
+>
+> La `run()` di B rispondeva « riuscito » e il suo dato spariva. Due
+> `transaction()` concorrenti davano invece `cannot start a transaction within a
+> transaction`.
+
+`lib/transactionQueue.js` serializza **ogni** operazione sulla connessione, non
+solo le transazioni: finché una transazione è aperta, anche una `SELECT` di un
+altro flusso leggerebbe dati non confermati. Il costo nel caso normale è **nullo**,
+perché SQLite è sincrono e non cede il controllo — la coda si svuota prima che
+qualcun altro possa entrarci.
+
+**PostgreSQL e MariaDB non ne hanno bisogno**: i loro driver prendono una
+connessione **dedicata** dal pool per ogni transazione. È la ragione per cui il
+censimento `sharedConnectionCensus.test.js` accetta **due** strategie e non una.
+
+### Il rientro, e perché la coda lo rileva invece di bloccarsi
+
+Correggendo il difetto se ne è aperto un altro, colto dai test come **timeout**:
+un plugin che dentro il corpo della transazione usa per errore la connessione
+**esterna** invece del `trx` ricevuto aspetterebbe il turno che la transazione
+stessa sta occupando. Un blocco è peggio del dato perso, perché non dà un
+messaggio: si manifesta come una richiesta che non risponde più.
+
+La coda usa `AsyncLocalStorage` per distinguere i due casi, che altrimenti sono
+indistinguibili — un'altra richiesta (legittima, deve aspettare) e un **rientro**
+dallo stesso flusso (un errore, che va detto):
+
+```js
+await db.transaction(async (trx) => {
+  await trx.run(...)   // ✅ corretto
+  await db.run(...)    // ❌ errore che mostra la forma giusta
+})
+```
 
 > ⚠️ **Su MariaDB il DDL fa commit implicito.** `ALTER TABLE`, `CREATE TABLE` e
 > simili chiudono la transazione in corso, quindi una migrazione di schema che
@@ -233,6 +295,24 @@ Tre dettagli che sono decisioni:
 > `core/json5UpdateQueue.js` (`REVIEW.md` → B7): non è un lock distribuito e non
 > pretende di esserlo.
 
+> ⚠️ **E soprattutto: questa attesa NON trattiene il processo.** Trovato in
+> revisione. `gracefulShutdown()` di `index.js` chiama `process.exit()` non appena
+> i server HTTP si sono chiusi, e **non attende nessun plugin**: il nostro handler
+> gira in parallelo e viene troncato. Il gancio che servirebbe — uno shutdown dei
+> plugin coordinato da `pluginSys` — non esiste nel core, ed è già un lavoro aperto
+> (`TODO.md` §8).
+>
+> Il messaggio di log dice quindi ciò che è vero e non ciò che vorremmo: la prima
+> stesura prometteva un'attesa che il processo non fa, cioè la stessa forma di
+> difetto — una promessa scritta che il codice non mantiene — che questo progetto
+> si porta dietro in più punti.
+>
+> **Quanto grande sia il rischio, misurato: su SQLite nessuno.** Tutte le
+> operazioni passano dalla coda e il motore è sincrono, quindi `process.exit()` non
+> può tagliare una scrittura a metà. Su PostgreSQL e MariaDB una query è davvero
+> asincrona — ma lì il motore ha le proprie transazioni, e una scrittura troncata
+> viene disfatta dal server.
+
 ---
 
 ## I test, e dove stanno
@@ -242,12 +322,14 @@ Tre dettagli che sono decisioni:
 spedisce `active: 0` per specifica. Dei test nella sua cartella **non girerebbero
 mai** — il peggiore dei mondi, perché sembrano esserci.
 
-Dieci suite, 178 test. Due sono **saltati** quando `better-sqlite3` non è
+Dodici suite, 226 test. Due sono **saltati** quando `better-sqlite3` non è
 installato, che è il caso di un'installazione standard: in CI gira quindi il
 percorso di **ripiego**, il che è una fortuna — è l'unico modo di non lasciarlo
 codice morto.
 
-Il presidio che conta di più è `dbEnginesCensus.test.js`: non è un test di
+I presidi di classe sono **due**: `sharedConnectionCensus.test.js` (ogni driver
+che apre transazioni le protegge, con due strategie ammesse) e
+`dbEnginesCensus.test.js`: non è un test di
 comportamento, è un **censimento** della classe « ogni plugin del repository che
 dichiara `dbEngines` ». Diventa rosso su un membro **nuovo** non classificato, e lo
 **nomina**. Verificato per mutazione in due forme — un motore sconosciuto e una

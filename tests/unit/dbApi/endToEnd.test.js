@@ -97,6 +97,50 @@ describe('dbApi end-to-end — dal config al dato scritto', () => {
     expect(a).toBe(b);
   });
 
+  test('due aperture CONCORRENTI non creano due connessioni — rilievo 5 della revisione', async () => {
+    // ⚠ IL DIFETTO: la Map veniva scritta DOPO l'`await`, lasciando una finestra fra
+    // il controllo e la scrittura. Due aperture concorrenti dello stesso spazio — due
+    // middleware, due richieste al boot — superavano entrambe il controllo, aprivano
+    // DUE connessioni, e la Map ne conservava una sola. L'altra restava aperta e
+    // irraggiungibile: su SQLite un descrittore di file in più, su PostgreSQL e
+    // MariaDB un intero Pool che nessuno chiuderà mai.
+    const concorrente = path.join(radice, 'plugins', 'apertureParallele');
+    fs.mkdirSync(concorrente, { recursive: true });
+    fs.writeFileSync(path.join(concorrente, 'pluginConfig.json5'), '{ "dbEngines": ["sqlite"] }', 'utf8');
+    const sys = { getPlugin: (n) => (n === 'apertureParallele' ? { pathPluginFolder: concorrente } : null) };
+    const api = main.getObjectToShareToOthersPlugin('apertureParallele', sys);
+
+    // Partono insieme, senza che nessuna abbia finito: è il caso che il controllo
+    // "if (has) return get" da solo non copriva.
+    const [a, b, c] = await Promise.all([
+      api.openPluginSpace(), api.openPluginSpace(), api.openPluginSpace(),
+    ]);
+
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+  });
+
+  test('un\'apertura FALLITA non resta memoizzata', async () => {
+    // Memoizzare il fallimento la farebbe rifiutare per sempre, anche dopo che la
+    // causa è stata rimossa — il driver installato, il server riavviato, il
+    // privilegio concesso.
+    const rifiutato = path.join(radice, 'plugins', 'soloMariadb');
+    fs.mkdirSync(rifiutato, { recursive: true });
+    fs.writeFileSync(path.join(rifiutato, 'pluginConfig.json5'), '{ "dbEngines": ["mariadb"] }', 'utf8');
+    const sys = { getPlugin: (n) => (n === 'soloMariadb' ? { pathPluginFolder: rifiutato } : null) };
+    const api = main.getObjectToShareToOthersPlugin('soloMariadb', sys);
+
+    await expect(api.openPluginSpace()).rejects.toThrow(/non supporta il motore attivo/);
+
+    // Il secondo tentativo deve rivalutare, non restituire la stessa rejection
+    // memoizzata: si riconosce dal fatto che il messaggio viene prodotto di nuovo.
+    await expect(api.openPluginSpace()).rejects.toThrow(/non supporta il motore attivo/);
+
+    // E ora che il plugin dichiara il motore giusto, deve riuscire.
+    fs.writeFileSync(path.join(rifiutato, 'pluginConfig.json5'), '{ "dbEngines": ["sqlite"] }', 'utf8');
+    await expect(api.openPluginSpace()).resolves.toBeTruthy();
+  });
+
   test('getNativeDriver() dà l\'handle grezzo del driver in uso', async () => {
     const api = main.getObjectToShareToOthersPlugin('pluginFinto', pluginSysFinto);
     const nativo = await api.getNativeDriver();

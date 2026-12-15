@@ -48,10 +48,23 @@ let pluginData = {       // Dati interni del plugin
 function loadPlugin(pluginSys, pathPluginFolder) {
   console.log(`[${pluginName}] Plugin caricato da: ${pathPluginFolder}`);
 
-  // Esempio: accedi ad oggetti condivisi da altri plugin
-  const dbApi = pluginSys.getSharedObject ? pluginSys.getSharedObject('dbApi') : null;
+  // Esempio: accedi ad oggetti condivisi da altri plugin.
+  //
+  // ⚠ IL SECONDO ARGOMENTO. `pluginSys.getSharedObject(provider, callerName)` ha
+  // il nome del chiamante OPZIONALE, ma `dbApi` lo pretende: lo spazio dati che
+  // restituisce È l'identità di chi lo chiede, e senza nome non saprebbe di chi
+  // aprire lo spazio. Le funzioni che non hanno bisogno dell'identità
+  // (`getConnectableEngines`, `tableName`) funzionano comunque.
+  const dbApi = pluginSys.getSharedObject
+    ? pluginSys.getSharedObject('dbApi', pluginName)
+    : null;
   if (dbApi) {
-    console.log(`[${pluginName}] Database disponibile da dbApi`);
+    console.log(`[${pluginName}] dbApi disponibile, motore: ${dbApi.getSelectedEngine()}`);
+    // Lo spazio si aprirebbe QUI, in loadPlugin, non alla prima query: se il
+    // motore attivo non è fra quelli dichiarati in `dbEngines`, openPluginSpace()
+    // lancia — e un throw in loadPlugin() è già « incomplete + box [PLUGINS] +
+    // boot che prosegue » per il boot graceful. Alla prima richiesta sarebbe un 500.
+    //   const db = await dbApi.openPluginSpace()
   }
 
   pluginData.initialized = true;
@@ -479,9 +492,14 @@ function setSharedObject(fromPlugin, sharedObject) {
   sharedObjects[fromPlugin] = sharedObject;
   console.log(`[${pluginName}] Ricevuto oggetto da ${fromPlugin}`);
 
-  // Esempio: usa il database di dbApi
-  if (fromPlugin === 'dbApi' && sharedObject.db) {
-    console.log(`[${pluginName}] Database disponibile`);
+  // Esempio: usa dbApi.
+  //
+  // ⚠ `sharedObject.db` NON esiste più. Era l'API del SEGNAPOSTO — un handle
+  // better-sqlite3 grezzo e sincrono — e la riscrittura (v3.68.0) l'ha sostituita
+  // con `openPluginSpace()`, che restituisce una connessione asincrona già
+  // posizionata nello spazio del plugin. Vedi plugins/dbApi/README.it.md.
+  if (fromPlugin === 'dbApi' && typeof sharedObject.openPluginSpace === 'function') {
+    console.log(`[${pluginName}] dbApi condiviso: spazio dati disponibile su richiesta`);
   }
 }
 

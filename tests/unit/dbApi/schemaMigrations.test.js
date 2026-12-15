@@ -239,6 +239,62 @@ describe('schemaMigrations — applicazione', () => {
     await db.close();
   });
 
+  test('un BUCO IN MEZZO alla catena ferma tutto — rilievo 3 della revisione', async () => {
+    // ⚠ IL DIFETTO: il controllo di attacco guardava il PRIMO step pendente, non la
+    // continuità. Con 0→1 e 2→3 (senza 1→2) il ciclo applicava entrambi e registrava
+    // la versione 3: misurato `applied: [1, 3]`, con la v2 mai eseguita e la ricevuta
+    // che impedisce di riprovare, perché 3 è « più avanti » di 2. Lo schema finiva in
+    // uno stato che nessuno step descrive, e la migrazione mancante non era più
+    // applicabile.
+    //
+    // Nota che readIndex() NON basta a coglierlo: lì si verifica che ogni step avanzi
+    // di uno al suo interno (to === from + 1), non che gli step siano consecutivi
+    // FRA LORO — due step singolarmente corretti possono lasciare un buco in mezzo.
+    const folder = pluginFinto(
+      [
+        { from: 0, to: 1, reason: 'crea hits', script: 'v1.js' },
+        { from: 2, to: 3, reason: 'manca il 1→2', script: 'v3.js' },
+      ],
+      { 'v1.js': SCRIPT_COLONNA, 'v3.js': SCRIPT_ALTER }
+    );
+    const db = await dbTemporaneo('buco-a-meta');
+
+    const esito = await schemaMigrations.applyPending({
+      pluginName: 'conBuco', pluginFolder: folder, connection: db,
+    });
+
+    // NESSUNO step applicato: applicarne una parte è peggio che non applicarne
+    // nessuno, perché la ricevuta blocca il recupero.
+    expect(esito.applied).toEqual([]);
+    expect(await schemaMigrations.getCurrentVersion(db)).toBe(0);
+    // Il messaggio NOMINA lo step mancante, non si limita a dire « catena invalida ».
+    expect(esito.error).toMatch(/ha un buco/);
+    expect(esito.error).toMatch(/manca lo step 1 → 2/);
+    expect(esito.error).toMatch(/Nessuno step è stato applicato/);
+    await db.close();
+  });
+
+  test('una catena CONSECUTIVA di tre step passa', async () => {
+    // La controprova: il controllo nuovo non deve rifiutare una catena buona.
+    const folder = pluginFinto(
+      [
+        { from: 0, to: 1, reason: 'uno', script: 'v1.js' },
+        { from: 1, to: 2, reason: 'due', script: 'v2.js' },
+        { from: 2, to: 3, reason: 'tre', script: 'v3.js' },
+      ],
+      {
+        'v1.js': SCRIPT_COLONNA,
+        'v2.js': SCRIPT_ALTER,
+        'v3.js': 'module.exports = async ({ connection }) => { await connection.exec("ALTER TABLE hits ADD COLUMN ip TEXT"); };',
+      }
+    );
+    const db = await dbTemporaneo('consecutiva');
+    const esito = await schemaMigrations.applyPending({ pluginName: 'a', pluginFolder: folder, connection: db });
+    expect(esito.error).toBeUndefined();
+    expect(esito.applied).toEqual([1, 2, 3]);
+    await db.close();
+  });
+
   test('un plugin senza migrazioni è « saltato », non fallito', async () => {
     const vuoto = fs.mkdtempSync(path.join(os.tmpdir(), 'dbApi-senza-'));
     temporanee.push(vuoto);
