@@ -57,9 +57,6 @@ let projectRoot = null;
 /** Connessioni aperte, una per plugin consumatore: `pluginName → connection`. */
 const openSpaces = new Map();
 
-/** Se gli handler di chiusura sono già stati montati (non vanno duplicati). */
-let shutdownWired = false;
-
 /**
  * Legge il config vivo del plugin.
  * @param {string} folder
@@ -92,61 +89,57 @@ function engineConfigsFrom(custom) {
 }
 
 /**
- * Monta gli handler di chiusura: le scritture hanno la precedenza (SPEC §7).
+ * Chiude le connessioni e attende le scritture in volo.
  *
- * Se una richiesta di chiusura arriva MENTRE una scrittura è in corso, emette un
- * warning — una volta sola, non a ogni segnale ripetuto — così chi legge i log
- * può collegare un riavvio lento alla sua causa.
+ * ─── LE SCRITTURE HANNO LA PRECEDENZA (SPEC §7) ─────────────────────────────
+ * Non si interrompe una transazione a metà: si attende che il contatore delle
+ * scritture in volo torni a zero, e solo allora si chiudono le connessioni.
  *
- * ⚠ LIMITE DICHIARATO, trovato in revisione (15/12/2026): QUESTA ATTESA NON
- * TRATTIENE IL PROCESSO. `gracefulShutdown()` di `index.js` chiama
- * `process.exit()` non appena i server HTTP si sono chiusi, e non attende nessun
- * plugin: il nostro handler gira in parallelo e viene troncato. Il gancio che
- * servirebbe — uno shutdown dei plugin coordinato da `pluginSys` — **non esiste
- * nel core**, ed è già un lavoro aperto (`TODO.md` §8, « Cleanup dei plugin allo
- * shutdown »).
+ * ─── DOVE VIVEVA PRIMA, E PERCHÉ NON FUNZIONAVA ─────────────────────────────
+ * Fino alla v3.69.0 questa logica era su `process.on('SIGTERM')`, montato dal
+ * plugin stesso — perché il contratto non aveva una funzione di chiusura. Ma
+ * `gracefulShutdown()` di `index.js` chiamava `process.exit()` appena i server
+ * HTTP si erano chiusi, senza attendere nessun plugin: l'handler girava in
+ * parallelo e veniva **troncato**. Il log prometteva un'attesa che il processo
+ * non faceva.
  *
- * Il messaggio dice quindi ciò che è vero e non ciò che vorremmo: la prima
- * stesura prometteva un'attesa che il processo non fa, ed era la stessa forma di
- * difetto — una promessa scritta che il codice non mantiene — che questo progetto
- * si porta dietro in più punti.
+ * Ora `pluginSys.shutdownPlugins()` chiama questa funzione e ne **aspetta** la
+ * promessa, in ordine inverso al caricamento. L'attesa è quindi reale.
  *
- * QUANTO GRANDE SIA IL RISCHIO, misurato: su SQLite nessuno. Tutte le operazioni
- * passano dalla coda (`transactionQueue`) e il motore è **sincrono**: una
- * scrittura non cede il controllo, quindi `process.exit()` non può tagliarla a
- * metà. Il rischio è reale solo su PostgreSQL e MariaDB, dove una query è
- * davvero asincrona — e lì il motore ha comunque le proprie transazioni: una
- * scrittura troncata viene disfatta dal server, non lasciata a metà.
+ * ⚠ VALE DENTRO UN PROCESSO. Con `pm2 -i max` ciascun processo attende le
+ * **proprie** scritture: stesso limite, dichiarato, di `core/json5UpdateQueue.js`
+ * (REVIEW.md → B7).
+ *
+ * @param {object} [pluginSys]
+ * @param {string} [pathPluginFolder]
+ * @param {{reason?: string}} [context] - perché si sta chiudendo (il segnale)
+ * @returns {Promise<void>}
  */
-function wireShutdown() {
-  if (shutdownWired) return;
-  shutdownWired = true;
+async function shutdownPlugin(pluginSys, pathPluginFolder, context = {}) {
+  const motivo = context.reason || 'shutdown';
+  const { first, inFlight } = writeTracker.requestShutdown();
 
-  const handler = async (signal) => {
-    const { first, inFlight } = writeTracker.requestShutdown();
-    if (first && inFlight > 0) {
-      logger.warn(
-        LOG_PREFIX,
-        `${signal}: ${inFlight} scrittur${inFlight === 1 ? 'a' : 'e'} in corso. `
-        + 'Attendo, ma il core può uscire prima: gracefulShutdown() di index.js non '
-        + 'attende i plugin (TODO.md §8). Su SQLite non è un rischio — le scritture '
-        + 'sono sincrone e non si interrompono a metà.'
-      );
-    }
-    const drained = await writeTracker.drain();
-    if (!drained.drained) {
-      logger.warn(
-        LOG_PREFIX,
-        `${signal}: ${drained.remaining} scrittur${drained.remaining === 1 ? 'a' : 'e'} `
-        + 'ancora in corso allo scadere dell\'attesa: chiudo comunque'
-      );
-    }
-    await closeAllSpaces();
-  };
-
-  for (const signal of ['SIGTERM', 'SIGINT']) {
-    process.on(signal, () => { handler(signal).catch(() => { /* in chiusura */ }); });
+  if (first && inFlight > 0) {
+    logger.info(
+      LOG_PREFIX,
+      `${motivo}: attendo ${inFlight} scrittur${inFlight === 1 ? 'a' : 'e'} in corso `
+      + 'prima di chiudere — le scritture hanno la precedenza (SPEC.it.md §7)'
+    );
   }
+
+  const drained = await writeTracker.drain();
+  if (!drained.drained) {
+    // Il limite complessivo è di pluginSys: qui si dichiara soltanto che non si è
+    // fatto in tempo, con quante scritture restano. Senza questo numero, un
+    // riavvio lento resterebbe inspiegabile.
+    logger.warn(
+      LOG_PREFIX,
+      `${motivo}: ${drained.remaining} scrittur${drained.remaining === 1 ? 'a' : 'e'} `
+      + 'ancora in corso allo scadere dell\'attesa: chiudo comunque'
+    );
+  }
+
+  await closeAllSpaces();
 }
 
 /** Chiude tutte le connessioni aperte. Fail-soft: un errore non blocca le altre. */
@@ -323,7 +316,6 @@ module.exports = {
     projectRoot = path.resolve(pathPluginFolder, '..', '..');
     customConfig = readCustom(pathPluginFolder);
     await selectEngine(customConfig);
-    wireShutdown();
   },
 
   async installPlugin() { /* niente da fare: gli spazi nascono pigramente */ },
@@ -331,6 +323,12 @@ module.exports = {
   async uninstallPlugin() { await closeAllSpaces(); },
 
   async upgradePlugin() { /* lo schema di dbApi non ha tabelle proprie */ },
+
+  /**
+   * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
+   * (v3.69.0), in ordine inverso al caricamento.
+   */
+  shutdownPlugin,
 
   /**
    * La data dir, sondata UNA volta sola (SPEC §4: non una per plugin consumatore).

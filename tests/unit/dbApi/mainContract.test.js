@@ -224,6 +224,15 @@ describe('censimento: gli esempi pubblicati mostrano la forma giusta', () => {
       + 'il nome del chiamante è irrilevante a quel test.',
     'tests/unit/dbApi/mainContract.test.js':
       'questo file: cita la forma sbagliata per presidiarla.',
+    'CHANGELOG.md':
+      'racconta i difetti corretti, quindi deve poterli citare: la voce v3.69.0 '
+      + 'descrive proprio questo rilievo. Un changelog non e\' un manuale, e non '
+      + 'insegna a usare l\'API. ⚠ Questa esenzione e\' stata aggiunta DOPO che il '
+      + 'censimento ha colto la voce di changelog scritta nello stesso commit che '
+      + 'introduceva il censimento: la suite era stata eseguita PRIMA di scrivere il '
+      + 'changelog, e il commit e\' partito rosso. La lezione sta nel processo, non '
+      + 'nel presidio: la suite va rieseguita dopo l\'ULTIMA modifica, documentazione '
+      + 'compresa.',
   });
 
   /** Estensioni da scandire. */

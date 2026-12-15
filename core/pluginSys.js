@@ -1202,6 +1202,109 @@ class pluginSys{
     return provider.getObjectToShareToOthersPlugin(callerName, this, provider.pathPluginFolder) || null;
   }
 
+  /**
+   * Chiede a ogni plugin caricato di chiudersi, e ASPETTA che abbia finito.
+   *
+   * ─── PERCHÉ ESISTE ──────────────────────────────────────────────────────────
+   * Fino alla v3.69.0 il contratto dei plugin non aveva una funzione di chiusura:
+   * `loadPlugin`, `installPlugin`, `upgradePlugin`, `uninstallPlugin` e nient'altro.
+   * Così sei sottosistemi si erano registrati **da sé** su `process.on('SIGTERM')`,
+   * scavalcando il CMS — che intanto chiudeva i server HTTP e chiamava
+   * `process.exit()` senza sapere che esistessero.
+   *
+   * Funzionava **per caso**: tutti scrivevano in modo SINCRONO (`writeFileSync`,
+   * `appendFileSync`), e un handler sincrono gira tutto d'un fiato prima che il
+   * processo possa uscire. Il primo plugin che ha avuto bisogno di una chiusura
+   * **asincrona** — `dbApi`, che deve attendere scritture su un database di rete,
+   * cosa che in sincrono non si può fare — ha scoperto che non c'era posto dove
+   * metterla: la sua attesa veniva troncata.
+   *
+   * ─── L'ORDINE È L'INVERSO DEL CARICAMENTO ───────────────────────────────────
+   * Chi è partito per ultimo si chiude per primo. `#activePlugins` è una `Map`,
+   * che conserva l'ordine di inserimento, e l'inserimento segue l'ordine di
+   * caricamento risolto da `core/pluginLoadOrder.js` — dove una dipendenza carica
+   * sempre prima del suo dipendente. Invertirlo significa che un plugin si chiude
+   * mentre ciò di cui ha bisogno è ancora aperto: un consumatore di `dbApi` può
+   * fare la sua ultima scrittura prima che `dbApi` chiuda le connessioni.
+   *
+   * ─── IL LIMITE DI TEMPO ─────────────────────────────────────────────────────
+   * Un plugin che non finisce NON deve impedire lo spegnimento: un servizio che
+   * non risponde al segnale viene **ucciso** dal supervisore, producendo proprio
+   * l'interruzione brutale che si vuole evitare. Allo scadere si procede, con un
+   * avviso che **nomina il plugin** lento — senza il nome, un riavvio lento
+   * resterebbe inspiegabile.
+   *
+   * ⚠ IL LIMITE È COMPLESSIVO, non per plugin (decisione del maintainer): è lo
+   * stesso `shutdownTimeout` che governa la chiusura dei server, così esiste un
+   * numero solo da capire e da configurare.
+   *
+   * ─── FAIL-SOFT ──────────────────────────────────────────────────────────────
+   * Un plugin che lancia non ferma gli altri: si registra l'errore e si prosegue.
+   * In chiusura, il danno peggiore è fermarsi a metà dell'elenco.
+   *
+   * @param {object} [options]
+   * @param {number} [options.timeoutMs=10000] - limite COMPLESSIVO per tutti i plugin
+   * @param {string} [options.reason] - perché si chiude, passato ai plugin
+   * @returns {Promise<{closed: string[], failed: Array<{plugin: string, error: string}>,
+   *   timedOut: boolean, pending: string[]}>} `pending` sono i plugin che non hanno
+   *   fatto in tempo: è ciò che il chiamante deve poter nominare nel log.
+   */
+  async shutdownPlugins({ timeoutMs = 10000, reason = 'shutdown' } = {}) {
+    const closed = [];
+    const failed = [];
+
+    // Ordine inverso al caricamento. Si fotografa l'elenco PRIMA di cominciare:
+    // un plugin che si deregistrasse durante la chiusura muterebbe la Map mentre
+    // la si sta percorrendo.
+    const inverso = [...this.#activePlugins.entries()].reverse();
+    const conShutdown = inverso.filter(
+      ([, plugin]) => plugin && typeof plugin.shutdownPlugin === 'function'
+    );
+
+    if (conShutdown.length === 0) {
+      return { closed, failed, timedOut: false, pending: [] };
+    }
+
+    /** Chi non ha ancora finito: serve a nominarlo se il tempo scade. */
+    const pending = new Set(conShutdown.map(([nome]) => nome));
+
+    const chiusuraOrdinata = (async () => {
+      for (const [pluginName, plugin] of conShutdown) {
+        try {
+          await plugin.shutdownPlugin(this, plugin.pathPluginFolder, { reason });
+          closed.push(pluginName);
+        } catch (err) {
+          // Fail-soft: l'errore di uno non deve lasciare gli altri non chiusi.
+          failed.push({ plugin: pluginName, error: (err && err.message) || String(err) });
+          logger.warn('pluginSys', `shutdownPlugin("${pluginName}") è fallito: ${(err && err.message) || err}`);
+        } finally {
+          pending.delete(pluginName);
+        }
+      }
+    })();
+
+    let timer;
+    const scaduto = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+    });
+
+    const esito = await Promise.race([chiusuraOrdinata.then(() => 'fine'), scaduto]);
+    clearTimeout(timer);
+
+    if (esito === 'timeout') {
+      logger.warn(
+        'pluginSys',
+        `chiusura dei plugin non completata entro ${timeoutMs}ms: `
+        + `${[...pending].join(', ')} non ${pending.size === 1 ? 'ha' : 'hanno'} fatto in tempo. `
+        + 'Si procede comunque con lo spegnimento.'
+      );
+      return { closed, failed, timedOut: true, pending: [...pending] };
+    }
+
+    return { closed, failed, timedOut: false, pending: [] };
+  }
+
 }
 
 module.exports = pluginSys ;
