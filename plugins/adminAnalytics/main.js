@@ -133,9 +133,14 @@ function parseFilters(query, fromDate, toDate) {
  * @param {Date} toDate
  * @returns {object[]}
  */
-function loadEventsForRange(fromDate, toDate) {
+async function loadEventsForRange(fromDate, toDate) {
   if (!analyticsApi) return [];
-  analyticsApi.flushNow();
+  // ⚠ ATTESO. `flushNow()` è ASINCRONA dalla fase 2 (v3.71.0), e senza `await`
+  // questa funzione leggeva i JSONL PRIMA che il flush li avesse scritti —
+  // misurato: subito dopo un flush non atteso `listDataFiles()` restituisce `[]`,
+  // e i byte compaiono un tick dopo. La dashboard mostrava quindi i dati vecchi di
+  // un intervallo (2 secondi di default) senza dirlo, e al primo avvio nessun dato.
+  await analyticsApi.flushNow();
   const allFiles      = analyticsApi.listDataFiles();
   const relevantFiles = selectFilesForRange(allFiles, fromDate, toDate);
   const events        = [];
@@ -213,7 +218,7 @@ module.exports = {
           const filters  = parseFilters(ctx.query, fromDate, toDate);
           const groupBy  = determineGroupBy(fromDate, toDate);
 
-          const rawEvents = loadEventsForRange(fromDate, toDate);
+          const rawEvents = await loadEventsForRange(fromDate, toDate);
           const filtered  = filterEvents(rawEvents, filters);
           const stats     = aggregate(filtered, groupBy, config.topN || 10);
 
@@ -256,7 +261,7 @@ module.exports = {
           const page    = Math.max(1, parseInt(ctx.query.page  || '1',  10));
           const limit   = Math.min(200, Math.max(1, parseInt(ctx.query.limit || '50', 10)));
 
-          const rawEvents = loadEventsForRange(fromDate, toDate);
+          const rawEvents = await loadEventsForRange(fromDate, toDate);
           const filtered  = filterEvents(rawEvents, filters)
             .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
 
@@ -294,7 +299,7 @@ module.exports = {
           const filters = parseFilters(ctx.query, fromDate, toDate);
           const format  = ctx.query.format === 'json' ? 'json' : 'csv';
 
-          const rawEvents = loadEventsForRange(fromDate, toDate);
+          const rawEvents = await loadEventsForRange(fromDate, toDate);
           const filtered  = filterEvents(rawEvents, filters)
             .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
 

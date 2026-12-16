@@ -109,6 +109,16 @@ class StateStore {
         await fsp.rename(tempPath, this.filePath);
       } catch (err) {
         logger.error(LOG_PREFIX, `Salvataggio stato fallito: ${err.message}`);
+        // ⚠ SI RIALZA `dirty`, così il tick successivo RIPROVA. Prima della fase 2
+        // il flag si abbassava solo DOPO una scrittura riuscita, quindi un guasto
+        // transitorio (disco pieno che si libera, permessi corretti a caldo) veniva
+        // recuperato da sé. Abbassandolo prima e non rialzandolo, quel recupero era
+        // sparito — e qui in gioco c'è lo stato dei BLOCCHI ATTIVI: perderlo
+        // significa che un attaccante bloccato riparte libero al riavvio.
+        //
+        // Non si ripristina il contenuto fotografato: quello corrente è più
+        // aggiornato, e sarà serializzato di nuovo al prossimo flush.
+        this.engine.dirty = true;
       }
     });
     return this._lastFlush;

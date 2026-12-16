@@ -259,23 +259,6 @@ module.exports = {
   },
 
   /**
-   * LIVELLO 2 — Middleware di enforcement sulle pagine fall-through.
-   *
-   * Gira DOPO il router (vedi index.js), quindi vede solo le richieste che non
-   * sono state matchate da una rotta API (tipicamente le pagine statiche/EJS).
-   * Nega l'accesso quando:
-   *   1. globalLongBlock: l'IP ha un LONG block attivo su una qualsiasi regola
-   *      (ban prolungato dell'IP su tutto il sito);
-   *   2. una regola con `pathPattern` matcha il percorso e l'IP è bloccato per
-   *      quella regola (short o long).
-   * I percorsi in `exemptPaths` sono sempre lasciati passare.
-   *
-   * NOTA: il middleware è registrato una volta sola (se il plugin è attivo), ma
-   * legge le impostazioni di enforcement da `custom` in modo LIVE ad ogni
-   * richiesta. Così `reloadConfig()` può attivare/disattivare/riconfigurare
-   * l'enforcement a caldo, senza riavvio.
-   */
-  /**
    * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
    * (fase 2, v3.71.0).
    *
@@ -302,6 +285,23 @@ module.exports = {
     }
   },
 
+  /**
+   * LIVELLO 2 — Middleware di enforcement sulle pagine fall-through.
+   *
+   * Gira DOPO il router (vedi index.js), quindi vede solo le richieste che non
+   * sono state matchate da una rotta API (tipicamente le pagine statiche/EJS).
+   * Nega l'accesso quando:
+   *   1. globalLongBlock: l'IP ha un LONG block attivo su una qualsiasi regola
+   *      (ban prolungato dell'IP su tutto il sito);
+   *   2. una regola con `pathPattern` matcha il percorso e l'IP è bloccato per
+   *      quella regola (short o long).
+   * I percorsi in `exemptPaths` sono sempre lasciati passare.
+   *
+   * NOTA: il middleware è registrato una volta sola (se il plugin è attivo), ma
+   * legge le impostazioni di enforcement da `custom` in modo LIVE ad ogni
+   * richiesta. Così `reloadConfig()` può attivare/disattivare/riconfigurare
+   * l'enforcement a caldo, senza riavvio.
+   */
   getMiddlewareToAdd(app) {
     if (!engine) {
       return []; // plugin disabilitato (custom.enabled=false): nessun middleware

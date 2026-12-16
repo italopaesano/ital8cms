@@ -50,12 +50,6 @@ class BufferManager {
      * @type {Promise<void>}
      */
     this._lastFlush = Promise.resolve();
-
-    /** @type {boolean} Evita la registrazione multipla degli handler di shutdown */
-    this.shutdownRegistered = false;
-
-    /** @type {Function|null} Riferimento agli handler per poterli rimuovere */
-    this._onShutdown = null;
   }
 
   /**

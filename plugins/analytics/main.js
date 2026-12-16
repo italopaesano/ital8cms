@@ -181,15 +181,6 @@ module.exports = {
   },
 
   /**
-   * Espone l'API analytics agli altri plugin (principalmente adminAnalytics).
-   *
-   * Utilizzo:
-   *   const analyticsApi = pluginSys.getSharedObject('analytics');
-   *   const files = analyticsApi.listDataFiles();
-   *
-   * @returns {object} Oggetto con metodi di accesso ai dati analytics
-   */
-  /**
    * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
    * (fase 2, v3.71.0).
    *
@@ -213,6 +204,15 @@ module.exports = {
     await bufferManager.shutdown();
   },
 
+  /**
+   * Espone l'API analytics agli altri plugin (principalmente adminAnalytics).
+   *
+   * Utilizzo:
+   *   const analyticsApi = pluginSys.getSharedObject('analytics');
+   *   const files = analyticsApi.listDataFiles();
+   *
+   * @returns {object} Oggetto con metodi di accesso ai dati analytics
+   */
   getObjectToShareToOthersPlugin() {
     return {
       /**

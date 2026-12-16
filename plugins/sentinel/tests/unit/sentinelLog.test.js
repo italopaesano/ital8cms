@@ -136,10 +136,17 @@ describe('flush — il file risultante è identico, il numero di write no', () =
     const log = new SentinelLog(dataDir, { flushIntervalSeconds: 60 }, {});
     log.append({ n: 1 });
 
-    const spy = jest.spyOn(fs, 'appendFileSync').mockImplementation(() => {
-      throw new Error('EROFS');
-    });
+    // ⚠ IL MOCK ERA RIMASTO SU `fs.appendFileSync`, che il codice NON CHIAMA PIÙ
+    // dalla fase 2 (v3.71.0). Un mock su una funzione che nessuno invoca **non
+    // fallisce**: il test passava sul percorso felice, e l'invariante fail-soft —
+    // il buffer si svuota anche quando la scrittura fallisce — non era più
+    // verificata. È un presidio che si credeva vivo ed era muto.
+    const spy = jest.spyOn(fs.promises, 'appendFile').mockRejectedValue(new Error('EROFS'));
     await log.flush();
+
+    // La controprova che il mock MORDE davvero: se il codice tornasse a una
+    // funzione diversa, questa riga direbbe che la scrittura non è stata tentata.
+    expect(spy).toHaveBeenCalled();
     spy.mockRestore();
 
     expect(log.pendingSize()).toBe(0);

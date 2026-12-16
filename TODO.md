@@ -814,6 +814,49 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
 - [ ] **Safety net filesystem nei test**: hook che verifichi che nessun test scriva
       dentro `plugins/*/` o `themes/*/` reali (oggi è solo una convenzione).
 
+- [ ] **🐞 Undici test di integrazione scrivono `ital8Config.json5` del progetto, e almeno uno non lo ripristina — il fallimento che ne segue è INTERMITTENTE.**
+      Emerso il 16/12/2026 durante la revisione della fase 2 dello shutdown, ed
+      estraneo a quel diff.
+
+      **Il sintomo:** `tests/unit/admin/themesManagment.test.js` →
+      « preserva i commenti JSON5 presenti in ital8Config.json5 » fallisce. Non per
+      un difetto del codice sotto test, ma perché **il file di partenza non ha
+      commenti**: misurato, zero righe `//` nel vivo.
+
+      **Le prove di chi l'ha sporcato**, lette nel config vivo dopo una suite
+      completa: `httpPort: 19540` (una porta casuale di test),
+      `cli.socketPath: "/tmp/ital8cms-sentinel-int-…​.sock"` e
+      `cli.socketMode: "0600"` — valori che nessun essere umano scriverebbe lì.
+
+      **Perché i commenti spariscono anche quando il test ripristina.**
+      `core/saveJson5.js` chiamato con un **oggetto** riscrive il file con l'header
+      standard e `JSON.stringify`: i commenti originali non sopravvivono. Un test
+      che salva e poi « rimette a posto » i valori con `saveJson5` lascia quindi un
+      file **corretto nei valori e privo di commenti** — che è esattamente lo stato
+      osservato.
+
+      **Il perimetro, misurato:** scrivono `ital8Config.json5` **undici** file di
+      `tests/integration/` — `globalPrefix`, `httpsServer`, `httpsDiagnostics`,
+      `dirListing`, `rejectNonCanonicalPaths`, `hideExtension`, `bootLifecycle`,
+      `httpVerbs`, `pluginNpmInstall`, `sentinelEnforcement`, `cliBridge` — più
+      `plugins/admin/tests/integration/pluginsInstall.dryRun.test.js`.
+
+      **Perché è intermittente, ed è la parte peggiore.** Il fallimento dipende
+      dall'**ordine** di esecuzione: se il test dei commenti gira prima di chi
+      sporca, passa. Un presidio che fallisce a giorni alterni si impara a
+      ignorare — ed è la forma di difetto che la sezione G di `REVIEW.md`
+      descrive.
+
+      **Da decidere quando ci si lavorerà:**
+      1. se i test di integrazione debbano lavorare su una **copia** del config in
+         una tmpdir invece che sul file del progetto (la strada pulita, ma tocca
+         undici file e il modo in cui avviano il server);
+      2. oppure se il ripristino debba passare dalle **operazioni chirurgiche**
+         (`setJson5Key`/`editJson5`) invece che da `saveJson5`, che riserializza;
+      3. e se serva un **presidio** che, a fine suite, verifichi che i config vivi
+         del progetto siano tornati come prima — un censimento dei file che una
+         suite ha il permesso di toccare.
+
 ## 6. Sicurezza
 
 Fonte: `docs/roadmap.it.md` punto 17 — *Modello di sicurezza completo per il clone Git*.

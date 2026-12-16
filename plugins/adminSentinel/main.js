@@ -820,7 +820,7 @@ module.exports = {
             return;
           }
 
-          sentinel.flushNow();
+          await sentinel.flushNow();   // async dalla fase 2 (v3.71.0)
           lastFlushMs = Date.now();
           ctx.body = { enabled: true, ok: true, flushed: true, ageMs: 0 };
         },

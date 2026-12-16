@@ -1290,14 +1290,6 @@ module.exports = {
   },
 
   /**
-   * Oggetto condiviso.
-   *
-   * Per il core (`index.js`) è il MOTORE che finisce nello slot pre-router: le
-   * tre funzioni del contratto del gate devono essere qui in cima. Per gli altri
-   * plugin — in prospettiva il twin `adminSentinel` — è anche l'API di lettura e
-   * di ricarica a caldo.
-   */
-  /**
    * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
    * (fase 2, v3.71.0).
    *
@@ -1316,6 +1308,14 @@ module.exports = {
     await persistAll();
   },
 
+  /**
+   * Oggetto condiviso.
+   *
+   * Per il core (`index.js`) è il MOTORE che finisce nello slot pre-router: le
+   * tre funzioni del contratto del gate devono essere qui in cima. Per gli altri
+   * plugin — in prospettiva il twin `adminSentinel` — è anche l'API di lettura e
+   * di ricarica a caldo.
+   */
   getObjectToShareToOthersPlugin() {
     if (!custom || custom.enabled === false) return null;
 
@@ -1507,8 +1507,12 @@ module.exports = {
       // ── Ricarica a caldo ──
       reloadRules,
       reloadConfig,
-      flushNow: () => {
-        if (sentinelLog) sentinelLog.flush();
+      // ⚠ ASINCRONA dalla fase 2 (v3.71.0): `sentinelLog.flush()` passa da una coda
+      // di scrittura e va ATTESA, altrimenti chi chiama riceve `undefined` e crede
+      // che il flush sia concluso — `adminSentinel` rispondeva `flushed: true` su
+      // una write ancora accodata, e chi rileggeva il log trovava lo stato di prima.
+      flushNow: async () => {
+        if (sentinelLog) await sentinelLog.flush();
         if (fingerprintCensus) fingerprintCensus.save();
         if (outcomeCensus) outcomeCensus.save();
         if (hitCounter) hitCounter.save();
@@ -1545,7 +1549,21 @@ async function persistAll() {
       const troncate = tarpit.abortAll();
       if (troncate > 0) log('info', `spegnimento: ${troncate} connessione/i trattenute troncate`);
     }
-    if (sentinelLog) await sentinelLog.flush();
+    // ⚠ I TIMER PRIMA DI TUTTO. `sweepTimer` e `censusSaveTimer` girano per conto
+    // loro: lasciarli vivi mentre si salva significa che possono modificare lo
+    // stato DOPO il salvataggio finale — e quella modifica andrebbe persa, con
+    // l'aggravante di risultare « salvata ». La prima stesura di
+    // `shutdownPlugin()` non ne fermava nessuno.
+    if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+    if (censusSaveTimer) { clearInterval(censusSaveTimer); censusSaveTimer = null; }
+
+    // ⚠ `shutdown()` e non `flush()`: ferma il timer di flush del log E attende la
+    // scrittura. La prima stesura chiamava solo `flush()`, quindi
+    // `SentinelLog.shutdown()` restava SENZA CHIAMANTI — mentre il suo JSDoc
+    // dichiarava « chiamata da shutdownPlugin() del plugin ». Una promessa scritta
+    // che il codice non manteneva, cioè esattamente la classe di difetto che
+    // questo intervento è nato per chiudere.
+    if (sentinelLog) await sentinelLog.shutdown();
     if (fingerprintCensus) fingerprintCensus.save();
     if (outcomeCensus) outcomeCensus.save();
     if (hitCounter) await hitCounter.shutdown();

@@ -36,17 +36,19 @@ const { createWriteQueue } = require('../../../core/writeQueue');
  * Coda di scrittura, per file di log.
  *
  * ⚠ PERCHÉ SERVE con l'append asincrono (fase 2, v3.71.0) — e NON per la ragione
- * che sembra. `appendFileSync` era una sola syscall per chunk, ma anche
- * `fs.promises.appendFile` lo è: `MAX_ATOMIC_WRITE_BYTES = 4096` **è** `PIPE_BUF`
- * di Linux, e sotto quella soglia una `write` in `O_APPEND` è **atomica** pure in
- * asincrono. **Nessuna riga può spezzarsi**, con o senza coda — l'avevo scritto, era
- * sbagliato, e l'ha smascherato la mutazione del presidio (restava verde).
+ * che sembra. Anche `fs.promises.appendFile` è una sola syscall, e sotto `PIPE_BUF`
+ * (4096 byte su Linux) una `write` in `O_APPEND` è **atomica** pure in asincrono:
+ * **nessuna riga può spezzarsi**, con o senza coda. L'avevo scritto, era sbagliato,
+ * e l'ha smascherato la mutazione del presidio (restava verde).
  *
- * Quello che la coda garantisce davvero: **i chunk di uno stesso flush restano
- * contigui**. Senza, un flush che emette più chunk li vede intercalati con quelli
- * di un altro, e il file perde l'ordine cronologico degli eventi — su un registro
- * che serve a ricostruire un attacco, leggerli nell'ordine in cui sono avvenuti
- * ha un valore. Stesso ragionamento, e stesso presidio, del log di `sentinel`.
+ * ⚠ A differenza di `sentinel/lib/sentinelLog.js`, qui NON c'è chunking: si appende
+ * l'intero batch in una volta. Un batch oltre i 4096 byte — più di una decina di
+ * eventi — supera quindi il tetto atomico. Senza coda, due batch concorrenti
+ * potrebbero davvero intercalarsi a metà riga; con la coda non si sovrappongono
+ * mai. È il motivo per cui qui la coda conta **più** che in sentinel, non meno.
+ *
+ * In più garantisce, come là, che le righe di un batch restino contigue: il file
+ * conserva l'ordine cronologico degli eventi.
  *
  * Istanza propria: non va condivisa con `core/json5UpdateQueue`, il cui
  * `pendingQueueCount()` alimenta un veto di riavvio in `idleWatch`.

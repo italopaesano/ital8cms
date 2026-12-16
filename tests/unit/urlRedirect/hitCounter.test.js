@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const HitCounter = require('../../../plugins/urlRedirect/lib/hitCounter');
+const loadJson5 = require('../../../core/loadJson5');
 
 // ── Test helpers ──
 
@@ -314,5 +315,87 @@ describe('HitCounter', () => {
 
       await counter.shutdown();
     });
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Rilievi della revisione della fase 2 (16/12/2026)
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe('HitCounter — coalescenza dei flush', () => {
+  test('500 hit con intervallo 0 non producono 500 riscritture', async () => {
+    // ⚠ IL DIFETTO, misurato: con `hitCounterFlushInterval: 0` ogni singolo hit
+    // accodava una RISCRITTURA INTERA del file — 500 hit su 5 pattern davano
+    // **500 riscritture** in 109 ms, e sotto traffico la coda cresce mentre
+    // `shutdown()` attende dietro a tutte. Era così anche prima della fase 2 (500
+    // `writeFileSync`), ma almeno si concludevano subito invece di accodarsi.
+    //
+    // Con la coalescenza: se un flush è già accodato e non ha ancora fotografato
+    // lo stato, non se ne accoda un altro — quello che parte leggerà comunque il
+    // contatore più recente.
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-coal-'));
+    try {
+      const counter = new HitCounter(tempDir, { hitCounterFlushInterval: 0, enableLogging: false });
+      counter.init();
+
+      const scritture = [];
+      const vero = fs.promises.writeFile;
+      fs.promises.writeFile = async (...a) => { scritture.push(1); return vero(...a); };
+      try {
+        for (let i = 0; i < 500; i++) counter.recordHit('/p' + (i % 5));
+        await counter.flush();
+      } finally {
+        fs.promises.writeFile = vero;
+      }
+
+      // Molte meno di 500: il valore preciso dipende dallo scheduling, l'ordine
+      // di grandezza no.
+      expect(scritture.length).toBeLessThan(20);
+      expect(scritture.length).toBeGreaterThan(0);
+
+      // ⚠ E il dato finale dev'essere CORRETTO: la coalescenza non deve perdere
+      // conteggi. 500 hit su 5 pattern = 100 ciascuno.
+      const salvato = loadJson5(path.join(tempDir, 'redirectHitCount.json5'));
+      expect(salvato['/p0'].hitCount).toBe(100);
+      expect(salvato['/p4'].hitCount).toBe(100);
+
+      await counter.shutdown();
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test('una scrittura fallita viene RIPROVATA al flush successivo', async () => {
+    // ⚠ IL DIFETTO: la fase 2 abbassava `dirty` prima della write, e non lo
+    // rialzava sull'errore. Prima il flag si abbassava solo DOPO una scrittura
+    // riuscita, quindi un guasto transitorio (disco che si libera, permessi
+    // corretti a caldo) veniva recuperato da sé. Quel recupero era sparito.
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-retry-'));
+    try {
+      const counter = new HitCounter(tempDir, { hitCounterFlushInterval: 60, enableLogging: false });
+      counter.init();
+      counter.recordHit('/x');
+
+      const vero = fs.promises.writeFile;
+      fs.promises.writeFile = async () => { throw new Error('EROFS'); };
+      const err = jest.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await counter.flush();
+      } finally {
+        fs.promises.writeFile = vero;
+        err.mockRestore();
+      }
+
+      // Il flag è tornato su: il prossimo flush riprova.
+      expect(counter.dirty).toBe(true);
+
+      await counter.flush();
+      const salvato = loadJson5(path.join(tempDir, 'redirectHitCount.json5'));
+      expect(salvato['/x'].hitCount).toBe(1);
+
+      await counter.shutdown();
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

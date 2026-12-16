@@ -189,8 +189,6 @@ class SentinelLog {
 
     this.onAlert = typeof deps.onAlert === 'function' ? deps.onAlert : null;
     this.log = typeof deps.log === 'function' ? deps.log : () => {};
-
-    this._onShutdown = null;
   }
 
   init() {

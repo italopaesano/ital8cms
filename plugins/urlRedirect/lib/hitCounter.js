@@ -64,9 +64,6 @@ class HitCounter {
 
     /** @type {NodeJS.Timeout|null} */
     this.flushTimer = null;
-
-    /** @type {boolean} */
-    this.shutdownRegistered = false;
   }
 
   /**
@@ -116,20 +113,32 @@ class HitCounter {
     // ancora in volo, così questa chiamata è una BARRIERA e non un no-op.
     if (!this.dirty) return this._lastFlush;
 
-    // ⚠ Lo stato si fotografa PRIMA di entrare in coda, e `dirty` si abbassa qui:
-    // fra l'accodamento e la scrittura passa del tempo, e un `recordHit` che
-    // arrivasse nel mezzo deve poter rialzare `dirty` per il flush successivo.
-    // Abbassandolo DOPO la scrittura, quella modifica andrebbe persa.
-    const data = {};
-    for (const [key, value] of this.counters) {
-      data[key] = value;
-    }
-    this.dirty = false;
-
-    const jsonContent = '// This file follows the JSON5 standard - comments and trailing commas are supported\n'
-      + JSON.stringify(data, null, 2) + '\n';
-
+    // ⚠ COALESCENZA: la fotografia dello stato si fa DENTRO il turno di coda, non
+    // prima di accodare. È l'unica riga che conta, ed è quella che fa la
+    // differenza misurata: con `hitCounterFlushInterval: 0` ogni hit accodava una
+    // RISCRITTURA INTERA del file — 500 hit su 5 pattern davano **500 riscritture**
+    // in 109 ms; fotografando dentro il turno ne basta **1**, in 3 ms. I flush
+    // accodati dopo il primo trovano `dirty` già a false ed escono senza scrivere.
+    //
+    // (Una prima stesura aggiungeva anche un flag `_flushPending` per non accodare
+    // nemmeno il task. Rimosso: la MUTAZIONE ha mostrato che toglierlo non cambia
+    // il numero di scritture — l'effetto veniva tutto dalla fotografia interna — e
+    // codice che nessun presidio difende è debito.)
     this._lastFlush = writeQueue.enqueue(this.filePath, async () => {
+      // ⚠ La fotografia si fa QUI, dentro il turno: è ciò che rende possibile la
+      // coalescenza. `dirty` si abbassa insieme, così un `recordHit` che arrivi
+      // dopo questo punto lo rialza e ottiene il proprio flush.
+      if (!this.dirty) return;
+
+      const data = {};
+      for (const [key, value] of this.counters) {
+        data[key] = value;
+      }
+      this.dirty = false;
+
+      const jsonContent = '// This file follows the JSON5 standard - comments and trailing commas are supported\n'
+        + JSON.stringify(data, null, 2) + '\n';
+
       try {
         // Scrittura ATOMICA come prima (temp + rename), ma senza bloccare il
         // processo: `fs.promises` invece di `fs.*Sync`.
@@ -138,8 +147,17 @@ class HitCounter {
         await fsp.rename(tempPath, this.filePath);
       } catch (err) {
         // Fail-soft come prima: un contatore di hit non deve togliere il sito a
-        // nessuno. `dirty` resta a false — riprovare la stessa scrittura al tick
-        // successivo non aiuterebbe se la causa è il disco pieno o i permessi.
+        // nessuno.
+        //
+        // ⚠ E SI RIALZA `dirty`, così il tick successivo RIPROVA — com'era prima
+        // della fase 2, quando il flag si abbassava solo DOPO una scrittura
+        // riuscita. La prima stesura lo lasciava a false, con la motivazione che
+        // « riprovare non aiuterebbe se la causa è il disco pieno »: vera a metà,
+        // perché un guasto transitorio (disco che si libera, permessi corretti a
+        // caldo) veniva recuperato da sé. E soprattutto incoerente con
+        // `rateLimiter/lib/stateStore.js`, che riprova: due comportamenti diversi
+        // sulla stessa classe di guasto, senza una ragione che li distingua.
+        this.dirty = true;
         console.error(`${LOG_PREFIX} ERROR: Failed to write hit counters to disk: ${err.message}`);
       }
     });
