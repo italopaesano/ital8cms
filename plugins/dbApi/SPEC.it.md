@@ -405,6 +405,18 @@ Se la richiesta arriva **mentre** una scrittura è in corso, va emesso un
 **warning nel log** che lo dichiari: non è un errore, ma chi legge i log deve
 poter collegare un riavvio lento alla sua causa.
 
+> ✅ **Realizzato, e con un'aggiunta al core** *(v3.69.0)*. La prima stesura montava
+> l'attesa su `process.on('SIGTERM')` dentro il plugin, e **non funzionava**:
+> `gracefulShutdown()` di `index.js` usciva appena i server HTTP si erano chiusi,
+> senza attendere nessun plugin. Il contratto dei plugin non aveva una funzione di
+> chiusura — nessuno l'aveva mai chiesta, perché tutti gli altri scrivevano in modo
+> sincrono e non ne avevano bisogno.
+>
+> Ora c'è: `shutdownPlugin(pluginSys, pathPluginFolder, { reason })`, chiamata e
+> **attesa** da `pluginSys.shutdownPlugins()` in ordine inverso al caricamento, con
+> `shutdownTimeout` come limite complessivo. Vale anche per il **respawn** e per i
+> crash, perché `uncaughtException` passa dallo stesso percorso.
+
 ---
 
 ## 8. Rapporto con i template `.ejs`

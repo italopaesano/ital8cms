@@ -1048,3 +1048,495 @@ module.exports = {
   });
 });
 
+
+// ═════════════════════════════════════════════════════════════════════════════
+// shutdownPlugins() — la chiusura ordinata dei plugin (v3.69.0)
+// ═════════════════════════════════════════════════════════════════════════════
+//
+// PERCHÉ ESISTE. Fino alla v3.69.0 il contratto dei plugin non aveva una funzione
+// di chiusura, e sei sottosistemi si erano registrati DA SÉ su
+// `process.on('SIGTERM')` — mentre `gracefulShutdown()` di `index.js` chiamava
+// `process.exit()` senza sapere che esistessero.
+//
+// Funzionava per caso: tutti scrivevano in modo SINCRONO, e un handler sincrono
+// gira tutto d'un fiato prima che il processo possa uscire. Il primo plugin con
+// una chiusura ASINCRONA — `dbApi`, che attende scritture su un database di rete —
+// vedeva la propria attesa troncata.
+
+/** main.js che annota la chiusura, per verificare CHE sia chiamata e IN CHE ORDINE. */
+const mainConShutdown = (marker, logFile, opts = {}) => {
+  const { lancia = false, ritardoMs = 0 } = opts;
+  return `const fs = require('fs');
+module.exports = {
+  async loadPlugin() {},
+  getRouteArray() { return []; },
+  async shutdownPlugin(pluginSys, folder, context) {
+    ${ritardoMs > 0 ? `await new Promise((r) => setTimeout(r, ${ritardoMs}));` : ''}
+    fs.appendFileSync(${JSON.stringify(logFile)}, '${marker}:' + (context && context.reason) + '\\n');
+    ${lancia ? "throw new Error('chiusura fallita di proposito');" : ''}
+  },
+};
+`;
+};
+
+describe('shutdownPlugins() — chiede ai plugin di chiudersi, e ASPETTA', () => {
+  test('chiama shutdownPlugin su ogni plugin che lo espone, passando il motivo', async () => {
+    const root = makePluginsRoot();
+    const log = path.join(root, 'chiusure.log');
+    writePlugin(root, 'alfa', { isInstalled: 1, main: mainConShutdown('alfa', log) });
+    writePlugin(root, 'beta', { isInstalled: 1, main: mainConShutdown('beta', log) });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+
+    const esito = await sys.shutdownPlugins({ reason: 'SIGTERM' });
+
+    expect(esito.closed.sort()).toEqual(['alfa', 'beta']);
+    expect(esito.failed).toEqual([]);
+    expect(esito.timedOut).toBe(false);
+    // Il motivo arriva al plugin: senza, un plugin non può distinguere uno
+    // spegnimento da un riavvio.
+    expect(fs.readFileSync(log, 'utf8')).toContain(':SIGTERM');
+  });
+
+  test('l\'ordine è INVERSO al caricamento', async () => {
+    // ⚠ Chi è partito per ultimo si chiude per primo. Non è un vezzo: l'ordine di
+    // caricamento mette una dipendenza PRIMA del suo dipendente, quindi invertirlo
+    // significa che un plugin si chiude mentre ciò di cui ha bisogno è ancora
+    // aperto — un consumatore di dbApi può fare la sua ultima scrittura prima che
+    // dbApi chiuda le connessioni.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'ordine.log');
+    writePlugin(root, 'primo', { isInstalled: 1, weight: -10, main: mainConShutdown('primo', log) });
+    writePlugin(root, 'secondo', { isInstalled: 1, weight: 0, main: mainConShutdown('secondo', log) });
+    writePlugin(root, 'terzo', { isInstalled: 1, weight: 10, main: mainConShutdown('terzo', log) });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+    await sys.shutdownPlugins({ reason: 'test' });
+
+    const righe = fs.readFileSync(log, 'utf8').trim().split('\n').map((r) => r.split(':')[0]);
+    expect(righe).toEqual(['terzo', 'secondo', 'primo']);
+  });
+
+  test('un plugin SENZA shutdownPlugin viene saltato, senza errore', async () => {
+    // La stragrande maggioranza dei plugin non ha nulla da chiudere: la funzione
+    // è opzionale, come tutte le altre del contratto.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'misti.log');
+    writePlugin(root, 'conChiusura', { isInstalled: 1, main: mainConShutdown('conChiusura', log) });
+    writePlugin(root, 'senzaChiusura', { isInstalled: 1 });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+    const esito = await sys.shutdownPlugins();
+
+    expect(esito.closed).toEqual(['conChiusura']);
+    expect(esito.failed).toEqual([]);
+  });
+
+  test('un plugin che LANCIA non ferma gli altri — fail-soft', async () => {
+    // In chiusura il danno peggiore è fermarsi a metà dell'elenco: gli altri
+    // resterebbero non chiusi, cioè con i loro dati non salvati.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'failsoft.log');
+    writePlugin(root, 'buono', { isInstalled: 1, weight: -10, main: mainConShutdown('buono', log) });
+    writePlugin(root, 'rotto', { isInstalled: 1, weight: 10, main: mainConShutdown('rotto', log, { lancia: true }) });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+    const esito = await sys.shutdownPlugins();
+
+    // `rotto` si chiude per primo (weight maggiore = caricato dopo = chiuso prima)
+    // e fallisce; `buono` deve essere stato chiuso lo stesso.
+    expect(esito.closed).toEqual(['buono']);
+    expect(esito.failed).toHaveLength(1);
+    expect(esito.failed[0].plugin).toBe('rotto');
+    expect(esito.failed[0].error).toMatch(/chiusura fallita di proposito/);
+  });
+
+  test('il timeout NON blocca lo spegnimento, e NOMINA chi non ha fatto in tempo', async () => {
+    // ⚠ Un plugin appeso non deve impedire lo spegnimento: un servizio che non
+    // risponde al segnale viene UCCISO dal supervisore, producendo proprio
+    // l'interruzione brutale che tutto questo evita. E il nome serve: senza, un
+    // riavvio lento resterebbe inspiegabile.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'lento.log');
+    writePlugin(root, 'lentissimo', { isInstalled: 1, main: mainConShutdown('lentissimo', log, { ritardoMs: 300 }) });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+
+    const inizio = Date.now();
+    const esito = await sys.shutdownPlugins({ timeoutMs: 60 });
+    const durata = Date.now() - inizio;
+
+    expect(esito.timedOut).toBe(true);
+    expect(esito.pending).toEqual(['lentissimo']);   // ← il nome, non solo il numero
+    expect(durata).toBeLessThan(200);                // non ha atteso i 300ms del plugin
+
+    // La chiusura PROSEGUE in sottofondo anche dopo il timeout: è voluto — il
+    // plugin può ancora finire di salvare mentre il processo si spegne. Qui la si
+    // lascia concludere, altrimenti jest segnala un log « dopo la fine del test ».
+    await new Promise((r) => setTimeout(r, 350));
+  });
+
+  test('senza plugin caricati non inventa nulla', async () => {
+    const root = makePluginsRoot();
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+    await expect(sys.shutdownPlugins()).resolves
+      .toEqual({ closed: [], failed: [], timedOut: false, pending: [] });
+  });
+
+  test('il limite di tempo è COMPLESSIVO, non per plugin', async () => {
+    // Decisione del maintainer: un numero solo per tutta la chiusura, lo stesso
+    // `shutdownTimeout` che governa i server. Tre plugin da 40ms con un limite di
+    // 60ms devono scadere, non avere 60ms ciascuno.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'complessivo.log');
+    for (const [i, nome] of ['uno', 'due', 'tre'].entries()) {
+      writePlugin(root, nome, { isInstalled: 1, weight: i, main: mainConShutdown(nome, log, { ritardoMs: 40 }) });
+    }
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+
+    const esito = await sys.shutdownPlugins({ timeoutMs: 60 });
+    expect(esito.timedOut).toBe(true);
+    expect(esito.closed.length).toBeLessThan(3);
+
+    // Come sopra: si lascia finire ciò che prosegue in sottofondo.
+    await new Promise((r) => setTimeout(r, 200));
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// CENSIMENTO: nessun plugin si registra DA SÉ sui segnali di spegnimento
+// ═════════════════════════════════════════════════════════════════════════════
+//
+// LA CLASSE: **ogni plugin del repository che vuole fare qualcosa allo
+// spegnimento**. La domanda che la individua — « perché questo plugin e non i suoi
+// fratelli? » — ha una risposta sola: perché fino alla v3.69.0 NON C'ERA un posto
+// dove metterlo, quindi chiunque ne avesse bisogno se l'è montato da sé. Sei
+// sottosistemi, indipendentemente, con lo stesso gesto.
+//
+// Ora il posto c'è. Senza questo censimento, fra sei mesi saremmo punto e a capo:
+// un plugin nuovo scriverebbe `process.on('SIGTERM')` perché è la cosa che si trova
+// per prima cercando in rete, e nessun test se ne accorgerebbe.
+describe('censimento: la chiusura passa da shutdownPlugin, non da process.on', () => {
+  const PLUGINS_DIR = path.join(__dirname, '..', '..', 'plugins');
+
+  /**
+   * ESENZIONI DICHIARATE, con la loro ragione.
+   *
+   * ⚠ VUOTA DALLA FASE 2 (v3.71.0), e la cosa è notevole: fino a poche ore prima
+   * conteneva **quattro** voci — `analytics`, `rateLimiter`, `sentinel`,
+   * `urlRedirect` — tutte marcate « FASE 2 ». Ora quei quattro plugin passano da
+   * `shutdownPlugin()` e scrivono in modo asincrono, quindi non c'è più nulla da
+   * esentare.
+   *
+   * **È stata la guardia contro le voci morte a dirlo**: il test « ogni esenzione
+   * corrisponde a un plugin che esiste E che si registra davvero » è diventato
+   * rosso appena i quattro sono stati migrati. Senza, quelle quattro righe
+   * sarebbero rimaste lì a dichiarare un lavoro già fatto — e la prossima persona
+   * le avrebbe lette come una decisione ancora valida.
+   */
+  const ESENZIONI = Object.freeze({
+    // 'nomePlugin': 'la ragione per cui questo plugin è escluso dal censimento',
+  });
+
+  /** @returns {Array<{plugin: string, file: string, riga: number, testo: string}>} */
+  const trovaRegistrazioni = () => {
+    const trovate = [];
+    const scorri = (dir, plugin) => {
+      for (const voce of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (voce.name === 'node_modules' || voce.name === 'tests') continue;
+        const assoluto = path.join(dir, voce.name);
+        if (voce.isDirectory()) { scorri(assoluto, plugin); continue; }
+        if (!voce.name.endsWith('.js')) continue;
+        // ⚠ Si guarda il CODICE, non i commenti. La prima stesura contava ogni
+        // riga, e segnalava la riga di `dbApi/main.js` che RACCONTA dove viveva
+        // prima la sua chiusura: un presidio che punisce chi documenta la
+        // correzione è un presidio che si impara a disattivare.
+        const senzaCommenti = fs.readFileSync(assoluto, 'utf8')
+          .replace(/\/\*[\s\S]*?\*\//g, (blocco) => blocco.replace(/[^\n]/g, ' '))
+          .split('\n')
+          .map((riga) => riga.replace(/\/\/.*$/, ''));
+        senzaCommenti.forEach((riga, i) => {
+          // L'INVARIANTE: registrarsi su un segnale di spegnimento. Ancorato al
+          // gesto (`process.on` con SIGTERM/SIGINT), non al nome di una funzione —
+          // un presidio inchiodato alla grafia cade su una correzione corretta.
+          if (/process\.on\(\s*['"]SIG(TERM|INT)['"]/.test(riga)) {
+            trovate.push({
+              plugin,
+              file: path.relative(PLUGINS_DIR, assoluto),
+              riga: i + 1,
+              testo: riga.trim(),
+            });
+          }
+        });
+      }
+    };
+    for (const voce of fs.readdirSync(PLUGINS_DIR, { withFileTypes: true })) {
+      if (voce.isDirectory()) scorri(path.join(PLUGINS_DIR, voce.name), voce.name);
+    }
+    return trovate;
+  };
+
+  test('il censimento guarda davvero dentro i plugin', () => {
+    // La guardia della guardia: una scansione rotta renderebbe tutto verde su un
+    // insieme vuoto.
+    const quantiPlugin = fs.readdirSync(PLUGINS_DIR, { withFileTypes: true })
+      .filter((v) => v.isDirectory()).length;
+    expect(quantiPlugin).toBeGreaterThan(10);
+  });
+
+  test('nessun plugin NON esentato si registra sui segnali di spegnimento', () => {
+    const colpevoli = trovaRegistrazioni()
+      .filter((t) => !Object.prototype.hasOwnProperty.call(ESENZIONI, t.plugin));
+
+    if (colpevoli.length > 0) {
+      throw new Error(
+        `${colpevoli.length} registrazione/i diretta/e su un segnale di spegnimento, `
+        + `fuori dalle esenzioni dichiarate.\n\n`
+        + colpevoli.map((c) => `  plugins/${c.file}:${c.riga}\n      ${c.testo}`).join('\n')
+        + `\n\n`
+        + `  Dalla v3.69.0 il contratto dei plugin ha \`shutdownPlugin(pluginSys,\n`
+        + `  pathPluginFolder, { reason })\`: \`pluginSys.shutdownPlugins()\` lo chiama\n`
+        + `  in ordine INVERSO al caricamento e ne ASPETTA la promessa, quindi una\n`
+        + `  chiusura asincrona funziona davvero — cosa che un process.on() non può\n`
+        + `  garantire, perché gracefulShutdown() esce appena i server sono chiusi.\n\n`
+        + `  Se il plugin è uno dei quattro in migrazione (FASE 2), aggiungilo a\n`
+        + `  ESENZIONI in questo file CON LA SUA RAGIONE.`
+      );
+    }
+  });
+
+  test('ogni esenzione corrisponde a un plugin che esiste E che si registra davvero', () => {
+    // Due marcescenze diverse: un'esenzione per un plugin rimosso, e un'esenzione
+    // per un plugin già migrato — la seconda si legge come una decisione ancora
+    // valida e nasconde che il lavoro è finito.
+    const registrati = new Set(trovaRegistrazioni().map((t) => t.plugin));
+    for (const [plugin, ragione] of Object.entries(ESENZIONI)) {
+      expect(fs.existsSync(path.join(PLUGINS_DIR, plugin))).toBe(true);
+      expect(registrati.has(plugin)).toBe(true);
+      expect(ragione.trim().length).toBeGreaterThan(30);
+    }
+  });
+
+  test('dbApi NON è fra le esenzioni: è migrato', () => {
+    // È la controprova della fase 1. Se dbApi tornasse a registrarsi da sé, questo
+    // test lo direbbe prima del censimento generale.
+    expect(Object.keys(ESENZIONI)).not.toContain('dbApi');
+    const main = fs.readFileSync(path.join(PLUGINS_DIR, 'dbApi', 'main.js'), 'utf8');
+    expect(main).toMatch(/shutdownPlugin,/);
+    // Nessuna registrazione diretta: le occorrenze nel file sono solo nei commenti
+    // che raccontano dove viveva prima.
+    const righeCodice = main.split('\n').filter((r) => !r.trim().startsWith('*') && !r.trim().startsWith('//'));
+    expect(righeCodice.join('\n')).not.toMatch(/process\.on\(\s*['"]SIG/);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// I quattro rilievi della revisione del 15/12/2026 su shutdownPlugins()
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe('shutdownPlugins() — rilievi della revisione', () => {
+  test('gli array restituiti sono COPIE, non riferimenti che continuano a mutare', async () => {
+    // ⚠ RILIEVO 3. Al timeout si restituivano `closed` e `failed` per riferimento,
+    // mentre la chiusura PROSEGUE in sottofondo e continua a riempirli — ed è
+    // voluto che prosegua: un plugin può ancora finire di salvare. Misurato prima
+    // della correzione: al ritorno `closed: []` e `pending: ['lento','dopo']`, e
+    // 250 ms dopo lo STESSO oggetto con `closed: ['lento','dopo']`. Il chiamante
+    // logga subito, quindi affermava il contrario di quello che succedeva.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'copie.log');
+    writePlugin(root, 'lento', { isInstalled: 1, weight: 0, main: mainConShutdown('lento', log, { ritardoMs: 120 }) });
+    writePlugin(root, 'dopoDiLui', { isInstalled: 1, weight: -10, main: mainConShutdown('dopoDiLui', log) });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+
+    const esito = await sys.shutdownPlugins({ timeoutMs: 40 });
+    expect(esito.timedOut).toBe(true);
+    const fotografia = JSON.stringify(esito);
+
+    // Si lascia concludere la chiusura rimasta in sottofondo…
+    await new Promise((r) => setTimeout(r, 250));
+
+    // …e l'oggetto ricevuto NON deve essere cambiato.
+    expect(JSON.stringify(esito)).toBe(fotografia);
+  });
+
+  test('è IDEMPOTENTE: due chiamate non chiudono i plugin due volte', async () => {
+    // ⚠ RILIEVO 4. La protezione viveva solo nel chiamante (`shuttingDown` di
+    // index.js), ma il metodo è pubblico: un secondo percorso di chiusura — il
+    // control plane, un uncaughtException durante la chiusura — avrebbe chiamato
+    // `shutdownPlugin()` due volte su ogni plugin. Un plugin con un flush non
+    // idempotente scriverebbe due volte.
+    const root = makePluginsRoot();
+    const log = path.join(root, 'idem.log');
+    writePlugin(root, 'unaVolta', { isInstalled: 1, main: mainConShutdown('unaVolta', log) });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+
+    const [a, b] = await Promise.all([sys.shutdownPlugins(), sys.shutdownPlugins()]);
+    const terza = await sys.shutdownPlugins();
+
+    // Il plugin è stato chiuso UNA volta sola…
+    const righe = fs.readFileSync(log, 'utf8').trim().split('\n');
+    expect(righe).toHaveLength(1);
+
+    // …e tutti i chiamanti ricevono lo stesso esito, non uno finto.
+    expect(a.closed).toEqual(['unaVolta']);
+    expect(b.closed).toEqual(['unaVolta']);
+    expect(terza.closed).toEqual(['unaVolta']);
+  });
+
+  test('ritorna anche quando OGNI plugin è appeso su una promessa che non si risolve', async () => {
+    // ⚠ RILIEVO 2, nella sua forma osservabile. La causa era `timer.unref()` sul
+    // timer del timeout: un timer unref'd non tiene vivo il processo, quindi con
+    // l'event loop altrimenti vuoto Node usciva DA SOLO, con codice 0, senza che
+    // questa funzione ritornasse mai — exit 0 su un crash, e nessun respawn dove
+    // il respawn era richiesto. Qui si verifica ciò che un test può vedere: che la
+    // funzione RITORNI. Il presidio sull'unref è strutturale, qui sotto.
+    const root = makePluginsRoot();
+    writePlugin(root, 'appeso', {
+      isInstalled: 1,
+      main: `module.exports = {
+  async loadPlugin() {},
+  getRouteArray() { return []; },
+  shutdownPlugin() { return new Promise(() => {}); },
+};
+`,
+    });
+
+    const sys = new pluginSys({ essentialPlugins: [] }, root);
+    await sys.initialize();
+
+    const esito = await sys.shutdownPlugins({ timeoutMs: 50 });
+    expect(esito.timedOut).toBe(true);
+    expect(esito.pending).toEqual(['appeso']);
+    expect(esito.closed).toEqual([]);
+  }, 3000);
+});
+
+describe('presidio strutturale: i timer della chiusura devono tenere vivo il processo', () => {
+  // ⚠ PERCHÉ STRUTTURALE E NON COMPORTAMENTALE. L'effetto di `unref()` — un
+  // processo che esce da solo perché l'event loop risulta vuoto — non è
+  // osservabile dentro jest, che tiene vivo il processo per conto suo. Il difetto
+  // esiste solo nel processo reale, dove nessun test unitario può arrivare.
+  //
+  // Ancorato all'INVARIANTE (« il timer che misura il limite della chiusura non è
+  // unref'd ») e non alla grafia: si legge il sorgente, si isola la funzione, e si
+  // guarda se contiene un unref. Una rinomina della variabile non lo rompe.
+
+  /**
+   * Estrae il CORPO di un metodo, contando le graffe.
+   *
+   * ⚠ La prima stesura prendeva il primo `{` dopo la firma — che per
+   * `#runShutdownPlugins({ timeoutMs, reason })` è la graffa dei **parametri
+   * destrutturati**, non quella del corpo: il conteggio si chiudeva subito e il
+   * presidio guardava tre parole invece di sessanta righe. **La mutazione l'ha
+   * scoperto**: rimettendo l'`unref()` il test restava verde. Ora si parte dalla
+   * `)` che chiude i parametri.
+   */
+  const leggiFunzione = (sorgente, firma) => {
+    const inizio = sorgente.indexOf(firma);
+    if (inizio === -1) return null;
+
+    // Si salta la lista dei parametri contando le TONDE, così una graffa di
+    // destrutturazione non viene scambiata per l'inizio del corpo.
+    let tonde = 0;
+    let i = sorgente.indexOf('(', inizio);
+    for (; i < sorgente.length; i += 1) {
+      if (sorgente[i] === '(') tonde += 1;
+      else if (sorgente[i] === ')') { tonde -= 1; if (tonde === 0) { i += 1; break; } }
+    }
+
+    let profondita = 0;
+    i = sorgente.indexOf('{', i);
+    const partenza = i;
+    for (; i < sorgente.length; i += 1) {
+      if (sorgente[i] === '{') profondita += 1;
+      else if (sorgente[i] === '}') { profondita -= 1; if (profondita === 0) break; }
+    }
+    return sorgente.slice(partenza, i + 1);
+  };
+
+  test('il timeout di #runShutdownPlugins NON è unref\'d', () => {
+    const sorgente = fs.readFileSync(path.join(__dirname, '..', '..', 'core', 'pluginSys.js'), 'utf8');
+    const corpo = leggiFunzione(sorgente, 'async #runShutdownPlugins(');
+    expect(corpo).toBeTruthy();
+    // ⚠ La guardia della guardia: un corpo di tre parole significa che
+    // l'estrazione ha preso i parametri invece del corpo, e il presidio
+    // guarderebbe nel posto sbagliato dichiarandosi verde. È successo.
+    expect(corpo.length).toBeGreaterThan(400);
+    expect(corpo).toContain('setTimeout');
+    expect(corpo).toContain('Promise.race');
+    // Nel corpo ci sono i commenti che SPIEGANO perché non c'è: si guarda il
+    // codice, non la prosa.
+    const codice = corpo
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('\n').map((r) => r.replace(/\/\/.*$/, '')).join('\n');
+
+    if (/\.unref\s*\(/.test(codice)) {
+      throw new Error(
+        'Il timer del limite di chiusura in `#runShutdownPlugins()` è unref\'d.\n'
+        + '  file: core/pluginSys.js\n\n'
+        + '  Un timer unref\'d NON tiene vivo il processo: se tutti i plugin fossero\n'
+        + '  appesi su promesse prive di handle attivi, l\'event loop risulterebbe\n'
+        + '  vuoto e Node uscirebbe DA SOLO, con codice 0, senza che\n'
+        + '  shutdownPlugins() ritorni mai — quindi exit 0 su un crash, e nessun\n'
+        + '  respawn dove il respawn era richiesto. Misurato: 0,03 secondi.\n\n'
+        + '  Durante una chiusura questo timer DEVE trattenere il processo: è il\n'
+        + '  contrario del caso di writeTracker.drain(), da cui il pattern proveniva.'
+      );
+    }
+  });
+
+  test('index.js disarma il forceExit DOPO la chiusura dei plugin, non prima', () => {
+    // ⚠ RILIEVO 1. `clearTimeout(forceExit)` stava nei callback dei server, cioè
+    // PRIMA che l'attesa dei plugin cominciasse: durante quell'attesa non c'era
+    // più alcuna rete di sicurezza, e il commento dichiarava il contrario.
+    const sorgente = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
+
+    // L'invariante: nei due punti in cui si passa alla chiusura dei plugin, il
+    // forceExit non viene cancellato.
+    const righe = sorgente.split('\n').map((r) => r.replace(/\/\/.*$/, ''));
+    righe.forEach((riga, i) => {
+      if (/closePluginsThenFinalize\(normalExitCode\)/.test(riga)) {
+        const precedenti = righe.slice(Math.max(0, i - 3), i).join('\n');
+        if (/clearTimeout\(forceExit\)/.test(precedenti)) {
+          throw new Error(
+            `index.js:${i + 1} — il forceExit viene disarmato PRIMA di passare alla\n`
+            + `chiusura dei plugin, quindi l'attesa resta senza rete di sicurezza.\n`
+            + `A cancellarlo deve essere closePluginsThenFinalize() quando ha finito.`
+          );
+        }
+      }
+    });
+
+    // E la controprova: il clearTimeout deve stare dentro closePluginsThenFinalize.
+    const corpo = sorgente.slice(
+      sorgente.indexOf('const closePluginsThenFinalize'),
+      sorgente.indexOf('const finalize =')
+    );
+    expect(corpo).toMatch(/clearTimeout\(forceExit\)/);
+  });
+
+  test('finalize() di index.js è protetta contro la doppia chiamata', () => {
+    // Il forceExit resta armato durante l'attesa dei plugin: se scatta chiama
+    // finalize(1), e quando poi i plugin finiscono il `finally` la chiamerebbe una
+    // seconda volta. Con process.exit() vince la prima, ma nel RESPAWN un secondo
+    // selfRespawn() avvierebbe DUE processi.
+    const sorgente = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
+    const corpo = sorgente.slice(
+      sorgente.indexOf('const finalize = (exitCode) => {'),
+      sorgente.indexOf('const forceExit = setTimeout(')
+    );
+    expect(corpo).toMatch(/if \(finalized\) return;/);
+    expect(corpo).toMatch(/finalized = true;/);
+  });
+});

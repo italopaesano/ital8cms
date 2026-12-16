@@ -39,20 +39,25 @@ class BufferManager {
     /** @type {NodeJS.Timeout|null} */
     this.flushTimer = null;
 
-    /** @type {boolean} Evita la registrazione multipla degli handler di shutdown */
-    this.shutdownRegistered = false;
-
-    /** @type {Function|null} Riferimento agli handler per poterli rimuovere */
-    this._onShutdown = null;
+    /**
+     * L'ultimo flush ACCODATO, per poterlo attendere.
+     *
+     * ⚠ Con il flush asincrono, `flush()` che trova il buffer vuoto non ha nulla
+     * di nuovo da scrivere — ma un flush precedente può essere ancora in volo.
+     * Ritornando subito, `shutdown()` e `flushNow()` non garantirebbero niente:
+     * ora si restituisce la promessa di quel flush, e l'attesa è reale.
+     *
+     * @type {Promise<void>}
+     */
+    this._lastFlush = Promise.resolve();
   }
 
   /**
-   * Avvia il flush timer e registra gli handler SIGTERM/SIGINT.
+   * Avvia il flush timer.
    * Deve essere chiamato una volta sola dopo la creazione dell'istanza.
    */
   init() {
     this._startFlushTimer();
-    this._registerShutdownHandlers();
     console.log(
       `${LOG_PREFIX} Buffer inizializzato (flush: ${
         this.flushIntervalSeconds <= 0 ? 'immediato' : `ogni ${this.flushIntervalSeconds}s`
@@ -70,7 +75,9 @@ class BufferManager {
     this.buffer.push(event);
 
     if (this.flushIntervalSeconds <= 0) {
-      this.flush();
+      // Fire-and-forget: `push()` è chiamata dal middleware su ogni richiesta e
+      // NON deve attendere il disco. La coda garantisce comunque l'ordine.
+      this.flush().catch(() => { /* già registrato in writeEvents */ });
     }
   }
 
@@ -78,35 +85,42 @@ class BufferManager {
    * Scrive tutti gli eventi accumulati su disco e svuota il buffer.
    * Operazione idempotente: se il buffer è vuoto non fa nulla.
    */
-  flush() {
-    if (this.buffer.length === 0) return;
+  async flush() {
+    // Niente da scrivere: si attende comunque il flush eventualmente ancora in
+    // volo, così questa chiamata è una BARRIERA e non un no-op.
+    if (this.buffer.length === 0) return this._lastFlush;
 
     // Svuota il buffer atomicamente prima di scrivere
     // (evita race condition se push() viene chiamato durante la scrittura)
     const toWrite = this.buffer.splice(0);
-    writeEvents(this.dataDir, this.rotationMode, toWrite);
+    this._lastFlush = writeEvents(this.dataDir, this.rotationMode, toWrite);
+    return this._lastFlush;
   }
 
   /**
    * Termina il buffer in modo pulito:
    *   1. Ferma il timer periodico
    *   2. Esegue un flush finale (nessun evento perso)
-   *   3. Rimuove gli handler SIGTERM/SIGINT
+   *
+   * ⚠ Chiamata da `shutdownPlugin()` del plugin (fase 2, v3.71.0), non più da un
+   * `process.on('SIGTERM')` montato qui dentro: `pluginSys.shutdownPlugins()` la
+   * ATTENDE, quindi un flush asincrono funziona davvero.
    */
-  shutdown() {
+  async shutdown() {
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
 
     const pending = this.buffer.length;
-    this.flush();
+    // ⚠ ATTESO: è il flush finale, e chi lo chiama (`shutdownPlugin()` del
+    // plugin) deve poter garantire che gli eventi siano su disco prima che il
+    // processo esca.
+    await this.flush();
 
     if (pending > 0) {
       console.log(`${LOG_PREFIX} Flush finale: ${pending} eventi scritti su disco`);
     }
-
-    this._removeShutdownHandlers();
   }
 
   /**
@@ -129,7 +143,9 @@ class BufferManager {
     if (this.flushIntervalSeconds <= 0) return;
 
     this.flushTimer = setInterval(() => {
-      this.flush();
+      // `.catch()`: una unhandled rejection arriverebbe a processSafetyNet e
+      // farebbe USCIRE il processo. L'errore è già registrato in writeEvents.
+      this.flush().catch(() => {});
     }, this.flushIntervalSeconds * 1000);
 
     // .unref() permette al processo di terminare normalmente anche con il timer attivo
@@ -138,34 +154,13 @@ class BufferManager {
     }
   }
 
-  /**
-   * Registra gli handler per graceful shutdown.
-   * Garantisce che nessun evento venga perso in caso di SIGTERM (es. pm2 restart)
-   * o SIGINT (es. Ctrl+C in sviluppo).
-   */
-  _registerShutdownHandlers() {
-    if (this.shutdownRegistered) return;
-    this.shutdownRegistered = true;
-
-    this._onShutdown = () => {
-      this.shutdown();
-    };
-
-    process.on('SIGTERM', this._onShutdown);
-    process.on('SIGINT',  this._onShutdown);
-  }
-
-  /**
-   * Rimuove gli handler di shutdown (utile in test per evitare listener multipli).
-   */
-  _removeShutdownHandlers() {
-    if (this._onShutdown) {
-      process.removeListener('SIGTERM', this._onShutdown);
-      process.removeListener('SIGINT',  this._onShutdown);
-      this._onShutdown = null;
-      this.shutdownRegistered = false;
-    }
-  }
+  // ⚠ GLI HANDLER DI SEGNALE NON CI SONO PIÙ (fase 2, v3.71.0). Garantivano che
+  // nessun evento andasse perso su SIGTERM (pm2 restart) o SIGINT (Ctrl+C), e
+  // funzionavano solo perché il flush era SINCRONO: un handler sincrono gira tutto
+  // d'un fiato prima che il processo esca. Ora la chiusura passa da
+  // `shutdownPlugin()` del plugin, che `pluginSys` chiama e ATTENDE — quindi la
+  // stessa garanzia vale con un flush asincrono, che non blocca il processo a ogni
+  // intervallo (qui: ogni 2 secondi di default).
 }
 
 module.exports = BufferManager;

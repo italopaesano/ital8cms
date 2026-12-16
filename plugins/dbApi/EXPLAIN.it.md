@@ -295,23 +295,21 @@ Tre dettagli che sono decisioni:
 > `core/json5UpdateQueue.js` (`REVIEW.md` → B7): non è un lock distribuito e non
 > pretende di esserlo.
 
-> ⚠️ **E soprattutto: questa attesa NON trattiene il processo.** Trovato in
-> revisione. `gracefulShutdown()` di `index.js` chiama `process.exit()` non appena
-> i server HTTP si sono chiusi, e **non attende nessun plugin**: il nostro handler
-> gira in parallelo e viene troncato. Il gancio che servirebbe — uno shutdown dei
-> plugin coordinato da `pluginSys` — non esiste nel core, ed è già un lavoro aperto
-> (`TODO.md` §8).
+> ✅ **L'attesa ora trattiene davvero il processo** *(dalla v3.69.0)*. Fino a
+> quella versione no: `gracefulShutdown()` di `index.js` chiamava `process.exit()`
+> appena i server HTTP si erano chiusi, senza attendere nessun plugin, e questo
+> handler — allora montato su `process.on('SIGTERM')` dal plugin stesso — veniva
+> **troncato**. Il log prometteva un'attesa che il processo non faceva.
 >
-> Il messaggio di log dice quindi ciò che è vero e non ciò che vorremmo: la prima
-> stesura prometteva un'attesa che il processo non fa, cioè la stessa forma di
-> difetto — una promessa scritta che il codice non mantiene — che questo progetto
-> si porta dietro in più punti.
+> `dbApi` è stato il **movente** del gancio che ora esiste nel contratto:
+> `shutdownPlugin(pluginSys, pathPluginFolder, { reason })`, che
+> `pluginSys.shutdownPlugins()` chiama in ordine inverso al caricamento e di cui
+> **aspetta la promessa**. Era l'unico plugin del repository con una chiusura
+> **asincrona**, perché attendere una scrittura su un database di rete in modo
+> sincrono non si può fare — e il contratto non aveva posto per metterla.
 >
-> **Quanto grande sia il rischio, misurato: su SQLite nessuno.** Tutte le
-> operazioni passano dalla coda e il motore è sincrono, quindi `process.exit()` non
-> può tagliare una scrittura a metà. Su PostgreSQL e MariaDB una query è davvero
-> asincrona — ma lì il motore ha le proprie transazioni, e una scrittura troncata
-> viene disfatta dal server.
+> Il limite di tempo è `shutdownTimeout`, **complessivo** per tutti i plugin: allo
+> scadere il CMS procede, e questo handler dichiara quante scritture restano.
 
 ---
 

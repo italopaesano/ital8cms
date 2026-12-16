@@ -49,47 +49,37 @@
 'use strict';
 
 const loadJson5 = require('./loadJson5');
+const { createWriteQueue } = require('./writeQueue');
 const saveJson5 = require('./saveJson5');
 const path = require('path');
 
 /**
- * Una coda per file: `{ tail, pending }`.
+ * La coda di QUESTO modulo, con la sua Map tutta sua.
  *
- * La chiave è il path ASSOLUTO risolto — due chiamanti che nominano lo stesso
- * file in modi diversi devono finire nella stessa coda, altrimenti la
- * serializzazione è un'illusione. `pending` serve solo a liberare la voce quando
- * l'ultimo accodato ha finito: senza, la Map crescerebbe di un'entry per ogni
- * file mai toccato e non la libererebbe mai.
+ * ⚠ ISTANZA PROPRIA, non condivisa, e il motivo è `pendingQueueCount()` qui
+ * sotto: la usa `idleWatch` **in produzione** per vietare un riavvio non
+ * presidiato, quindi deve continuare a contare esattamente ciò che contava —
+ * le scritture di file `.json5`, non i flush dei plugin.
+ *
+ * La logica è stata estratta in `core/writeQueue.js` quando la fase 2 dello
+ * shutdown ne avrebbe richiesta una **terza** copia: la regola del progetto è che
+ * a quel punto si promuove invece di ricopiare.
  */
-const queues = new Map();
+const queue = createWriteQueue({ normalizeKey: (filePath) => path.resolve(filePath) });
 
 /**
  * Esegue `task` quando il file è libero, e lascia la coda pulita in ogni caso.
+ *
+ * La chiave è il path ASSOLUTO risolto — due chiamanti che nominano lo stesso
+ * file in modi diversi devono finire nella stessa coda, altrimenti la
+ * serializzazione è un'illusione.
  *
  * @param {string} filePath
  * @param {Function} task
  * @returns {Promise<*>} il valore restituito da `task`
  */
 function enqueue(filePath, task) {
-  const key = path.resolve(filePath);
-  const entry = queues.get(key) || { tail: Promise.resolve(), pending: 0 };
-  entry.pending += 1;
-  queues.set(key, entry);
-
-  // Si parte sia che il precedente sia riuscito sia che abbia fallito: un
-  // mutatore che lancia NON deve bloccare la coda per sempre.
-  const run = () => task();
-  const current = entry.tail.then(run, run);
-
-  // La coda tiene una promessa che non rigetta mai: un rigetto non gestito
-  // arriverebbe a `unhandledRejection` → processSafetyNet → uscita del processo.
-  entry.tail = current.then(() => {}, () => {});
-  entry.tail.then(() => {
-    entry.pending -= 1;
-    if (entry.pending === 0 && queues.get(key) === entry) queues.delete(key);
-  });
-
-  return current;
+  return queue.enqueue(filePath, task);
 }
 
 /**
@@ -154,7 +144,7 @@ function writeJson5Serialized(filePath, data) {
  * lettura pura: non alloca, non muta, non può lanciare.
  */
 function pendingQueueCount() {
-  return queues.size;
+  return queue.pendingCount();
 }
 
 module.exports = { updateJson5Serialized, writeJson5Serialized, pendingQueueCount };

@@ -411,6 +411,15 @@ describe('adminUrlRedirect — impostazioni', () => {
 
     await mw(createCtxMock({ method: 'GET', path: '/vecchia' }), async () => {});
 
+    // ⚠ Dalla FASE 2 (v3.71.0) il flush è ASINCRONO: con
+    // `hitCounterFlushInterval: 0` il dato arriva su disco, ma un tick dopo, non
+    // nello stesso giro di event loop. `recordHit` è chiamata dal middleware su
+    // ogni richiesta e NON deve attendere il disco — era il motivo della
+    // conversione, perché prima `writeFileSync` bloccava l'intero processo a ogni
+    // redirect. Chi deve rileggere il file subito dopo passa da `flushNow()`,
+    // come fa la GUI admin (stesso nome e ruolo di `analytics.flushNow()`).
+    await servizio.getObjectToShareToOthersPlugin('test', null, cartellaServizio).flushNow();
+
     // Scritto SUBITO (flush immediato), non al prossimo tick da 30s: l'hit
     // precedente (non ancora flushato) e questo fanno 2.
     expect(loadJson5(hitFile)['/vecchia'].hitCount).toBe(2);

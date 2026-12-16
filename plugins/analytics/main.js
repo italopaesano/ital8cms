@@ -181,6 +181,30 @@ module.exports = {
   },
 
   /**
+   * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
+   * (fase 2, v3.71.0).
+   *
+   * ⚠ DOVE VIVEVA PRIMA. `lib/bufferManager.js` montava da sé
+   * `process.on('SIGTERM')`, perché il contratto dei plugin non aveva una
+   * funzione di chiusura. Reggeva solo perché il flush era **sincrono**
+   * (`appendFileSync`): un handler sincrono gira tutto d'un fiato prima che il
+   * processo esca. Ma quel flush gira anche **a regime, ogni 2 secondi di
+   * default**, e lì una scrittura sincrona blocca l'intero processo.
+   *
+   * ⚠ L'append asincrono passa da una CODA (`lib/fileManager.js`), ma non per la
+   * ragione che sembra: sotto `PIPE_BUF` (4096 byte) una write in `O_APPEND` è
+   * atomica anche in asincrono, quindi **nessuna riga può spezzarsi**. Quello che
+   * la coda garantisce è che i chunk di uno stesso flush restino **contigui**, cioè
+   * che il file conservi l'ordine cronologico degli eventi.
+   *
+   * @returns {Promise<void>}
+   */
+  async shutdownPlugin() {
+    if (!bufferManager) return;
+    await bufferManager.shutdown();
+  },
+
+  /**
    * Espone l'API analytics agli altri plugin (principalmente adminAnalytics).
    *
    * Utilizzo:
@@ -211,8 +235,11 @@ module.exports = {
        * Forza un flush immediato del buffer su disco.
        * Utile per adminAnalytics prima di leggere i dati aggiornati.
        */
-      flushNow: () => {
-        if (bufferManager) bufferManager.flush();
+      // ⚠ ASINCRONA dalla fase 2 (v3.71.0): il flush passa da una coda di
+      // scrittura e va atteso, altrimenti chi rilegge i file subito dopo trova lo
+      // stato di PRIMA. Chi la chiama deve usare `await`.
+      flushNow: async () => {
+        if (bufferManager) await bufferManager.flush();
       },
 
       /**

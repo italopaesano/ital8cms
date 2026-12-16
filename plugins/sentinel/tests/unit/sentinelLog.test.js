@@ -96,10 +96,10 @@ describe('batchLines — raggruppare senza perdere l atomicità', () => {
 });
 
 describe('flush — il file risultante è identico, il numero di write no', () => {
-  test('scrive tutte le righe come JSONL valido', () => {
+  test('scrive tutte le righe come JSONL valido', async () => {
     const log = new SentinelLog(dataDir, { flushIntervalSeconds: 0 }, {});
     for (let i = 0; i < 250; i++) log.append({ n: i, path: `/p${i}` });
-    log.flush();
+    await log.flush();
 
     const file = fs.readdirSync(dataDir).find((f) => f.endsWith('.jsonl'));
     const rows = fs.readFileSync(path.join(dataDir, file), 'utf8')
@@ -110,12 +110,16 @@ describe('flush — il file risultante è identico, il numero di write no', () =
     expect(rows[249].path).toBe('/p249');
   });
 
-  test('molti eventi costano molte meno write che eventi', () => {
+  test('molti eventi costano molte meno write che eventi', async () => {
     const log = new SentinelLog(dataDir, { flushIntervalSeconds: 60 }, {});
     for (let i = 0; i < 1000; i++) log.append({ n: i, ruleName: 'php-probe' });
 
-    const spy = jest.spyOn(fs, 'appendFileSync');
-    log.flush();
+    // ⚠ `fs.promises.appendFile`, non più `fs.appendFileSync` (fase 2, v3.71.0):
+    // la scrittura è asincrona e passa da una coda, che tiene TUTTI i chunk di un
+    // flush nello stesso turno — così la proprietà che questo test misura (poche
+    // write per molti eventi) resta vera e le righe non si mescolano.
+    const spy = jest.spyOn(fs.promises, 'appendFile');
+    await log.flush();
     const writes = spy.mock.calls.length;
     spy.mockRestore();
 
@@ -125,17 +129,24 @@ describe('flush — il file risultante è identico, il numero di write no', () =
     expect(writes).toBeGreaterThan(0);
   });
 
-  test('il buffer si svuota anche quando la scrittura fallisce', () => {
+  test('il buffer si svuota anche quando la scrittura fallisce', async () => {
     // Fail-soft: gli eventi si perdono, la memoria no. Un buffer che ricresce
     // ad ogni tentativo fallito sarebbe il modo di far cadere il processo
     // proprio mentre il disco è già in difficoltà.
     const log = new SentinelLog(dataDir, { flushIntervalSeconds: 60 }, {});
     log.append({ n: 1 });
 
-    const spy = jest.spyOn(fs, 'appendFileSync').mockImplementation(() => {
-      throw new Error('EROFS');
-    });
-    log.flush();
+    // ⚠ IL MOCK ERA RIMASTO SU `fs.appendFileSync`, che il codice NON CHIAMA PIÙ
+    // dalla fase 2 (v3.71.0). Un mock su una funzione che nessuno invoca **non
+    // fallisce**: il test passava sul percorso felice, e l'invariante fail-soft —
+    // il buffer si svuota anche quando la scrittura fallisce — non era più
+    // verificata. È un presidio che si credeva vivo ed era muto.
+    const spy = jest.spyOn(fs.promises, 'appendFile').mockRejectedValue(new Error('EROFS'));
+    await log.flush();
+
+    // La controprova che il mock MORDE davvero: se il codice tornasse a una
+    // funzione diversa, questa riga direbbe che la scrittura non è stata tentata.
+    expect(spy).toHaveBeenCalled();
     spy.mockRestore();
 
     expect(log.pendingSize()).toBe(0);

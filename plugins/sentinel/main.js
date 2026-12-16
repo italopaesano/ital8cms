@@ -90,7 +90,6 @@ let dropDegraded = 0;   // quante volte è degradato a blocco per via del proxy
 let sweepTimer = null;
 let censusSaveTimer = null;
 let gateState = 'running';
-let shutdownHooksInstalled = false;
 
 let pluginSysRef = null;
 
@@ -1244,11 +1243,9 @@ module.exports = {
     // gli handler: una seconda registrazione ne aggiungerebbe un secondo che fa
     // esattamente lo stesso lavoro, e l'avviso di MaxListeners arriverebbe da
     // sentinel per conto di tutto il processo.
-    if (!shutdownHooksInstalled) {
-      process.on('SIGTERM', persistAll);
-      process.on('SIGINT', persistAll);
-      shutdownHooksInstalled = true;
-    }
+    // ⚠ GLI HANDLER DI SEGNALE NON CI SONO PIÙ (fase 2, v3.71.0): `persistAll()`
+    // è ora il corpo di `shutdownPlugin()`, che `pluginSys.shutdownPlugins()`
+    // chiama e ATTENDE. Prima reggeva solo perché ogni salvataggio era sincrono.
 
     const modeLabel = custom.mode === 'enforce' ? 'ENFORCE' : 'monitor (osservazione)';
     log('info',
@@ -1290,6 +1287,25 @@ module.exports = {
     return [
       { path: resolveDataDir(folder, conf), purpose: 'sentinel event log and aggregates (JSONL + JSON5)' },
     ];
+  },
+
+  /**
+   * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
+   * (fase 2, v3.71.0).
+   *
+   * ⚠ DOVE VIVEVA PRIMA. `main.js` montava `process.on('SIGTERM', persistAll)` e
+   * `lib/sentinelLog.js` ne montava altri due per conto suo, perché il contratto
+   * dei plugin non aveva una funzione di chiusura. Reggeva solo perché ogni
+   * salvataggio era **sincrono** (`appendFileSync`): un handler sincrono gira
+   * tutto d'un fiato prima che il processo esca. Ma il flush del log gira anche
+   * **a regime, ogni secondo di default**, e sotto attacco accumula migliaia di
+   * eventi: lì una scrittura sincrona costa sull'event loop, cioè sul tempo di
+   * risposta di tutto il sito — che è esattamente ciò che un attacco cerca.
+   *
+   * @returns {Promise<void>}
+   */
+  async shutdownPlugin() {
+    await persistAll();
   },
 
   /**
@@ -1491,8 +1507,12 @@ module.exports = {
       // ── Ricarica a caldo ──
       reloadRules,
       reloadConfig,
-      flushNow: () => {
-        if (sentinelLog) sentinelLog.flush();
+      // ⚠ ASINCRONA dalla fase 2 (v3.71.0): `sentinelLog.flush()` passa da una coda
+      // di scrittura e va ATTESA, altrimenti chi chiama riceve `undefined` e crede
+      // che il flush sia concluso — `adminSentinel` rispondeva `flushed: true` su
+      // una write ancora accodata, e chi rileggeva il log trovava lo stato di prima.
+      flushNow: async () => {
+        if (sentinelLog) await sentinelLog.flush();
         if (fingerprintCensus) fingerprintCensus.save();
         if (outcomeCensus) outcomeCensus.save();
         if (hitCounter) hitCounter.save();
@@ -1509,8 +1529,18 @@ function resolveDataDir(folder, conf) {
   return path.resolve(folder, (conf && conf.dataPath) || './data');
 }
 
-/** Salvataggio finale allo spegnimento: nessun dato perso su un riavvio pulito. */
-function persistAll() {
+/**
+ * Salvataggio finale allo spegnimento: nessun dato perso su un riavvio pulito.
+ *
+ * ⚠ ASINCRONA dalla fase 2 (v3.71.0), e ATTESA da `pluginSys.shutdownPlugins()`
+ * attraverso `shutdownPlugin()`. Il flush del log passa ora da una coda di
+ * scrittura, quindi va atteso: senza, il processo uscirebbe prima che le ultime
+ * righe siano su disco — e quelle righe sono il registro che serve a ricostruire
+ * un attacco.
+ *
+ * @returns {Promise<void>}
+ */
+async function persistAll() {
   try {
     // PRIMA di tutto il resto: `gracefulShutdown` aspetta che le connessioni
     // finiscano, e un tarpit da trenta secondi trasformerebbe un riavvio in
@@ -1519,10 +1549,24 @@ function persistAll() {
       const troncate = tarpit.abortAll();
       if (troncate > 0) log('info', `spegnimento: ${troncate} connessione/i trattenute troncate`);
     }
-    if (sentinelLog) sentinelLog.flush();
+    // ⚠ I TIMER PRIMA DI TUTTO. `sweepTimer` e `censusSaveTimer` girano per conto
+    // loro: lasciarli vivi mentre si salva significa che possono modificare lo
+    // stato DOPO il salvataggio finale — e quella modifica andrebbe persa, con
+    // l'aggravante di risultare « salvata ». La prima stesura di
+    // `shutdownPlugin()` non ne fermava nessuno.
+    if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+    if (censusSaveTimer) { clearInterval(censusSaveTimer); censusSaveTimer = null; }
+
+    // ⚠ `shutdown()` e non `flush()`: ferma il timer di flush del log E attende la
+    // scrittura. La prima stesura chiamava solo `flush()`, quindi
+    // `SentinelLog.shutdown()` restava SENZA CHIAMANTI — mentre il suo JSDoc
+    // dichiarava « chiamata da shutdownPlugin() del plugin ». Una promessa scritta
+    // che il codice non manteneva, cioè esattamente la classe di difetto che
+    // questo intervento è nato per chiudere.
+    if (sentinelLog) await sentinelLog.shutdown();
     if (fingerprintCensus) fingerprintCensus.save();
     if (outcomeCensus) outcomeCensus.save();
-    if (hitCounter) hitCounter.shutdown();
+    if (hitCounter) await hitCounter.shutdown();
   } catch (_err) {
     // fail-soft: siamo in chiusura, un errore qui non deve impedire l'uscita
   }

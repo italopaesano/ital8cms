@@ -628,15 +628,72 @@ async function uninstallPlugin(pluginSys, pathPluginFolder) {
 }
 ```
 
+### `shutdownPlugin()` — la chiusura ordinata *(v3.69.0)*
+
+L'opposto esatto di `loadPlugin()`, e l'ultima funzione arrivata nel contratto.
+
+```js
+async function shutdownPlugin(pluginSys, pathPluginFolder, { reason }) {
+  // `reason` è il segnale o il motivo: 'SIGTERM', 'SIGINT', 'fatal-error', …
+  await flushDeiDatiInSospeso();
+  await chiudiLeConnessioni();
+}
+```
+
+**Chi la chiama, e quando.** `pluginSys.shutdownPlugins()`, invocata da
+`gracefulShutdown()` di `index.js` **dopo** aver chiuso i server HTTP e **prima**
+di uscire. Dopo i server, perché così nessuna richiesta nuova può cominciare una
+scrittura mentre i plugin salvano — e `server.close()` attende da sé quelle già in
+corso. Vale anche per il **respawn**: l'istanza nuova parte subito dopo, e senza
+l'attesa troverebbe file scritti a metà.
+
+**L'ordine è l'inverso del caricamento.** `#activePlugins` è una `Map`, che
+conserva l'ordine di inserimento, e l'inserimento segue l'ordine risolto da
+`pluginLoadOrder` — dove una dipendenza carica sempre prima del suo dipendente.
+Invertirlo significa che un plugin si chiude mentre ciò di cui ha bisogno è ancora
+aperto: un consumatore di `dbApi` fa la sua ultima scrittura prima che `dbApi`
+chiuda le connessioni.
+
+**Il limite di tempo.** `shutdownTimeout`, **complessivo** per tutti i plugin e non
+per ciascuno: un numero solo per l'intera chiusura. Allo scadere si procede, con un
+avviso che **nomina** chi non ha fatto in tempo — un plugin appeso non deve
+impedire lo spegnimento, perché un servizio che non risponde al segnale viene
+**ucciso** dal supervisore, cioè proprio l'interruzione brutale che tutto questo
+evita.
+
+**Fail-soft.** Un plugin che lancia non ferma gli altri: in chiusura il danno
+peggiore è fermarsi a metà dell'elenco, lasciando gli altri con i dati non salvati.
+
+> ⚠️ **Perché questa funzione non esisteva, e perché il non averla funzionava per
+> caso.** Fino alla v3.69.0 il contratto aveva solo `loadPlugin`, `installPlugin`,
+> `upgradePlugin` e `uninstallPlugin`. Chiunque avesse qualcosa da salvare allo
+> spegnimento se lo montava da sé su `process.on('SIGTERM')` — sei sottosistemi,
+> indipendentemente, con lo stesso gesto — mentre `gracefulShutdown()` chiamava
+> `process.exit()` senza saperlo.
+>
+> Reggeva perché tutti e sei scrivevano in modo **sincrono** (`writeFileSync`,
+> `appendFileSync`), e un handler sincrono gira tutto d'un fiato prima che il
+> processo possa uscire. Ma scrivere in modo sincrono è proprio ciò che un plugin
+> **non** dovrebbe fare quando parla con un database di rete: il primo che ha fatto
+> la cosa giusta — `dbApi`, con un handler `async` — ha scoperto che il CMS non lo
+> sosteneva, e la sua attesa veniva troncata.
+>
+> **Presidiato da un censimento** in `tests/unit/pluginSys.test.js`: un plugin nuovo
+> che si registri da sé su un segnale diventa rosso, col file e la riga. Quattro
+> plugin restano esentati **con la ragione scritta** — è la fase 2 (`TODO.md` §8),
+> che li porta ad async dentro `shutdownPlugin`.
+
 ---
 
-## 7. Sistema di Validazione Dipendenze
+## 8. Sistema di Validazione Dipendenze
 
 ### Dipendenze Plugin
 
 In `pluginConfig.json5`:
 
-```json
+```
+
+json
 {
   "dependency": {
     "dbApi": "^1.0.0",
@@ -682,7 +739,7 @@ ERROR: Dipendenza circolare rilevata: pluginA → pluginB → pluginC → plugin
 
 ---
 
-## 8. Ordine di Caricamento
+## 9. Ordine di Caricamento
 
 L'ordine nasce da **un solo ordinamento topologico** (`core/pluginLoadOrder.js`,
 modulo puro): fra i plugin **pronti** in quel momento — cioè con tutte le
@@ -734,7 +791,7 @@ non onorato è un middleware montato più a valle di dove lo si voleva.
 
 ---
 
-## 9. Stati dei plugin e boot graceful (ciclo di vita config)
+## 10. Stati dei plugin e boot graceful (ciclo di vita config)
 
 Dalla Fase 2 del *ciclo di vita config* ([`docs/decisions/config-lifecycle.it.md`](../docs/decisions/config-lifecycle.it.md)), `pluginSys.initialize()` non si limita a "caricare i plugin attivi": calcola a ogni boot uno **stato** per ciascun plugin e carica **solo** quelli pronti, senza mai bloccare l'avvio (boot **graceful**).
 
@@ -789,7 +846,7 @@ Dettaglio completo nei decision record: [ciclo di vita](../docs/decisions/config
 
 ---
 
-## 10. Sistema di Logging
+## 11. Sistema di Logging
 
 Il plugin system usa il logger centralizzato (`core/logger.js`):
 
@@ -825,7 +882,7 @@ LOG_LEVEL=DEBUG npm start
 
 ---
 
-## 11. Accesso al Plugin System
+## 12. Accesso al Plugin System
 
 ### Nei Plugin
 
@@ -856,7 +913,7 @@ async function loadPlugin(pluginSys, pathPluginFolder) {
 
 ---
 
-## 12. Esempio Plugin Completo
+## 13. Esempio Plugin Completo
 
 Vedi `/plugins/exampleComplete/` per un esempio completo che dimostra tutte le funzionalità:
 
@@ -873,7 +930,7 @@ Per attivarlo:
 
 ---
 
-## 13. Best Practices
+## 14. Best Practices
 
 ### Sicurezza
 

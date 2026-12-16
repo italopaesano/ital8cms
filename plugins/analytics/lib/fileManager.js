@@ -29,6 +29,32 @@
 
 const fs = require('fs');
 const path = require('path');
+const fsp = require('fs').promises;
+const { createWriteQueue } = require('../../../core/writeQueue');
+
+/**
+ * Coda di scrittura, per file di log.
+ *
+ * ⚠ PERCHÉ SERVE con l'append asincrono (fase 2, v3.71.0) — e NON per la ragione
+ * che sembra. Anche `fs.promises.appendFile` è una sola syscall, e sotto `PIPE_BUF`
+ * (4096 byte su Linux) una `write` in `O_APPEND` è **atomica** pure in asincrono:
+ * **nessuna riga può spezzarsi**, con o senza coda. L'avevo scritto, era sbagliato,
+ * e l'ha smascherato la mutazione del presidio (restava verde).
+ *
+ * ⚠ A differenza di `sentinel/lib/sentinelLog.js`, qui NON c'è chunking: si appende
+ * l'intero batch in una volta. Un batch oltre i 4096 byte — più di una decina di
+ * eventi — supera quindi il tetto atomico. Senza coda, due batch concorrenti
+ * potrebbero davvero intercalarsi a metà riga; con la coda non si sovrappongono
+ * mai. È il motivo per cui qui la coda conta **più** che in sentinel, non meno.
+ *
+ * In più garantisce, come là, che le righe di un batch restino contigue: il file
+ * conserva l'ordine cronologico degli eventi.
+ *
+ * Istanza propria: non va condivisa con `core/json5UpdateQueue`, il cui
+ * `pendingQueueCount()` alimenta un veto di riavvio in `idleWatch`.
+ */
+const writeQueue = createWriteQueue({ normalizeKey: (filePath) => path.resolve(filePath) });
+
 
 const LOG_PREFIX = '[analytics]';
 
@@ -128,7 +154,7 @@ function ensureDataDir(dataDir) {
  * @param {string}         rotationMode - Modalità di rotazione
  * @param {Array<object>}  events       - Array di eventi da scrivere
  */
-function writeEvents(dataDir, rotationMode, events) {
+async function writeEvents(dataDir, rotationMode, events) {
   if (!events || events.length === 0) return;
 
   // Fail-soft: se la dir dati non esiste e non è creabile, salta la scrittura
@@ -141,8 +167,9 @@ function writeEvents(dataDir, rotationMode, events) {
   // Costruisce una stringa multi-riga JSONL (una riga per evento + newline finale)
   const lines = events.map(e => JSON.stringify(e)).join('\n') + '\n';
 
+  return writeQueue.enqueue(filePath, async () => {
   try {
-    fs.appendFileSync(filePath, lines, 'utf8');
+    await fsp.appendFile(filePath, lines, 'utf8');
     dataDirWriteFailureLogged = false; // scrittura riuscita → riabilita il log su futuri guasti
   } catch (err) {
     if (!dataDirWriteFailureLogged) {
@@ -153,6 +180,7 @@ function writeEvents(dataDir, rotationMode, events) {
       dataDirWriteFailureLogged = true;
     }
   }
+  });
 }
 
 /**

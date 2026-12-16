@@ -241,6 +241,11 @@ Comprendere la sequenza di inizializzazione è fondamentale:
    - Pannello admin: `/core/admin/webPages` → `/admin`
 10. **Avvia il server HTTP** (porta 3000 di default)
 
+**Allo spegnimento** (`SIGTERM`/`SIGINT`, un `uncaughtException`, o un riavvio del
+control plane): `gracefulShutdown()` chiude i server HTTP, poi chiama
+`pluginSys.shutdownPlugins()` e **ne attende l'esito**, e solo allora esce. Vedi
+*Chiusura ordinata* in *Export di `main.js`*.
+
 ## Architettura del sistema plugin
 
 Il sistema plugin è il cuore di ital8cms. Deep-dive completo (meccanica interna, esempi, validazione dipendenze, logging): [`core/EXPLAIN-pluginsSys.it.md`](./core/EXPLAIN-pluginsSys.it.md).
@@ -258,6 +263,7 @@ module.exports = {
   async installPlugin(pluginSys, pathPluginFolder) {},
   async uninstallPlugin(pluginSys, pathPluginFolder) {},
   async upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion) {},
+  async shutdownPlugin(pluginSys, pathPluginFolder, { reason }) {}, // chiusura ordinata
   getRouteArray() { return [] },                                   // rotte API
   getMiddlewareToAdd(pluginSys, pathPluginFolder) { return [] },   // middleware
   getObjectToShareToOthersPlugin(forPlugin, pluginSys, pathPluginFolder) { return {} }, // condividi → plugin
@@ -268,6 +274,39 @@ module.exports = {
   getWritablePaths(pluginSys, pathPluginFolder) { return [] }     // data dir scrivibili (gate di boot, vedi sotto)
 }
 ```
+
+**Chiusura ordinata (`shutdownPlugin`):** un plugin che ha qualcosa da salvare allo
+spegnimento **deve** dichiararlo qui, e non montarsi un `process.on('SIGTERM')`
+per conto suo. `pluginSys.shutdownPlugins()` chiama la funzione su ogni plugin
+caricato in **ordine inverso al caricamento** — chi è partito per ultimo si chiude
+per primo, così un plugin si chiude mentre ciò di cui ha bisogno è ancora aperto —
+e ne **attende la promessa**, quindi una chiusura **asincrona** funziona davvero.
+`index.js` la invoca dopo aver chiuso i server HTTP (nessuna richiesta nuova può
+cominciare una scrittura) e **prima** di uscire, anche nel **respawn**. Il limite di
+tempo è `shutdownTimeout`, **complessivo** per tutti i plugin: allo scadere si
+procede, con un avviso che **nomina** chi non ha fatto in tempo. Fail-soft: un
+plugin che lancia non ferma gli altri. Copre anche i crash, perché
+`uncaughtException` passa dallo stesso `gracefulShutdown()`.
+
+> ⚠️ Fino alla v3.69.0 il contratto non aveva questa funzione, e sei sottosistemi
+> si erano registrati da sé sui segnali. Funzionava **per caso**: tutti scrivevano
+> in modo **sincrono**, e un handler sincrono gira tutto d'un fiato prima che il
+> processo esca. Il primo plugin con una chiusura **asincrona** — `dbApi`, che
+> attende scritture su un database di rete — vedeva la propria attesa **troncata**.
+> Presidiato da un **censimento** in `tests/unit/pluginSys.test.js`: un plugin nuovo
+> che si registri da sé diventa rosso, con il file e la riga. **Nessuna esenzione**:
+> la fase 2 (v3.71.0) ha migrato tutti e quattro i plugin che restavano —
+> `analytics`, `rateLimiter`, `sentinel`, `urlRedirect` — portandoli a scritture
+> **asincrone** dentro `shutdownPlugin`.
+
+> ⚠️ **Se scrivi un plugin che salva dati, due cose da sapere.** La prima: le
+> scritture periodiche vanno **asincrone**, perché una `writeFileSync` che gira ogni
+> pochi secondi blocca l'intero processo mentre il disco lavora. La seconda, meno
+> ovvia: la funzione di flush deve essere una **barriera** — se non ha nulla di
+> nuovo da scrivere deve comunque attendere un flush già in volo, altrimenti
+> `shutdownPlugin()` non garantisce niente e chi rilegge il file subito dopo trova
+> lo stato di prima. È un difetto misurato durante la fase 2. Per serializzare le
+> scritture c'è `core/writeQueue.js`.
 
 **Data dir scrivibili (`getWritablePaths`):** un plugin che scrive dati propri su disco a runtime (data dir che crea pigramente e su cui scrive) **deve** dichiararla con `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. Al boot `pluginSys` la sonda con una scrittura **effettiva** (crea la dir + write/delete di un file temporaneo, pre-creandola); se una dir dichiarata **non** è scrivibile (FS read-only, sandbox systemd senza `ReadWritePaths=`, permessi/owner errati, disco pieno) quel plugin è **saltato in modo graceful** (box `[STORAGE]`, il boot prosegue; un `essentialPlugin` resta fatale). Il path va risolto **offline dal config** (`custom.dataPath`), perché il gate gira **prima** di `loadPlugin` e il wizard introspeziona i plugin senza caricarli; le scritture a runtime devono essere **fail-soft** (atomiche + try/catch, mai lanciare). Modulo: `core/storageWritabilityCheck.js`; riferimento reale: plugin `analytics`; esempio didattico: `plugins/exampleComplete/`.
 

@@ -119,6 +119,29 @@ module.exports = {
     }
   },
 
+  /**
+   * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
+   * (fase 2, v3.71.0).
+   *
+   * ⚠ DOVE VIVEVA PRIMA. Il contatore montava da sé `process.on('SIGTERM')`,
+   * perché il contratto dei plugin non aveva una funzione di chiusura. Reggeva
+   * solo perché il flush era **sincrono** (`writeFileSync` + `renameSync`): un
+   * handler sincrono gira tutto d'un fiato prima che il processo esca. Ma quel
+   * flush gira anche **a regime** — a ogni intervallo e, con
+   * `hitCounterFlushInterval: 0`, a ogni redirect — e lì una scrittura sincrona
+   * blocca l'intero processo mentre il disco lavora.
+   *
+   * Ora il flush è asincrono e passa da una coda, e questa funzione garantisce
+   * che l'ultimo sia concluso prima che il processo esca.
+   *
+   * @returns {Promise<void>}
+   */
+  async shutdownPlugin() {
+    if (!hitCounter) return;
+    await hitCounter.shutdown();
+    hitCounter = null;
+  },
+
   getMiddlewareToAdd() {
     // The config and the hit counter are read from the module scope at REQUEST
     // time, not captured here at mount time.
@@ -288,7 +311,10 @@ module.exports = {
        *
        * @returns {{ ruleCount: number, hitCounter: boolean }}
        */
-      reloadConfig: () => {
+      // ⚠ ASINCRONA dalla fase 2 (v3.71.0): il flush finale del contatore passa
+      // da una coda di scrittura e va atteso. Chi la chiama deve usare `await`
+      // — `adminUrlRedirect` lo fa (routes /settings).
+      reloadConfig: async () => {
         const fresh = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
         pluginConfig = fresh.custom;
         cachedRules = null;
@@ -302,7 +328,12 @@ module.exports = {
         // and the new instance reads that same data straight back, so no
         // counts are lost by tearing down and recreating.
         if (hitCounter) {
-          hitCounter.shutdown();
+          // ⚠ ATTESO (fase 2, v3.71.0): `shutdown()` è ora asincrona, perché il
+          // flush finale passa da una coda di scrittura. Senza l'await, la nuova
+          // istanza rileggerebbe il file PRIMA che la vecchia abbia finito di
+          // scriverlo, e i conteggi dell'ultimo intervallo andrebbero persi —
+          // esattamente ciò che il commento qui sopra dichiara di voler evitare.
+          await hitCounter.shutdown();
           hitCounter = null;
         }
         if (pluginConfig.enableHitCounter) {
@@ -371,13 +402,29 @@ module.exports = {
        *
        * @returns {number} How many counters were dropped
        */
-      resetHitCounts: () => hitCounter ? hitCounter.resetAll() : 0,
+      /**
+       * Forza il flush dei contatori e ATTENDE che sia su disco.
+       *
+       * ⚠ PERCHÉ ESISTE (fase 2, v3.71.0). Da quando il flush è asincrono, con
+       * `hitCounterFlushInterval: 0` la scrittura non è più **istantanea**: il
+       * dato arriva su disco, ma un tick dopo. Chi deve rileggere il file subito
+       * dopo un'azione — la GUI admin, un test — ha bisogno di un punto in cui
+       * attendere. Stesso nome e stesso ruolo di `analytics.flushNow()`.
+       *
+       * @returns {Promise<void>}
+       */
+      flushNow: async () => { if (hitCounter) await hitCounter.flush(); },
+
+      // ⚠ ASINCRONA dalla fase 2 (v3.71.0): azzerare persiste lo stato vuoto, e
+      // quella scrittura passa ora da una coda. Chi la chiama deve usare `await`.
+      resetHitCounts: async () => (hitCounter ? hitCounter.resetAll() : 0),
 
       /**
        * Forgets the counter of a single "from" pattern (the orphan case).
        * @returns {boolean} true if a counter existed and was dropped
        */
-      forgetHitCount: (fromPattern) => hitCounter ? hitCounter.forget(fromPattern) : false,
+      // ⚠ ASINCRONA dalla fase 2 (v3.71.0), stessa ragione di `resetHitCounts`.
+      forgetHitCount: async (fromPattern) => (hitCounter ? hitCounter.forget(fromPattern) : false),
     };
   },
 };

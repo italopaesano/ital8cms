@@ -803,7 +803,46 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
       registrato. Innescata da un `npx jest` **nudo**, che rastrella anche gli
       `.spec.js` di Playwright esclusi da `tests/jest.config.js`: la suite di
       progetto (`--config=tests/jest.config.js`) resta verde e **non** distrugge il
-      vivo. E il danno è silenzioso finché non lo nota un
+      vivo.
+
+      ⚠️ **TERZA RICADUTA, il 2026-12-16.** Il config vivo è stato trovato di nuovo
+      distrutto — `httpPort: 19540`,
+      `cli.socketPath: "/tmp/ital8cms-sentinel-int-….sock"`, `cli.socketMode: "0600"`,
+      **zero commenti** — e `themesManagment` → « preserva i commenti JSON5 » è
+      fallito di nuovo, su un file che non ne ha. Ripristinato mettendo da parte il
+      file sporco e lasciando che il `globalSetup` lo rigenerasse dal `.default`:
+      247 commenti e `httpPort: 3000` tornati.
+      *(Il file sporco è conservato FUORI dal repository, in
+      `/tmp/ital8Config.json5.sporco-20261216`: dentro finirebbe in un commit, e
+      non è né un file di progetto né un file ignorato. I valori che lo
+      caratterizzano sono comunque quelli citati qui sopra.)*
+
+      ⚠️ **E UNA MIA AFFERMAZIONE RITIRATA, perché la misura l'ha smentita.** Avevo
+      scritto qui che questa ricaduta « smentisce l'attenuante » sopra — cioè che il
+      danno fosse arrivato da una suite lanciata **con** `--config
+      tests/jest.config.js`. **Non è vero**: misurato subito dopo il ripristino, una
+      suite completa con quel config lascia il vivo **intatto** (247 commenti,
+      `httpPort: 3000`, 227 suite verdi). L'attenuante regge, e la smentita era un
+      salto: avevo attribuito alla suite un danno di cui conoscevo solo l'**esito**,
+      non l'**autore**.
+      **Resta quindi aperto chi l'abbia sporcato in quell'occasione** — i candidati
+      sono un'esecuzione mirata di una singola suite di integrazione (che non passa
+      dagli `afterAll` delle altre) oppure una run interrotta. È l'informazione che
+      manca per chiudere la voce, e nessuno l'ha ancora misurata.
+
+      **Il perimetro è più largo di quanto l'elenco dica**: scrivono
+      `ital8Config.json5` **undici** file di `tests/integration/` — ai cinque già
+      elencati si aggiungono `globalPrefix`, `httpsDiagnostics`, `bootLifecycle`,
+      `pluginNpmInstall`, `sentinelEnforcement`, `cliBridge` — più
+      `plugins/admin/tests/integration/pluginsInstall.dryRun.test.js`.
+
+      **E una causa che l'analisi originale non nomina:** anche un ripristino
+      *riuscito* perde i commenti, se passa da `core/saveJson5.js` con un **oggetto**
+      — quella funzione riscrive il file con l'header standard e `JSON.stringify`.
+      Un test che « rimette a posto » i valori così lascia un file corretto nei valori
+      e **privo di commenti**: esattamente lo stato osservato. Il ripristino va fatto
+      dal **testo grezzo** fotografato, oppure con le operazioni chirurgiche
+      (`setJson5Key` / `editJson5`). E il danno è silenzioso finché non lo nota un
       test che *pretende* quei commenti (`themesManagment` → « preserva i commenti
       JSON5 »), che allora fallisce per una causa che non ha niente a che vedere con sé.
       Il ripristino dal `.default` risolve, ma nessuno sa che va fatto. Due strade:
@@ -1479,8 +1518,41 @@ Non sono debito, ma direzioni: il dettaglio vive in
 - [ ] **Logging strutturato** (Winston/Bunyan)
 - [ ] **Libreria di validazione** delle richieste (Joi/Yup)
 - [ ] **Build frontend** (bundling degli asset)
-- [ ] **Cleanup dei plugin allo shutdown** coordinato da `pluginSys`, oggi lasciato
-      a ogni plugin (es. `urlRedirect/hitCounter.js` gestisce i propri segnali)
+- [x] ~~**Cleanup dei plugin allo shutdown** coordinato da `pluginSys`, oggi lasciato
+      a ogni plugin~~ — **FASE 1 FATTA (v3.69.0).** Il contratto ha ora
+      `shutdownPlugin(pluginSys, pathPluginFolder, { reason })`;
+      `pluginSys.shutdownPlugins()` lo chiama in **ordine inverso al caricamento** e
+      **ne attende la promessa**; `index.js` lo invoca dopo la chiusura dei server e
+      prima di uscire, **anche nel respawn**. Limite `shutdownTimeout`, complessivo,
+      con l'avviso che **nomina** chi non ha fatto in tempo. Copre anche i crash,
+      perché `uncaughtException` passa dallo stesso percorso (`index.js:22`).
+      `dbApi` è migrato: era l'unico con una chiusura **asincrona**, e la sua attesa
+      veniva troncata. Presidiato da un **censimento** in `tests/unit/pluginSys.test.js`,
+      verificato per mutazione.
+- [x] ~~**FASE 2 dello shutdown: i quattro plugin che scrivono in modo SINCRONO.**~~ **FATTA (v3.71.0).** Tutti e quattro migrati a `shutdownPlugin` con scritture asincrone; il censimento non ha più esenzioni. Il perimetro che era previsto, per memoria:
+      `analytics` (`lib/bufferManager.js`), `rateLimiter` (`lib/stateStore.js`),
+      `sentinel` (`main.js` + `lib/sentinelLog.js`) e `urlRedirect`
+      (`lib/hitCounter.js`) si registrano ancora da sé sui segnali, ed è il motivo
+      per cui sono **esentati** dal censimento — con la ragione scritta accanto.
+
+      **Perché vanno migrati, anche se oggi funzionano.** Scrivono con
+      `writeFileSync` / `appendFileSync`, e un handler sincrono gira tutto d'un
+      fiato prima che il processo esca: nessun dato si perde. Ma quelle scritture
+      **girano anche a regime**, nei flush periodici — `analytics` ogni 2 secondi —
+      e lì una scrittura sincrona **blocca l'intero processo** mentre il disco
+      lavora. Il lavoro è quindi doppio: spostare la chiusura dentro
+      `shutdownPlugin` **e** portare le scritture ad async.
+
+      **⚠ Per i log serve anche una coda.** `sentinel/lib/sentinelLog.js` e
+      `analytics/lib/fileManager.js` usano `appendFileSync`, e quel « sync » fa una
+      cosa in più del bloccare: garantisce che due righe non si **mescolino**. La
+      versione asincrona, su righe lunghe, può interlacciarle. Il modello esiste già:
+      `plugins/dbApi/lib/transactionQueue.js`, a sua volta gemello di
+      `core/json5UpdateQueue.js`.
+
+      *(Decisione del maintainer del 15/12/2026: lavoro diviso in due giri, perché
+      il secondo tocca il cuore di quattro plugin che oggi funzionano — codice che
+      gira migliaia di volte, non una volta sola allo spegnimento.)*
 
 ## 9. Zone dello spazio URL e segnaposti di percorso
 

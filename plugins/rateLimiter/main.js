@@ -259,6 +259,33 @@ module.exports = {
   },
 
   /**
+   * Chiusura ordinata — chiamata e ATTESA da `pluginSys.shutdownPlugins()`
+   * (fase 2, v3.71.0).
+   *
+   * ⚠ DOVE VIVEVA PRIMA. `lib/stateStore.js` montava da sé
+   * `process.on('SIGTERM')`, perché il contratto dei plugin non aveva una
+   * funzione di chiusura. Reggeva solo perché il flush era **sincrono**
+   * (`writeFileSync` + `renameSync`): un handler sincrono gira tutto d'un fiato
+   * prima che il processo esca. Ma quel flush gira anche **a regime**, a ogni
+   * intervallo, e lì una scrittura sincrona blocca l'intero processo.
+   *
+   * Si ferma anche lo **sweep** dei blocchi scaduti: un timer che gira mentre il
+   * processo si spegne può modificare lo stato dopo il flush finale, e quella
+   * modifica andrebbe persa — con l'aggravante di risultare « salvata ».
+   *
+   * @returns {Promise<void>}
+   */
+  async shutdownPlugin() {
+    if (sweepTimer) {
+      clearInterval(sweepTimer);
+      sweepTimer = null;
+    }
+    if (stateStore) {
+      await stateStore.shutdown();
+    }
+  },
+
+  /**
    * LIVELLO 2 — Middleware di enforcement sulle pagine fall-through.
    *
    * Gira DOPO il router (vedi index.js), quindi vede solo le richieste che non
