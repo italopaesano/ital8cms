@@ -803,7 +803,31 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
       registrato. Innescata da un `npx jest` **nudo**, che rastrella anche gli
       `.spec.js` di Playwright esclusi da `tests/jest.config.js`: la suite di
       progetto (`--config=tests/jest.config.js`) resta verde e **non** distrugge il
-      vivo. E il danno è silenzioso finché non lo nota un
+      vivo.
+
+      ⚠️ **TERZA RICADUTA, il 2026-12-16, e SMENTISCE l'attenuante qui sopra.** Il
+      config vivo è stato trovato di nuovo distrutto — `httpPort: 19540`,
+      `cli.socketPath: "/tmp/ital8cms-sentinel-int-….sock"`, `cli.socketMode: "0600"`,
+      **zero commenti** — dopo una suite lanciata **con** `--config
+      tests/jest.config.js`, non con un `npx jest` nudo. La riga « la suite di
+      progetto non distrugge il vivo » **non è vera**: il danno arriva anche per la
+      via supportata, e l'attenuante che faceva sembrare il difetto confinato agli
+      usi impropri va tolta. Conseguenza misurata: `themesManagment` → « preserva i
+      commenti JSON5 » fallito di nuovo, su un file che non ne ha.
+
+      **Il perimetro è più largo di quanto l'elenco dica**: scrivono
+      `ital8Config.json5` **undici** file di `tests/integration/` — ai cinque già
+      elencati si aggiungono `globalPrefix`, `httpsDiagnostics`, `bootLifecycle`,
+      `pluginNpmInstall`, `sentinelEnforcement`, `cliBridge` — più
+      `plugins/admin/tests/integration/pluginsInstall.dryRun.test.js`.
+
+      **E una causa che l'analisi originale non nomina:** anche un ripristino
+      *riuscito* perde i commenti, se passa da `core/saveJson5.js` con un **oggetto**
+      — quella funzione riscrive il file con l'header standard e `JSON.stringify`.
+      Un test che « rimette a posto » i valori così lascia un file corretto nei valori
+      e **privo di commenti**: esattamente lo stato osservato. Il ripristino va fatto
+      dal **testo grezzo** fotografato, oppure con le operazioni chirurgiche
+      (`setJson5Key` / `editJson5`). E il danno è silenzioso finché non lo nota un
       test che *pretende* quei commenti (`themesManagment` → « preserva i commenti
       JSON5 »), che allora fallisce per una causa che non ha niente a che vedere con sé.
       Il ripristino dal `.default` risolve, ma nessuno sa che va fatto. Due strade:
@@ -813,49 +837,6 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
       correzione; la seconda limita i danni. Stessa famiglia della voce qui sotto.
 - [ ] **Safety net filesystem nei test**: hook che verifichi che nessun test scriva
       dentro `plugins/*/` o `themes/*/` reali (oggi è solo una convenzione).
-
-- [ ] **🐞 Undici test di integrazione scrivono `ital8Config.json5` del progetto, e almeno uno non lo ripristina — il fallimento che ne segue è INTERMITTENTE.**
-      Emerso il 16/12/2026 durante la revisione della fase 2 dello shutdown, ed
-      estraneo a quel diff.
-
-      **Il sintomo:** `tests/unit/admin/themesManagment.test.js` →
-      « preserva i commenti JSON5 presenti in ital8Config.json5 » fallisce. Non per
-      un difetto del codice sotto test, ma perché **il file di partenza non ha
-      commenti**: misurato, zero righe `//` nel vivo.
-
-      **Le prove di chi l'ha sporcato**, lette nel config vivo dopo una suite
-      completa: `httpPort: 19540` (una porta casuale di test),
-      `cli.socketPath: "/tmp/ital8cms-sentinel-int-…​.sock"` e
-      `cli.socketMode: "0600"` — valori che nessun essere umano scriverebbe lì.
-
-      **Perché i commenti spariscono anche quando il test ripristina.**
-      `core/saveJson5.js` chiamato con un **oggetto** riscrive il file con l'header
-      standard e `JSON.stringify`: i commenti originali non sopravvivono. Un test
-      che salva e poi « rimette a posto » i valori con `saveJson5` lascia quindi un
-      file **corretto nei valori e privo di commenti** — che è esattamente lo stato
-      osservato.
-
-      **Il perimetro, misurato:** scrivono `ital8Config.json5` **undici** file di
-      `tests/integration/` — `globalPrefix`, `httpsServer`, `httpsDiagnostics`,
-      `dirListing`, `rejectNonCanonicalPaths`, `hideExtension`, `bootLifecycle`,
-      `httpVerbs`, `pluginNpmInstall`, `sentinelEnforcement`, `cliBridge` — più
-      `plugins/admin/tests/integration/pluginsInstall.dryRun.test.js`.
-
-      **Perché è intermittente, ed è la parte peggiore.** Il fallimento dipende
-      dall'**ordine** di esecuzione: se il test dei commenti gira prima di chi
-      sporca, passa. Un presidio che fallisce a giorni alterni si impara a
-      ignorare — ed è la forma di difetto che la sezione G di `REVIEW.md`
-      descrive.
-
-      **Da decidere quando ci si lavorerà:**
-      1. se i test di integrazione debbano lavorare su una **copia** del config in
-         una tmpdir invece che sul file del progetto (la strada pulita, ma tocca
-         undici file e il modo in cui avviano il server);
-      2. oppure se il ripristino debba passare dalle **operazioni chirurgiche**
-         (`setJson5Key`/`editJson5`) invece che da `saveJson5`, che riserializza;
-      3. e se serva un **presidio** che, a fine suite, verifichi che i config vivi
-         del progetto siano tornati come prima — un censimento dei file che una
-         suite ha il permesso di toccare.
 
 ## 6. Sicurezza
 

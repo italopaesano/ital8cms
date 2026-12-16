@@ -166,3 +166,59 @@ describe('stateStore — timer e handler', () => {
     expect(scritto).toContain('This file follows the JSON5 standard');
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Gli invarianti del flush asincrono (fase 2, v3.71.0)
+// ═════════════════════════════════════════════════════════════════════════════
+//
+// ⚠ QUESTI TEST MANCAVANO, e il buco è stato trovato per MUTAZIONE rispondendo
+// alla domanda « tutti i difetti corretti hanno il loro test? ». La risposta era
+// no: il ritentativo e la barriera erano presidiati solo in `urlRedirect`, mentre
+// l'invariante vale identico per tutti e quattro i plugin migrati. Togliendo il
+// ritentativo da qui, 139 test restavano verdi.
+
+describe('stateStore — invarianti del flush asincrono', () => {
+  test('una scrittura fallita viene RIPROVATA al flush successivo', async () => {
+    // ⚠ Prima della fase 2 il flag scendeva solo DOPO una scrittura riuscita,
+    // quindi un guasto transitorio (disco che si libera, permessi corretti a
+    // caldo) veniva recuperato da sé. Qui in gioco c'è lo stato dei BLOCCHI
+    // ATTIVI: perderlo significa che un attaccante bloccato riparte libero.
+    const engine = makeFakeEngine();
+    engine.dirty = true;
+    const ss = newStore(engine, { flushIntervalSeconds: 60 });
+    ss.init();
+
+    const vero = fs.promises.writeFile;
+    fs.promises.writeFile = async () => { throw new Error('EROFS'); };
+    try {
+      await ss.flush();
+    } finally {
+      fs.promises.writeFile = vero;
+    }
+
+    // Il flag è tornato su: il prossimo flush riprova.
+    expect(engine.dirty).toBe(true);
+
+    await ss.flush();
+    const file = path.join(tmpDir, 'state', 'activeBlocks.json5');
+    expect(fs.existsSync(file)).toBe(true);
+    await ss.shutdown();
+  });
+
+  test('flush() è una BARRIERA: con nulla di nuovo attende il flush in volo', async () => {
+    // Senza, `shutdown()` — che passa di lì — non garantirebbe niente: chi
+    // rilegge il file subito dopo troverebbe lo stato di PRIMA.
+    const engine = makeFakeEngine();
+    engine._serialized = { 'k': { clientId: '1.2.3.4', ruleName: 'r', tier: 'long', blockedUntil: 9 } };
+    engine.dirty = true;
+    const ss = newStore(engine, { flushIntervalSeconds: 60 });
+    ss.init();
+
+    ss.flush();            // accodato, NON atteso
+    await ss.flush();      // dirty già false: deve attendere quello di prima
+
+    const file = path.join(tmpDir, 'state', 'activeBlocks.json5');
+    expect(loadJson5(file)['k'].tier).toBe('long');
+    await ss.shutdown();
+  });
+});
