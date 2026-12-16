@@ -805,15 +805,30 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
       progetto (`--config=tests/jest.config.js`) resta verde e **non** distrugge il
       vivo.
 
-      ⚠️ **TERZA RICADUTA, il 2026-12-16, e SMENTISCE l'attenuante qui sopra.** Il
-      config vivo è stato trovato di nuovo distrutto — `httpPort: 19540`,
+      ⚠️ **TERZA RICADUTA, il 2026-12-16.** Il config vivo è stato trovato di nuovo
+      distrutto — `httpPort: 19540`,
       `cli.socketPath: "/tmp/ital8cms-sentinel-int-….sock"`, `cli.socketMode: "0600"`,
-      **zero commenti** — dopo una suite lanciata **con** `--config
-      tests/jest.config.js`, non con un `npx jest` nudo. La riga « la suite di
-      progetto non distrugge il vivo » **non è vera**: il danno arriva anche per la
-      via supportata, e l'attenuante che faceva sembrare il difetto confinato agli
-      usi impropri va tolta. Conseguenza misurata: `themesManagment` → « preserva i
-      commenti JSON5 » fallito di nuovo, su un file che non ne ha.
+      **zero commenti** — e `themesManagment` → « preserva i commenti JSON5 » è
+      fallito di nuovo, su un file che non ne ha. Ripristinato mettendo da parte il
+      file sporco e lasciando che il `globalSetup` lo rigenerasse dal `.default`:
+      247 commenti e `httpPort: 3000` tornati.
+      *(Il file sporco è conservato FUORI dal repository, in
+      `/tmp/ital8Config.json5.sporco-20261216`: dentro finirebbe in un commit, e
+      non è né un file di progetto né un file ignorato. I valori che lo
+      caratterizzano sono comunque quelli citati qui sopra.)*
+
+      ⚠️ **E UNA MIA AFFERMAZIONE RITIRATA, perché la misura l'ha smentita.** Avevo
+      scritto qui che questa ricaduta « smentisce l'attenuante » sopra — cioè che il
+      danno fosse arrivato da una suite lanciata **con** `--config
+      tests/jest.config.js`. **Non è vero**: misurato subito dopo il ripristino, una
+      suite completa con quel config lascia il vivo **intatto** (247 commenti,
+      `httpPort: 3000`, 227 suite verdi). L'attenuante regge, e la smentita era un
+      salto: avevo attribuito alla suite un danno di cui conoscevo solo l'**esito**,
+      non l'**autore**.
+      **Resta quindi aperto chi l'abbia sporcato in quell'occasione** — i candidati
+      sono un'esecuzione mirata di una singola suite di integrazione (che non passa
+      dagli `afterAll` delle altre) oppure una run interrotta. È l'informazione che
+      manca per chiudere la voce, e nessuno l'ha ancora misurata.
 
       **Il perimetro è più largo di quanto l'elenco dica**: scrivono
       `ital8Config.json5` **undici** file di `tests/integration/` — ai cinque già
