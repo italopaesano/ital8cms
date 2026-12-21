@@ -47,7 +47,7 @@
     "handlebars": "^4.7.10",
     "inquirer": "^14.3.2",
     "json5": "^2.2.3",
-    "koa": "^3.3.0",
+    "koa": "^3.3.1",
     "koa-bodyparser": "^4.4.1",
     "koa-classic-server": "^5.3.1",
     "koa-session": "^7.0.2",
