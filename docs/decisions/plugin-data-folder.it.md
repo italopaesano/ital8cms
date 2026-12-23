@@ -134,7 +134,8 @@ progetto, non quelli di terzi.
 ## Come avviene lo spostamento
 
 1. **Prima controlla tutto.** Se anche un solo spostamento non è possibile, non
-   sposta nulla e dice quale e perché.
+   sposta nulla e dice quale e perché. Il CMS parte lo stesso, usando i file dove
+   stanno.
 2. **Copia di sicurezza** delle sole configurazioni, che sono piccole. I dati no: un
    log può crescere molto.
 3. **Sposta.** Sullo stesso disco è una rinomina. Se `/data` è su un altro disco la

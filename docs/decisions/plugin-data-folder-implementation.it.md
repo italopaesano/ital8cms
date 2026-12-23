@@ -1,120 +1,161 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Implementazione: la cartella dati dei plugin
 
-> **Stato: PRONTO, IN ATTESA DEL VIA** (2026-12-23). Realizza lo standard
-> [`plugin-data-folder.it.md`](./plugin-data-folder.it.md), citato qui come
-> « regola N ». I nomi in §4 sono approvati; le decisioni D1-D6 in §3 si
-> considerano confermate con il via. **L'esecuzione parte solo quando il maintainer
-> lo dice.** Nessuna riga di codice è stata scritta.
+> **Stato: PRONTO, IN ATTESA DEL VIA** (seconda stesura, 2026-12-23). Realizza lo
+> standard [`plugin-data-folder.it.md`](./plugin-data-folder.it.md), citato qui come
+> « regola N ». Le decisioni D1-D8 (§3) si considerano confermate con il via.
+> **L'esecuzione parte solo quando il maintainer lo dice.** Nessuna riga di codice è
+> stata scritta.
 
 Il documento è pensato per essere eseguito **senza nessuno presente**, anche da una
 sessione che non ha visto la discussione: tutto ciò che serve è qui o nello standard.
 
 ---
 
-## 1. L'idea che rende il lavoro sicuro
+## 1. Le due idee che rendono il lavoro sicuro
 
 **Prima si cambia il codice senza cambiare il comportamento, poi si accende un
-interruttore.** Nelle fasi 1-4 nessun plugin ha ancora il flag `usesDataFolder`,
-quindi ogni file resta dov'è e il CMS deve comportarsi esattamente come prima. Solo
-nella fase 5 i plugin ricevono il flag, un gruppo alla volta.
+interruttore.** Nelle fasi 1-4 nessun plugin ha il flag `usesDataFolder`: ogni file
+resta dov'è. Solo nella fase 5 i plugin lo ricevono, un gruppo alla volta.
 
-Ne seguono due vantaggi: fino alla fase 4 ci si può fermare in qualunque momento
-lasciando un CMS funzionante, e un guasto nella fase 5 riguarda il gruppo appena
-acceso.
+**I file di un plugin stanno dove sta il suo `pluginConfig.json5` vivo.** Il flag dice
+dove i file *devono* andare; la posizione del descrittore dice dove *sono*. Il core
+risponde così a chi chiede il percorso:
+
+| Flag | Descrittore vivo | Risposta |
+|---|---|---|
+| assente | ovunque | `plugins/<nome>/` |
+| presente | solo nel vecchio posto | `plugins/<nome>/` — non ancora spostato |
+| presente | nel nuovo posto | `/data/<nome>/` |
+| presente | in nessuno dei due | `/data/<nome>/` — installazione nuova |
+
+Ne segue che se lo spostamento non riesce **il CMS continua a funzionare dal vecchio
+posto**, utenti compresi; che wizard, `reset`, `migrate` e `deps-sync` trovano sempre i
+file giusti senza doverli spostare; e che **solo il boot sposta**.
 
 ---
 
 ## 2. Regole di esecuzione
 
-1. **Si lavora in un clone separato**, mai nella cartella di sviluppo del
-   maintainer: i test avviano il CMS, che sposterebbe i suoi file.
+1. **Si lavora in un clone fatto da GitHub**, mai nella cartella di sviluppo del
+   maintainer: i test avviano il CMS e scrivono nei config vivi. Un clone della
+   cartella locale non potrebbe fare push su un ramo aperto lì. Sulla macchina del
+   maintainer i test vogliono `nix-shell` attivo (`scripts/checkNixShell.js`).
 2. **Un ramo dedicato**, `claude/plugin-data-folder`. Mai commit su `main`, mai merge.
-   Dopo la fase 1 si apre una **pull request in bozza**: la CI parte solo da lì.
-   Push e pull request sono autorizzati dal maintainer (2026-12-23); il merge è suo.
-3. **Un commit per fase** (uno per gruppo nella fase 5), solo con la suite verde.
-   Push dopo ogni commit: se la sessione finisce, il lavoro resta.
-4. **Un nome non previsto in §4** lo sceglie chi esegue, seguendo le convenzioni di
-   `CLAUDE.md`, e lo elenca nel rapporto finale. Autorizzato dal maintainer il
-   2026-12-23.
+   Dopo la fase 1 si apre una **pull request in bozza**: la CI parte solo da lì. Push e
+   pull request sono autorizzati dal maintainer (2026-12-23); il merge è suo.
+3. **Commit piccoli, solo a suite verde**, con push immediato: uno per fase, uno per
+   coppia nella fase 3, uno per gruppo nella fase 5. Ogni commit aggiorna §9.
+4. **Un nome non previsto in §4** lo sceglie chi esegue, seguendo `CLAUDE.md`, e lo
+   elenca nel rapporto. Autorizzato dal maintainer (2026-12-23).
 5. **Una decisione non prevista** si prende solo se è reversibile e non tocca i dati
    degli utenti; va nel rapporto. Altrimenti si salta quella parte e si prosegue con
    ciò che non ne dipende.
 6. **Ci si ferma** se lo stesso errore resiste a tre tentativi diversi, se un test
    mostra una perdita di dati che non si sa spiegare, o se per far passare un test
-   bisognerebbe indebolirlo.
-7. **Un test si modifica solo se verificava la vecchia posizione dei file.** Ogni
-   test modificato va elencato nel rapporto con la ragione.
+   bisognerebbe togliergli una verifica.
+7. **Un test esistente si modifica solo in due casi:** fissava la vecchia posizione dei
+   file, oppure il vecchio canale di scrittura (il plugin admin che apre il file del
+   gestito). Le verifiche restano tutte: file salvato, copia creata, ricarica chiamata,
+   rifiuto se non valido. Ogni modifica va nel rapporto con la ragione.
 8. **Bug di `koa-classic-server`:** non si aggirano, si segnalano nel rapporto.
 9. **Ogni fase viene riletta da un agente diverso** da chi l'ha scritta, prima del
-   commit. Riceve lo standard, questo documento e il diff, non il ragionamento di chi
-   ha scritto. Un suo rilievo si corregge solo dopo averlo riprodotto. L'uso di più
-   agenti è autorizzato dal maintainer (2026-12-23).
-10. **Due agenti non scrivono mai sugli stessi file nello stesso momento.** Le fasi
-    sono in sequenza; in parallelo vanno solo letture, prove e plugin indipendenti.
+   commit. Riceve lo standard, questo documento e il diff. Un suo rilievo si corregge
+   solo dopo averlo riprodotto. Autorizzato dal maintainer (2026-12-23).
+10. **Due agenti non scrivono mai sugli stessi file nello stesso momento.** In parallelo
+    vanno solo letture, prove e plugin indipendenti.
+11. **Se l'esecuzione si interrompe** (limite di utilizzo, macchina spenta), chi
+    riprende legge §9, scarta ciò che non è in un commit e riparte dalla prima fase non
+    chiusa. All'avvio si programma una ripresa automatica.
+12. **Se il tempo stringe si salta la fase 8** (`uninstall` e `purge`): oggi la rimozione
+    di un plugin non esiste, quindi lo standard sta in piedi anche senza.
 
 ---
 
 ## 3. Decisioni
 
-### Da confermare (cambiano ciò che l'utente vede)
+### Confermate con il via (cambiano ciò che l'utente vede)
 
-| # | Domanda | Proposta | Perché |
+| # | Domanda | Scelta | Perché |
 |---|---|---|---|
-| **D1** | `uninstall` su un plugin distribuito col CMS? | **Rifiutato**, con il suggerimento di disattivarlo | i suoi file sono tracciati da git: cancellarli blocca `npm run update`, che pretende l'albero pulito (`scripts/update.js`). Resta per i plugin di terzi |
-| **D2** | `purge` su un plugin distribuito col CMS? | Cancella solo `/data/<nome>/`; al boot rinasce dai default | è un « riparti da zero », utile e senza effetti su git. Rifiutato per gli `essentialPlugins` |
-| **D3** | Dove stanno `uninstall` e `purge`? | Solo da terminale, a CMS fermo | un plugin già caricato in memoria non si toglie in modo pulito; la GUI può arrivare dopo |
-| **D4** | Il plugin `admin` modifica il `pluginConfig` di tutti | Eccezione alla regola 5, da aggiungere alla tabella dello standard | è il suo mestiere: attivare e configurare plugin |
-| **D5** | Il file esiste nel vecchio e nel nuovo posto (regola 11) | Se sono uguali, o se il vecchio è rimasto al default, si tiene il nuovo. Altrimenti ci si ferma | senza, tornare a una versione vecchia e poi riaggiornare bloccherebbe sempre il CMS: il codice vecchio ricrea i file dai default |
-| **D6** | `dataPath` o `SQLitePath` puntano altrove | I dati si spostano da lì in `/data` | la regola 7 elimina le due impostazioni; chi vuole un altro disco monta `/data` |
+| **D1** | `uninstall` su un plugin distribuito col CMS? | **Rifiutato**, con il suggerimento di disattivarlo | i suoi file sono tracciati da git: cancellarli blocca `npm run update`, che pretende l'albero pulito |
+| **D2** | `purge` su un plugin distribuito col CMS? | Cancella solo `/data/<nome>/`; al boot rinasce dai default. Rifiutato per gli `essentialPlugins` | è un « riparti da zero », senza effetti su git |
+| **D3** | Dove stanno `uninstall` e `purge`? | Solo da terminale, a CMS fermo | un plugin caricato in memoria non si toglie in modo pulito |
+| **D4** | Il plugin `admin` modifica il `pluginConfig` di tutti | Eccezione alla regola 5, da aggiungere allo standard | è il suo mestiere: attivare e configurare plugin |
+| **D5** | Lo stesso file esiste nei due posti (regola 11) | Vedi sotto | senza, tornare indietro e riaggiornare bloccherebbe il CMS |
+| **D6** | `dataPath` punta a una cartella scelta dall'utente | Si spostano solo i file con i nomi che il plugin riconosce | quella cartella può contenere altro |
+| **D7** | `npm run update -- --tag <versione vecchia>` | Prima di cambiare versione, i file tornano nel vecchio posto | la versione vecchia non conosce `/data`: ricreerebbe gli account vuoti |
+| **D8** | Lo spostamento non è possibile (permessi, disco pieno) | Non si sposta **nulla**, il CMS parte dal vecchio posto e avvisa a ogni boot | un sito che funziona vale più di uno standard rispettato |
+
+**D5 in dettaglio.** La copia scartata va **sempre** in `/data/_relocation/`, mai
+cancellata.
+
+- *Configurazioni:* si confrontano i valori ignorando `version`, `isInstalled` e
+  `schemaVersion`, che il boot scrive da sé. Se sono uguali vale il nuovo. Se una sola
+  delle due è rimasta al default, vale l'altra. Se sono diverse ed entrambe modificate,
+  quel plugin si ferma e il messaggio indica il comando per scegliere (N10).
+- *Dati* (log, contatori, stato): non hanno un default con cui confrontarsi. Vale il
+  nuovo.
 
 ### Già prese in questo documento (tecniche, reversibili)
 
 | # | Scelta | Ragione |
 |---|---|---|
-| T1 | Il percorso lo dà un **modulo del core richiamabile da solo**, non `pluginSys` | 14 plugin leggono la propria config al `require`, prima che `pluginSys` possa passare qualcosa |
-| T2 | La firma di `loadPlugin` e delle altre funzioni del contratto **non cambia** | T1 lo rende superfluo |
-| T3 | Negli script di `migrations/`, `ctx.packageDir` diventa la cartella dei **vivi** | gli script esistenti la usano solo per quelli: continuano a funzionare senza modifiche |
-| T4 | **Ogni ingresso che tocca i vivi esegue prima lo spostamento:** boot, wizard, `reset` e `migrate` da terminale, `deps-sync` | altrimenti il wizard lanciato subito dopo un aggiornamento creerebbe un secondo `userAccount.json5` |
-| T5 | I vecchi `backups/` dei plugin admin restano ai plugin admin; i nuovi li scrive il proprietario | non si indovina a chi appartenga una copia vecchia |
-| T6 | Lo spostamento toglie da sé `dataPath` e `SQLitePath` dalla config viva, con `removeJson5Key` | una voce in `migrations/` farebbe comparire a tutti un box da risolvere a mano |
-| T7 | `/data` e le sue cartelle nascono con permessi 700; se non si può, avviso e si prosegue | un volume montato può non permetterlo |
-| T8 | `CHANGELOG.md`: una voce sola, **v4.0.0** | cambia la posizione di tutti i dati e il contratto per chi scrive plugin |
+| T1 | Il percorso lo dà un modulo del core richiamabile da solo, non `pluginSys` | 14 plugin leggono la propria config al `require`, prima che `pluginSys` possa passare qualcosa |
+| T2 | Le firme del contratto dei plugin non cambiano | T1 lo rende superfluo |
+| T3 | Negli script di `migrations/`, `ctx.packageDir` diventa la cartella dei **vivi** | gli script la usano solo per quelli. Il **runner** invece deve cercare i `.default` nella cartella del codice: oggi li cerca accanto al vivo (`migrationRunner.js:444`) e salterebbe in silenzio |
+| T4 | Solo il boot sposta, dopo aver preso il lock di istanza singola | `deps-sync` gira dentro l'aggiornamento **prima** dello smoke test, e il rollback ripristina solo codice e `node_modules`: spostare lì perderebbe gli utenti |
+| T5 | Il descrittore si sposta **per ultimo** | è lui a dire dove vive il plugin (§1) |
+| T6 | I vecchi `backups/` dei plugin admin restano a loro; i nuovi li scrive il proprietario | non si indovina a chi appartenga una copia vecchia |
+| T7 | Lo spostamento toglie `dataPath` e `SQLitePath` dalla config viva, dopo aver registrato l'esito | una voce in `migrations/` farebbe comparire a tutti un box da risolvere a mano |
+| T8 | `dbApi` scrive **sempre** in `/data/<nome>/dbApi/`, anche per un plugin senza flag | altrimenti metterebbe un database nella cartella del codice |
+| T9 | `/data` nasce con permessi 700; se non si può, avviso e si prosegue | un volume montato può non permetterlo |
+| T10 | Le righe del `.gitignore` per i vecchi posti **restano fino alla 1.0** | servono ai plugin senza flag e a chi non ha ancora spostato |
+| T11 | « Distribuito col CMS » = ha file tracciati dal git del CMS | è la condizione che blocca l'aggiornamento |
+| T12 | `CHANGELOG.md`: una voce sola, **v4.0.0** | cambia la posizione di tutti i dati e il contratto per chi scrive plugin |
 
 ---
 
 ## 4. Nomi
 
-**Approvati dal maintainer il 2026-12-23**, nella colonna *Nome*.
+**N1-N9 approvati dal maintainer il 2026-12-23.** N10 è emerso dopo, nella rilettura:
+scelto da chi scrive e da confermare con il via.
 
-| # | Serve per | Nome | Alternative scartate |
-|---|---|---|---|
-| N1 | modulo che dà il percorso | `core/pluginDataFolder.js` | `core/pluginDataPath.js` · `core/resolvePluginData.js` |
-| N2 | la sua funzione | `getPluginDataFolder(pathPluginFolder)` | `resolvePluginDataFolder` · `pluginDataFolder` |
-| N3 | modulo che sposta i file | `core/relocatePluginData.js` | `core/movePluginData.js` · `core/pluginDataMigration.js` (si confonde con `migrations/`) |
-| N4 | elenco delle vecchie posizioni | `core/legacyPluginDataPaths.js` | `core/oldPluginDataPaths.js` · `core/pluginDataSources.js` |
-| N5 | registro e copie di sicurezza | `/data/_relocation/` | `/data/_moved/` · `/data/_migration/` |
-| N6 | etichetta dei messaggi al boot | `[RELOCATE]` | `[DATA]` · `[MOVE]` |
-| N7 | lettura e scrittura delle config offerte dal proprietario | `configStore` (`read`, `save`) in `core/configStore.js` | `configAccess` · `ownedConfig` |
-| N8 | cancellare lo spazio dati in `dbApi` | `dropPluginSpace()` | `deletePluginSpace()` · `purgePluginSpace()` |
-| N9 | test di censimento | `tests/unit/core/pluginDataCensus.test.js` | `dataFolderCensus` · `writeLocationCensus` |
+| # | Serve per | Nome |
+|---|---|---|
+| N1 | modulo che dà il percorso | `core/pluginDataFolder.js` |
+| N2 | la sua funzione | `getPluginDataFolder(pathPluginFolder)` |
+| N3 | modulo che sposta i file | `core/relocatePluginData.js` |
+| N4 | elenco delle vecchie posizioni | `core/legacyPluginDataPaths.js` |
+| N5 | registro, copie di sicurezza e copie scartate | `/data/_relocation/` |
+| N6 | etichetta dei messaggi al boot | `[RELOCATE]` |
+| N7 | lettura e scrittura delle config offerte dal proprietario | `configStore` (`read`, `save`) in `core/configStore.js` |
+| N8 | cancellare lo spazio dati in `dbApi` | `dropPluginSpace()` |
+| N9 | test di censimento | `tests/unit/core/pluginDataCensus.test.js` |
+| N10 | scegliere quale copia tenere in un conflitto | `npm run cli -- relocate <plugin> --keep data\|plugin` |
 
 Approvati in precedenza: `usesDataFolder`, `uninstall`, `purge`.
+
+**Contratto di N2,** perché due esecutori scrivano lo stesso modulo: sincrona; la radice
+del progetto è due livelli sopra la cartella ricevuta; flag diverso da `true` = assente;
+`pluginDescription.json5` **mancante** = senza flag, **illeggibile** = errore, mai un
+ripiego; un argomento che non è una stringa viene restituito com'è. L'esistenza del
+descrittore si legge a ogni chiamata, senza cache.
 
 ---
 
 ## 5. Cosa si sposta
 
-Per **ogni** plugin, senza doverlo elencare: i `x.json5` che hanno un
-`x.default.json5`, le copie `*.backup-v*` lasciate dalle migrazioni del CMS, e
-`scripts/initState.json5`.
+Per **ogni** plugin, senza elencarlo: i `x.json5` che hanno un `x.default.json5`, le
+copie `*.backup-v*` lasciate dalle migrazioni del CMS, e `scripts/initState.json5`, che
+va al primo livello.
 
 In più, dichiarati uno per uno (N4):
 
 | Plugin | Da `plugins/<nome>/` | A `/data/<nome>/` |
 |---|---|---|
-| `analytics` | contenuto di `data/` | primo livello |
-| `sentinel` | contenuto di `data/` | primo livello |
+| `analytics` | `analytics*.jsonl` in `data/` | primo livello |
+| `sentinel` | log e censimenti in `data/` | primo livello |
 | `sentinel` | `decoys/data/` | `decoys/` |
 | `rateLimiter` | `state/`, `logs/` | invariati |
 | `urlRedirect` | `redirectHitCount.json5` | invariato |
@@ -122,102 +163,139 @@ In più, dichiarati uno per uno (N4):
 | `admin` | `pluginInstallLog.json5`, `themeInstallLog.json5` | invariati |
 | `adminAnalytics`, `adminBootstrapNavbar`, `adminCsrfProtection`, `adminRateLimiter`, `adminSentinel`, `adminSeo`, `adminUrlRedirect` | `backups/` | invariato |
 | `exampleComplete` | contenuto di `data/` | primo livello |
-| `dbApi` | `/data/dbApi/<plugin>/` *(già fuori dal plugin)* | `/data/<plugin>/dbApi/` |
+| `dbApi` | `/data/dbApi/<plugin>/` *(già fuori dal plugin)*, con i file `-wal` e `-shm` | `/data/<plugin>/dbApi/` |
 
-I `.gitkeep` non si spostano. `node_modules` di un plugin resta con il codice.
+**Non si spostano** i `.gitkeep` (sono tracciati: muoverli bloccherebbe `npm run update`)
+e il `node_modules` di un plugin.
 
 ---
 
 ## 6. Le fasi
 
-Ogni fase finisce con la **suite completa** verde (`npm test`: jest e Playwright;
-meno di 4 minuti in CI) e con le sue mutazioni viste diventare rosse.
+Ogni fase finisce con la **suite completa** verde (`npm test`: jest e Playwright), la
+rilettura di un altro agente (regola 9) e le proprie mutazioni viste diventare rosse.
 
 ### Fase 0 — Preparazione
 
-Clone, ramo, `npm ci`, suite completa. Si annotano i numeri di partenza: sul commit
-`b2b0299b` jest dà 6384 superati e 7 saltati. **Se la partenza non è verde, ci si
-ferma.**
+1. Clone da GitHub, ramo, `npm ci`, suite completa. Numeri di partenza sul commit
+   `b2b0299b`: jest 6384 superati e 7 saltati. **Se non è verde, ci si ferma.**
+2. **L'installazione vecchia di riferimento.** Con il codice di `main`, in una cartella a
+   parte, si avvia il CMS e lo si usa davvero: un utente root creato dal wizard e uno dal
+   pannello, un ruolo, regole di redirect con contatori, visite registrate, un blocco del
+   `rateLimiter`, un salvataggio da ogni GUI admin (così nascono i `backups/`), una mail
+   finta in coda. Se ne conserva una copia intatta con l'elenco dei file e i loro hash.
+
+È il banco di prova delle fasi 4, 5 e 9. Va prodotta dal codice vero, non scritta a mano:
+i file finti hanno solo ciò che ci si è ricordati di metterci.
 
 ### Fase 1 — Il core chiede il percorso
 
-Crea N1/N2: legge il flag in `pluginDescription.json5` e restituisce `/data/<nome>/`
-se c'è, altrimenti la cartella del plugin. Sincrono e senza dipendenze da `pluginSys`.
+Crea N1/N2. Passano da lì:
 
-Passano da lì tutti i punti che oggi compongono il percorso a mano:
-
-- **core:** `pluginSys` (lettura del descrittore, `isInstalled`, `version`),
-  `materializeDirDefaults`, `materializeMissingConfigs`, `reconcileSchemaVersions`,
-  `resetConfigsToDefault`, `migrationRunner`, `storageWritabilityCheck`,
-  `accessInvariantCheck`, `cliBridge/handlers`, `index.js`;
+- **core:** `pluginSys` (descrittore, `isInstalled`, `version`), `materializeDirDefaults`,
+  `materializeMissingConfigs`, `reconcileSchemaVersions`, `resetConfigsToDefault`,
+  `migrationRunner`, `storageWritabilityCheck`, `accessInvariantCheck`,
+  `cliBridge/handlers`, `index.js`;
 - **strumenti:** `bin/ital8cms-cli.js`, `scripts/init.js`, `pluginScanner`,
-  `backupManager`, `stateManager`, `demoSeeder`, `pluginDepsReconciler`;
-- **test:** `tests/jest.config.js`, `tests/globalSetup.js`, `core/testHelpers/pluginSandbox.js`.
+  `pluginInitRunner`, `backupManager`, `stateManager`, `demoSeeder`,
+  `pluginDepsReconciler`, `generateConfigDefaults`, `plugins/adminUsers/scripts/init.js`
+  (crea l'utente root);
+- **preparazione dei test:** `tests/jest.config.js`, `tests/globalSetup.js`,
+  `tests/e2e/startWebServer.js` e i setup di `tests/e2e/`, `core/testHelpers/pluginSandbox.js`
+  (che deve creare `<tmp>/plugins/<nome>/`, altrimenti i dati finirebbero fuori dal sandbox);
+- **messaggi** che dicono all'utente dove guardare: `index.js:104`, `pluginSys.js:773`.
 
-I temi usano gli stessi moduli e **restano come sono**: `ensureThemesInstalled` non
-si tocca.
+Due aggiunte di sicurezza:
 
-**Fatta quando:** la suite passa **senza modificare nessun test esistente**; i test
-nuovi coprono flag presente, assente e non booleano.
+- `materializeDirDefaults` **rifiuta** di creare un vivo se ne esiste uno nell'altro
+  posto (regola 11).
+- `pluginsInstall.js:409` usa `resetConfigsToDefault` per scartare i vivi pubblicati nel
+  repository clonato: deve agire **sulla cartella clonata**, mai su `/data`. E se
+  `/data/<nome>/` esiste già, fino alla fase 8 l'installazione si rifiuta.
+
+I temi usano gli stessi moduli e restano come sono; `ensureThemesInstalled` non si tocca.
+
+**Fatta quando:** la suite passa senza cambiare nessuna **verifica** dei test esistenti
+(solo i file di preparazione elencati); test nuovi per le quattro righe della tabella in
+§1 e per il contratto di N2.
 
 ### Fase 2 — I plugin chiedono il percorso, e nasce il censimento
 
 I 27 plugin sostituiscono i percorsi scritti a mano. `dbApi` legge `dbEngines` del
-consumatore dal percorso dato dal core. `admin` fa lo stesso per
-`pluginsManagment.js` e `pluginsInstall.js`.
+consumatore dal percorso dato dal core; `admin` fa lo stesso in `pluginsManagment.js` e
+`pluginsInstall.js`.
 
-Nasce il censimento N9: elenca ogni scrittura su disco dei plugin e i percorsi verso
-altri plugin, con le esenzioni e la loro ragione. Le violazioni che la fase 3
-toglierà entrano come esenzioni **temporanee**, contate.
+⚠️ In `mailer`, `dbApi` e `sentinel` la stessa variabile serve **sia al codice sia ai
+dati** (in `mailer`, `pluginFolder` arriva a `templateRenderer.js` e a `mailQueue.js`).
+Vanno separate: sostituirla in blocco romperebbe i template.
 
-**Fatta quando:** suite verde senza cambiare comportamento. **Mutazioni:** un plugin
-finto che scrive in `plugins/<altro>/` deve far fallire il censimento, che lo nomina.
+Nasce il censimento N9: elenca **letture e scritture** dei file vivi, proprie e altrui,
+con le esenzioni e la loro ragione. Le violazioni che la fase 3 toglierà entrano come
+esenzioni temporanee, contate.
+
+**La prova a interruttore acceso.** Senza flag, un punto dimenticato non si vede: tutto
+continua a funzionare. Quindi in una copia temporanea si accende il flag su **tutti** i
+27 plugin, si avvia da zero, si crea un utente e si entra nel pannello.
+
+**Fatta quando:** suite verde; nella prova a interruttore acceso nessun file vivo compare
+in `plugins/` (tranne `node_modules`: `adminMedia` installa le sue dipendenze al primo
+boot). **Mutazione:** un plugin finto che scrive in `plugins/<altro>/` fa fallire il
+censimento, che lo nomina.
 
 ### Fase 3 — Dal proprietario
 
-I servizi offrono lettura e salvataggio delle proprie configurazioni (N7): legge,
-valida, fa la copia, scrive in modo atomico, ricarica. I plugin admin la usano.
+I servizi offrono lettura e salvataggio delle proprie configurazioni (N7): legge, valida,
+fa la copia, scrive in modo atomico, ricarica. Un commit per coppia.
 
-- Coppie: `seo`, `rateLimiter`, `urlRedirect`, `sentinel`, `analytics`,
-  `csrfProtection`.
-- `adminAccessControl` e `adminBootstrapNavbar` chiedono i ruoli ad `adminUsers`
-  invece di aprire `userRole.json5`.
-- `adminSentinel` chiede a `sentinel` anche la **lettura** dei log.
+- **Coppie:** `urlRedirect` per prima, poi `csrfProtection`, `rateLimiter`, `seo`,
+  `analytics`, `sentinel`.
+- `adminAccessControl` e `adminBootstrapNavbar` chiedono i ruoli ad `adminUsers`.
+- `adminSentinel` chiede a `sentinel` anche la lettura dei log.
 
-Vanno conservati i validatori esistenti, i commenti dei file e la ricarica a caldo.
-`urlRedirect.reloadRules()` è obbligatoria dopo ogni scrittura.
+Tre cose da sapere:
 
-**Fatta quando:** nessuna esenzione temporanea nel censimento;
-`tests/unit/admin/guiConfigRoundTrip.test.js` verde. **Mutazioni:** togliere la
-ricarica; togliere la validazione.
+- I validatori di `seo` e `analytics` stanno nei plugin **admin**
+  (`seoConfigValidator.js`, `analyticsConfigValidator.js`): passano al servizio, con i
+  loro test.
+- `csrfProtection` e `sentinel`, se spenti dalla propria configurazione, **non
+  condividono nulla**. `configStore` deve restare raggiungibile, altrimenti dal pannello
+  non si potrebbero più riaccendere.
+- `urlRedirect.reloadRules()` è obbligatoria dopo ogni scrittura.
+
+**Fatta quando:** nessuna esenzione temporanea nel censimento, tranne D4;
+`tests/unit/admin/guiConfigRoundTrip.test.js` verde; per ogni GUI un salvataggio vero dal
+pannello. **Mutazioni:** togliere la ricarica; togliere la validazione; servizio spento.
 
 ### Fase 4 — Lo spostamento
 
 N3 e N4. Al boot gira **dopo** il lock di istanza singola e **prima** di
-`materializeMissingConfigs`, e negli altri ingressi di T4 prima di ogni lettura. Senza
-flag non fa nulla.
+`materializeMissingConfigs`. Senza flag non fa nulla.
 
-Ordine interno: controlla tutto → copia di sicurezza delle configurazioni → sposta
-(rinomina, oppure copia-verifica-cancella su `EXDEV`) → registra. Ogni passo è
-ripetibile.
+Ordine interno: controlla tutto → copia di sicurezza delle configurazioni → sposta i dati
+→ sposta le configurazioni → sposta il descrittore → registra. Su `EXDEV` copia su un nome
+temporaneo, verifica, rinomina, e solo dopo cancella l'originale: così un'interruzione non
+lascia mai un file a metà col nome buono.
 
-**Fatta quando** questi casi sono provati su installazioni finte:
+**Fatta quando** questi casi sono provati partendo dall'installazione di riferimento:
 
-1. installazione vecchia completa: ogni file arriva, byte per byte;
-2. **processo ucciso dopo ogni singolo passo**, poi riavviato: nessun file perso,
-   stato finale identico al caso 1;
-3. permesso negato o disco pieno su un file: non si sposta **nulla**;
-4. secondo boot: non fa nulla;
-5. conflitto (D5) nelle tre varianti: uguali, vecchio al default, diversi;
-6. `EXDEV` simulato;
-7. ritorno alla versione vecchia e nuovo aggiornamento.
+| # | Caso | Esito atteso |
+|---|---|---|
+| 1 | aggiornamento normale | ogni file arriva con lo stesso hash |
+| 2 | processo ucciso **dopo ogni singolo passo**, poi riavviato | stato finale identico al caso 1 |
+| 3 | permesso negato o disco pieno su un file | non si sposta nulla; **il CMS parte e gli utenti entrano**, anche al secondo boot |
+| 4 | secondo boot | non fa nulla |
+| 5 | conflitto, in tutte le varianti di D5 | come in D5; nessuna copia cancellata |
+| 6 | `/data` su un altro disco | come il caso 1 |
+| 7 | aggiornamento fallito con rollback automatico | il codice vecchio ritrova tutto |
+| 8 | seconda istanza avviata durante lo spostamento | si ferma sul lock |
 
-**Mutazioni:** invertire copia e cancellazione; materializzare prima di spostare.
+**Mutazioni:** invertire copia e cancellazione; spostare il descrittore per primo;
+materializzare prima di spostare.
 
 ### Fase 5 — Si accende il flag, un gruppo alla volta
 
-Un commit per gruppo. Per ognuno: flag, test aggiornati alla nuova posizione, avvio
-vero da installazione vecchia e da installazione pulita.
+Un commit per gruppo. Per ognuno: flag, test aggiornati alla nuova posizione, avvio vero
+dall'installazione di riferimento e da un'installazione pulita.
 
 1. `urlRedirect` + `adminUrlRedirect` (pilota: ha configurazioni, dati e backup)
 2. `csrfProtection`, `rateLimiter`, `seo`, `analytics`, `sentinel`, ciascuno col suo admin
@@ -225,53 +303,70 @@ vero da installazione vecchia e da installazione pulita.
    `examplePlugin`, `idleWatch`, `mailer`, `media`, `ostrukUtility`, `simpleI18n`
 4. `adminUsers` + `adminAccessControl` + `adminBootstrapNavbar` + `bootstrapNavbar`
 
-**Prova obbligatoria dell'ultimo gruppo:** un'installazione vecchia con un utente
-creato davvero, aggiornata: l'utente deve riuscire a entrare con la sua password.
+Con `analytics` se ne va `dataPath`, e non basta toglierlo dal `.default`: il form lo
+invia sempre, e il validatore rifiuta il valore vuoto (misurato), quindi **non si potrebbe
+più salvare**. Vanno puliti anche la pagina `analyticsSettings`, `settings.js`, il
+validatore e `analyticsFileManager.js`, con un test sul contenuto inviato dal form. Lo
+stesso controllo vale per `dataPath` di `sentinel` e `exampleComplete` e per `SQLitePath`
+di `dbApi`.
 
-**Fatta quando:** tutti i 27 hanno il flag, e un boot da zero non scrive nulla in
-`plugins/`. Da qui un plugin senza flag produce l'avviso della regola 9.
+**Prova obbligatoria dell'ultimo gruppo:** gli utenti dell'installazione di riferimento
+entrano con le loro password, e quello col ruolo limitato resta limitato.
 
-### Fase 6 — Pulizia
+**Fatta quando:** tutti i 27 hanno il flag. Da qui un plugin senza flag produce l'avviso
+della regola 9.
 
-`.gitignore`: via le righe dei singoli plugin. Attenzione all'ordine: una riga si
-toglie solo se un'installazione appena aggiornata non lascia più nulla in quel posto.
-Permessi 700 (T7). `getWritablePaths()` resta per le sole eccezioni fuori da `/data`,
-che il core sonda da sé.
+### Fase 6 — Permessi e ritorno indietro
 
-**Fatta quando:** dopo un boot e l'uso del pannello, `git status` è pulito.
+Permessi 700 (T9). `getWritablePaths()` resta per le sole cartelle fuori da `/data`, che il
+core sonda da sé. Il ritorno a una versione vecchia (D7) usa il registro e la stessa
+funzione di spostamento, al contrario. Il comando N10. Nel `.gitignore` si aggiungono le
+posizioni vecchie che mancano (`mailer` e quattro `backups/`); le altre righe restano (T10).
 
-### Fase 7 — `uninstall`, `purge` e dati rimasti
+**Fatta quando:** andata e ritorno riportano l'installazione di riferimento agli stessi
+hash; dopo un boot e l'uso del pannello `git status` è pulito.
 
-Regole 15 e 16, con D1-D3. `purge` mostra l'elenco e chiede conferma; con PostgreSQL e
-MariaDB passa da N8. Le cartelle senza plugin sono segnalate da un comando e
-dall'installazione da Git, che chiede se riusarle. `exampleComplete.uninstallPlugin`
-smette di cancellare i dati.
+### Fase 7 — Documentazione
 
-**Fatta quando:** provati i rifiuti (plugin distribuito, dipendenti attivi, CMS
-acceso, plugin senza flag) e l'installazione su dati rimasti.
-
-### Fase 8 — Documentazione
-
-`CLAUDE.md`, `core/EXPLAIN-pluginsSys.it.md`, i README e gli EXPLAIN dei plugin
-toccati, `plugins/dbApi/SPEC.it.md`, `docs/architettura.it.md`,
-`docs/decisions/config-lifecycle.it.md` e `config-migrations.it.md`, le skill in
-`.claude/skills/`, `CHANGELOG.md`, `TODO.md`, stato dei due documenti.
+`CLAUDE.md`, `core/EXPLAIN-pluginsSys.it.md`, README ed EXPLAIN dei plugin toccati,
+`plugins/dbApi/SPEC.it.md`, `docs/architettura.it.md`, `config-lifecycle.it.md`,
+`config-migrations.it.md`, `docs/backup-strategie.it.md`, `docs/self-update.it.md`, le
+skill in `.claude/skills/`, `CHANGELOG.md`, `TODO.md`, stato dei due documenti.
 
 **Fatta quando:** nessun documento vivo indica ancora i file in `plugins/<nome>/`.
 
+### Fase 8 — `uninstall`, `purge` e dati rimasti *(rinviabile)*
+
+Regole 15 e 16, con D1-D3.
+
+- `purge` mostra l'elenco e chiede conferma. Con PostgreSQL e MariaDB il comando apre da
+  sé il motore di `dbApi` e chiama N8, perché a CMS fermo nessun plugin è caricato.
+- `uninstallPlugin()` del contratto **non viene chiamata**: a CMS fermo non c'è un
+  `pluginSys` da passarle. Va detto nella documentazione. `exampleComplete` smette di
+  cancellarvi i dati.
+- `uninstall` si ferma se nella cartella del plugin restano file che non sono codice, e li
+  elenca: un plugin di terzi può aver adottato il flag senza dichiarare i vecchi dati.
+- Le cartelle senza plugin sono segnalate da un comando. L'installazione da Git su dati
+  rimasti si rifiuta con un errore che indica le due scelte, riusare o ripartire.
+
+**Fatta quando:** provati i rifiuti (plugin distribuito, dipendenti attivi, CMS acceso,
+plugin senza flag, file estranei) e l'installazione su dati rimasti.
+
 ### Fase 9 — Verifica finale
 
-Da un clone pulito: suite completa su Node 24 e 26, Playwright con `globalPrefix`,
-`npm run backup` e `restore`, aggiornamento simulato da `main`.
+Da un clone pulito: suite completa e Playwright con `globalPrefix`; aggiornamento
+dell'installazione di riferimento con `npm run update`; `npm run backup` e `restore`. In
+locale c'è solo Node 24: **Node 26 lo prova la CI** della pull request, che deve essere
+verde.
 
 ### Fase 10 — Revisione indipendente e rapporto
 
-A lavoro finito, un agente che non ha partecipato a nessuna fase rilegge l'intero
-diff contro lo standard. Cerca in quest'ordine: perdite di dati, punti che leggono
-ancora la vecchia posizione, regole non rispettate, test indeboliti.
+Un agente che non ha partecipato a nessuna fase rilegge l'intero diff contro lo standard.
+Cerca in quest'ordine: perdite di dati, punti che leggono ancora la vecchia posizione,
+regole non rispettate, test a cui è stata tolta una verifica.
 
-I rilievi confermati si correggono e la suite si ripete; gli altri vanno nel
-rapporto (§7) con la ragione per cui non sono stati accolti.
+I rilievi confermati si correggono e la suite si ripete; gli altri vanno nel rapporto con
+la ragione per cui non sono stati accolti.
 
 ---
 
@@ -291,17 +386,28 @@ rapporto (§7) con la ragione per cui non sono stati accolti.
 
 | Rischio | Come si contiene |
 |---|---|
-| Utenti persi all'aggiornamento | spostamento prima della materializzazione; prova con login vero (fase 5.4) |
-| Un punto che legge ancora il vecchio posto, in silenzio | fasi 1-2 a comportamento invariato; censimento; boot da zero che non scrive in `plugins/` |
-| Test adattati fino a non verificare più nulla | regola di esecuzione 7 |
-| Il lavoro non finisce in una notte | fino alla fase 4 il CMS si comporta come prima; dalla 5 ogni commit è un gruppo completo |
+| Utenti persi all'aggiornamento | la regola del descrittore (§1), il rifiuto in `materializeDirDefaults`, il login vero nelle fasi 2, 4 e 5 |
+| Un punto che legge ancora il vecchio posto, in silenzio | la prova a interruttore acceso della fase 2; il censimento anche sulle letture |
+| Test adattati fino a non verificare più nulla | regola di esecuzione 7; revisione finale |
+| Chi torna a mano a una versione vecchia (`git checkout`, senza `npm run update`) | non copribile: quel codice non conosce `/data`. Va scritto nella documentazione, con il comando per riportare indietro i file |
+| Il lavoro non finisce in una notte | fino alla fase 4 il CMS si comporta come prima; dalla 5 ogni commit è un gruppo completo; la 8 si può rinviare |
 
 ---
 
-## 9. Fuori perimetro
+## 9. Avanzamento
+
+Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
+
+| Fase | Stato | Commit | Note |
+|---|---|---|---|
+| 0-10 | non iniziata | — | in attesa del via |
+
+---
+
+## 10. Fuori perimetro
 
 - Temi e configurazioni del core.
-- I repository esterni: `ital8cms-plugin-ccxt` e i pacchetti di prova. Avranno
-  bisogno del flag, e fino ad allora funzionano nel vecchio modo.
+- I repository esterni: `ital8cms-plugin-ccxt` e i pacchetti di prova. Avranno bisogno
+  del flag, e fino ad allora funzionano nel vecchio modo.
 - La GUI per `uninstall` e `purge`.
 - Le altre voci di `TODO.md`, anche se si incontrano nei file toccati.
