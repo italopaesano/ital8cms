@@ -17,10 +17,10 @@
  *    - Hook dei plugin vengono eseguiti automaticamente nei partial
  *
  * 2. Inietta personalizzazioni tema specifiche per questa pagina
- *    - <%- passData.themeSys.injectPluginCss() %>    → CSS custom
- *    - <%- passData.themeSys.injectPluginJs() %>     → JS custom
- *    - <%- passData.themeSys.injectPluginHtmlBefore() %> → HTML prima
- *    - <%- passData.themeSys.injectPluginHtmlAfter() %>  → HTML dopo
+ *    - passData.themeSys.injectPluginCss()        → CSS custom
+ *    - passData.themeSys.injectPluginJs()         → JS custom
+ *    - passData.themeSys.injectPluginHtmlBefore() → HTML prima
+ *    - passData.themeSys.injectPluginHtmlAfter()  → HTML dopo
  *
  * PERSONALIZZAZIONE TEMA:
  * themes/{themeName}/pluginsEndpointsMarkup/{pluginName}/{pageName}/
@@ -84,11 +84,11 @@ const { ctx, pluginSys, themeSys, apiPrefix } = passData;
       <%# Esempio: Verifica autenticazione %>
       <% if (passData.ctx.session && passData.ctx.session.authenticated) { %>
         <div class="alert alert-success">
-          Ciao <strong><%= passData.ctx.session.user.name %></strong>!
+          Ciao <strong><%= passData.ctx.session.user.username %></strong>!
         </div>
       <% } else { %>
         <div class="alert alert-info">
-          <a href="/<%= apiPrefix %>/adminUsers/login">Login</a> per accedere.
+          <a href="../adminUsers/login.ejs">Login</a> per accedere.
         </div>
       <% } %>
 

@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../../core/loadJson5');
 const resolveServingRoot = require('../../../core/servingRootResolver');
+const { pathWithPrefix } = require('../../../core/pathZoneResolver');
 const { validateIconMarkup } = require('./navbarIconValidator');
 
 // Default settings applied when not specified in the JSON5 file
@@ -145,12 +146,13 @@ function isActivePage(itemHref, currentHref) {
  * @returns {string} - HTML string
  */
 function renderNavItem(item, settings, currentHref) {
-  const isActive = settings.autoActive && isActivePage(item.href, currentHref);
+  const servedHref = pathWithPrefix(item.href, settings.globalPrefix);
+  const isActive = settings.autoActive && isActivePage(servedHref, currentHref);
   const activeClass = isActive ? ' active' : '';
   const ariaCurrent = isActive ? ' aria-current="page"' : '';
   const target = item.target ? ` target="${escapeHtml(item.target)}"` : '';
   const icon = item.icon ? `${safeIconMarkup(item.icon)} ` : '';
-  const href = escapeHtml(item.href || '#');
+  const href = escapeHtml(servedHref || '#');
   const label = escapeHtml(item.label || '');
 
   return `<li class="nav-item">` +
@@ -175,11 +177,12 @@ function renderDropdownSubItem(subItem, settings, currentHref, ctx) {
   // Check visibility
   if (!isItemVisible(subItem, ctx)) return '';
 
-  const isActive = settings.autoActive && isActivePage(subItem.href, currentHref);
+  const servedHref = pathWithPrefix(subItem.href, settings.globalPrefix);
+  const isActive = settings.autoActive && isActivePage(servedHref, currentHref);
   const activeClass = isActive ? ' active' : '';
   const target = subItem.target ? ` target="${escapeHtml(subItem.target)}"` : '';
   const icon = subItem.icon ? `${safeIconMarkup(subItem.icon)} ` : '';
-  const href = escapeHtml(subItem.href || '#');
+  const href = escapeHtml(servedHref || '#');
   const label = escapeHtml(subItem.label || '');
 
   return `<li>` +
@@ -486,6 +489,8 @@ function render(options, passData, isDebugMode, cache, servingConfig) {
     ...DEFAULT_SETTINGS,
     ...(config.settings || {}),
     ...(options.settingsOverrides || {}),
+    // Not a setting: hrefs in navbar files are logical, links need the served path.
+    globalPrefix: passData.globalPrefix || '',
   };
 
   const currentHref = passData.href || '';

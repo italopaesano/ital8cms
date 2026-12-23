@@ -32,6 +32,9 @@ const pluginName = path.basename(__dirname);
 const pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
 const ital8Conf    = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
 
+// URL root of the media files. Separate from mediaDir, which is also a folder on
+// disk: only URLs carry the globalPrefix.
+const mediaUrlRoot       = `${ital8Conf.globalPrefix || ''}/${ital8Conf.mediaDir || 'media'}`;
 const custom             = pluginConfig.custom || {};
 const mediaDir           = ital8Conf.mediaDir || 'media'; // owned globally in ital8Config.json5
 const optimizationConfig = custom.imageOptimization || {};
@@ -51,7 +54,7 @@ function readManifest(relFilePath) {
 function renderPicture(relFilePath, options = {}) {
   return pictureRenderer.renderPicture({
     manifest: readManifest(relFilePath),
-    mediaDir,
+    mediaDir: mediaUrlRoot,
     relFilePath,
     options,
   });
@@ -61,7 +64,7 @@ function renderPicture(relFilePath, options = {}) {
 function getMediaUrl(relFilePath, options = {}) {
   return pictureRenderer.resolveUrl({
     manifest: readManifest(relFilePath),
-    mediaDir,
+    mediaDir: mediaUrlRoot,
     relFilePath,
     options,
   });

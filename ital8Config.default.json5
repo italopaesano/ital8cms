@@ -20,6 +20,10 @@
   "migrations": {
     "autoApply": false,
   },
+  // Prefisso di TUTTI gli indirizzi, per un'istanza montata sotto una cartella
+  // (es. "/cms1" dietro un reverse proxy). Vuoto = radice. Comincia con "/" e non
+  // finisce con "/". I percorsi in ogni altro file di configurazione si scrivono
+  // SENZA questo prefisso: ci pensa il CMS.
   "globalPrefix": "",
   "apiPrefix": "api",
   "adminPrefix": "admin",

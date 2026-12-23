@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= title %> - ital8cms</title>
   <link rel="stylesheet" href="<%= bootstrapCssUrl %>">
-  <link rel="stylesheet" href="/api/exampleComplete/style.css">
+  <link rel="stylesheet" href="<%= pluginApiUrl %>/style.css">
 </head>
 <body>
   <div class="container mt-4">
@@ -75,32 +75,32 @@
           <tbody>
             <tr>
               <td><span class="badge bg-success">GET</span></td>
-              <td><code>/api/exampleComplete/demo</code></td>
+              <td><code><%= pluginApiUrl %>/demo</code></td>
               <td>Questa pagina</td>
             </tr>
             <tr>
               <td><span class="badge bg-success">GET</span></td>
-              <td><code>/api/exampleComplete/info</code></td>
+              <td><code><%= pluginApiUrl %>/info</code></td>
               <td>Informazioni del plugin (JSON)</td>
             </tr>
             <tr>
               <td><span class="badge bg-success">GET</span></td>
-              <td><code>/api/exampleComplete/search?q=test</code></td>
+              <td><code><%= pluginApiUrl %>/search?q=test</code></td>
               <td>Ricerca con parametri</td>
             </tr>
             <tr>
               <td><span class="badge bg-primary">POST</span></td>
-              <td><code>/api/exampleComplete/increment</code></td>
+              <td><code><%= pluginApiUrl %>/increment</code></td>
               <td>Incrementa il counter</td>
             </tr>
             <tr>
               <td><span class="badge bg-primary">POST</span></td>
-              <td><code>/api/exampleComplete/create</code></td>
+              <td><code><%= pluginApiUrl %>/create</code></td>
               <td>Crea con validazione</td>
             </tr>
             <tr>
               <td><span class="badge bg-warning text-dark">GET</span></td>
-              <td><code>/api/exampleComplete/protected</code></td>
+              <td><code><%= pluginApiUrl %>/protected</code></td>
               <td>Richiede autenticazione</td>
             </tr>
           </tbody>
@@ -143,7 +143,7 @@
       const resultDiv = document.getElementById('result-message');
 
       try {
-        const response = await fetch('/api/exampleComplete/increment', {
+        const response = await fetch('<%= pluginApiUrl %>/increment', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
           body: JSON.stringify({ amount })

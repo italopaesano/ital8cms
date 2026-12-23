@@ -202,7 +202,8 @@ function getRouteArray() {
 
       // Use bootstrap URLs from shared objects (received via setSharedObject)
       const bootstrapUrls = sharedObjects.bootstrap || {};
-      const fallbackPrefix = `/${ital8Conf.apiPrefix}/bootstrap`;
+      const apiBase = `${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}`;
+      const fallbackPrefix = `${apiBase}/bootstrap`;
 
       // Every POST needs a CSRF token. Pages built on the theme partials get it
       // from the `head` hook; this page is standalone, so it asks for it here.
@@ -211,6 +212,7 @@ function getRouteArray() {
 
       const data = {
         title: 'Demo Plugin',
+        pluginApiUrl: `${apiBase}/${pluginName}`,
         csrfToken: csrf ? csrf.ensureToken(ctx) : '',
         counter: pluginData.counter,
         loadedAt: pluginData.loadedAt,
@@ -433,7 +435,7 @@ function getHooksPage() {
         // Funzione di esempio
         window.examplePlugin = {
           increment: async function(amount) {
-            const response = await fetch('/api/${pluginName}/increment', {
+            const response = await fetch('/${passData.apiPrefix}/${pluginName}/increment', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ amount })
@@ -467,7 +469,7 @@ function getMiddlewareToAdd() {
       ctx.set('X-Plugin-Example', 'active');
 
       // Esempio: logga le richieste al plugin
-      if (ctx.url.includes(`/api/${pluginName}/`)) {
+      if (ctx.url.includes(`${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/`)) {
         console.log(`[${pluginName}] ${ctx.method} ${ctx.url}`);
       }
 

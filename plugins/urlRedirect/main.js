@@ -17,6 +17,7 @@ const {
   logValidationResults,
   isExternalUrl,
 } = require('./lib/configValidator');
+const { pathWithoutPrefix, pathWithPrefix } = require('../../core/pathZoneResolver');
 const { findMatch, followRedirects, appendQueryString } = require('./lib/redirectMatcher');
 const HitCounter = require('./lib/hitCounter');
 
@@ -184,7 +185,8 @@ module.exports = {
           return;
         }
 
-        const urlPath = ctx.path;
+        // Rules are written WITHOUT globalPrefix, like every other config file.
+        const urlPath = pathWithoutPrefix(ctx.path, ital8Conf.globalPrefix);
         const match = findMatch(urlPath, rules, config);
 
         if (!match) {
@@ -204,7 +206,7 @@ module.exports = {
         }
 
         // Build final URL
-        let finalUrl = destination;
+        let finalUrl = pathWithPrefix(destination, ital8Conf.globalPrefix);
         if (config.preserveQueryString && ctx.querystring) {
           finalUrl = appendQueryString(finalUrl, ctx.querystring);
         }

@@ -14,6 +14,16 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.77.0 (2026-12-23): **Con `globalPrefix` le cartelle riservate si aprivano senza login, e dal browser non si riusciva ad accedere** - ⚠️ **BREAKING** solo per chi usa un prefisso (vedi sotto). Con `globalPrefix: ""`, il default, non cambia nulla.
+  - **🔒 Tre controlli che col prefisso smettevano di funzionare in silenzio:** `loggedReservedPrefix` di `adminUsers` (`/cms/private/x.html` servito a chiunque, misurato), `X-Frame-Options: DENY` assente su tutto il pannello admin, e il minimo di zona nella guardia per i template. Causa unica: le regole sono scritte senza prefisso ed erano confrontate con `ctx.path`, che ce l'ha.
+  - **🐞 Pagine inutilizzabili:** login e chiamate API uscivano dall'istanza (404), la dashboard era vuota, CSS e JavaScript mancavano. Visitando il sito da amministratore con `/cms` si raggiungevano 8 pagine; ora 45, come senza prefisso, con zero indirizzi fuori posto e zero errori.
+  - **Come:** `passData.apiPrefix` e `passData.adminPrefix` comprendono ora il prefisso (`cms/api`), quindi i template già scritti, anche di terze parti, diventano corretti senza modifiche. Due funzioni condivise in `core/pathZoneResolver.js`, `pathWithoutPrefix()` e `pathWithPrefix()`, sostituiscono quattro copie scritte a mano, due delle quali tagliavano `/mysite` con prefisso `/my`.
+  - **Corretti anche:** esenzioni CSRF, regole SEO per pagina, sitemap e robots.txt, analytics (il traffico admin risultava pubblico), link delle navbar, menu admin, URL dei media.
+  - **⚠️ Se usi un prefisso:** in `redirectMap.json5` togli il prefisso da `from` (in `to` può restare). Un plugin che anteponeva da sé `globalPrefix` a `passData.apiPrefix` deve smettere di farlo.
+  - **🐞 La sezione admin « Redirect URL » non si apriva per nessuno (500), prefisso o no:** due testi con virgolette protette male impedivano la compilazione della pagina.
+  - **Tema di test `themeForTestingAdmin`:** non caricava `escapeHtml.js`, quindi negli E2E la dashboard admin era sempre in errore e nessuno se ne accorgeva. Allineato al tema vero.
+  - **Presidi:** censimento di ogni confronto su `ctx.path` e di ogni indirizzo cablato (`tests/integration/globalPrefix.test.js`), plugin veri eseguiti con un prefisso, compilazione di **tutti** i template, e un E2E che accede dal browser e apre ogni voce del menu admin.
+
 - v3.76.2 (2026-12-23): **Seguendo il README il CMS non partiva** - « Quick Start » saltava `npm run start-configure`: `npm install` + `npm start` esce con errore (misurato in una copia pulita). Aggiunto il passaggio, con l'avviso che la home risponde 404 finché non si crea `www/index.ejs`.
   - Corretti anche: stadio del progetto (**beta**, non alpha), versioni (solo le major), ruolo 3 (`selfEditor`, non « viewer »), stato di `dbApi` (sviluppo iniziale), link all'indice della documentazione.
 

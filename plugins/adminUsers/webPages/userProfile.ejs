@@ -65,7 +65,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
   <div class="d-flex justify-content-between align-items-center mb-3">
     <h2 class="mb-0">Profilo Utente</h2>
     <div class="d-flex gap-2">
-      <a href="/" class="btn btn-outline-secondary btn-sm">Home</a>
+      <a href="<%= passData.globalPrefix %>/" class="btn btn-outline-secondary btn-sm">Home</a>
       <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.history.back()">Indietro</button>
     </div>
   </div>
@@ -189,7 +189,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
 
   <!-- Navigazione inferiore -->
   <div class="d-flex justify-content-end gap-2 mt-3">
-    <a href="/" class="btn btn-outline-secondary btn-sm">Home</a>
+    <a href="<%= passData.globalPrefix %>/" class="btn btn-outline-secondary btn-sm">Home</a>
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.history.back()">Indietro</button>
   </div>
 

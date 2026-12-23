@@ -562,3 +562,33 @@ describe('contratto dei template — i campi di passData esistono davvero', () =
     }
   });
 });
+
+describe('contratto dei template — ogni .ejs si compila', () => {
+  // A syntax error in a template is a 500 on that page and nothing else: the admin
+  // section « Redirect URL » shipped broken because no test ever opened it.
+  test('nessun template ha errori di sintassi', () => {
+    const ejs = require('ejs');
+    const PROJECT_ROOT = path.join(__dirname, '..', '..');
+    const templates = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules') continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile() && entry.name.endsWith('.ejs')) templates.push(full);
+      }
+    };
+    ['core', 'plugins', 'themes', 'docs'].forEach((root) => walk(path.join(PROJECT_ROOT, root)));
+    expect(templates.length).toBeGreaterThanOrEqual(50);
+
+    const broken = [];
+    for (const file of templates) {
+      try {
+        ejs.compile(fs.readFileSync(file, 'utf8'), { filename: file });
+      } catch (error) {
+        broken.push(`${path.relative(PROJECT_ROOT, file)}: ${String(error.message).split('\n')[0]}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+});

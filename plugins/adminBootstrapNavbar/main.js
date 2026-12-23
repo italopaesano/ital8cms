@@ -330,8 +330,8 @@ function getRouteArray() {
           itemsRight: (sections.right || []).length,
         },
         bootstrap: {
-          css: bootstrapUrls ? bootstrapUrls.cssUrl : `/${ital8Conf.apiPrefix}/bootstrap/css/bootstrap.min.css`,
-          js: bootstrapUrls ? bootstrapUrls.jsUrl : `/${ital8Conf.apiPrefix}/bootstrap/js/bootstrap.bundle.min.js`,
+          css: bootstrapUrls ? bootstrapUrls.cssUrl : `${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/bootstrap/css/bootstrap.min.css`,
+          js: bootstrapUrls ? bootstrapUrls.jsUrl : `${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/bootstrap/js/bootstrap.bundle.min.js`,
         },
       };
       ctx.type = 'application/json';

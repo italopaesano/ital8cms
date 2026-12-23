@@ -692,7 +692,7 @@ class themeSys{
       ? this.ital8Conf.adminThemeResourcesPrefix
       : this.ital8Conf.publicThemeResourcesPrefix;
 
-    return `/${prefix}/${cleanPath}`;
+    return `${this.ital8Conf.globalPrefix || ''}/${prefix}/${cleanPath}`;
   }
 
   /**
@@ -856,7 +856,7 @@ class themeSys{
    * @returns {string} - URL dell'asset (es. '/theme-plugin-assets/adminUsers/login/style.css')
    */
   getPluginAssetUrl(pluginName, endpointName, assetFile) {
-    return `/theme-plugin-assets/${pluginName}/${endpointName}/${assetFile}`;
+    return `${this.ital8Conf.globalPrefix || ''}/theme-plugin-assets/${pluginName}/${endpointName}/${assetFile}`;
   }
 
   /**

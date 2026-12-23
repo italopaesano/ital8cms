@@ -82,6 +82,9 @@ const ESENZIONI = {
   'plugins/admin/themesInstall.js  ::  repoPrefix': 'idem',
   'plugins/adminUsers/main.js  ::  ital8Conf.pluginPagesPrefix': 'chiave di ital8Config.json5, non input utente',
   'plugins/bootstrap/main.js  ::  ital8Conf.apiPrefix': 'idem',
+  'plugins/adminUsers/main.js  ::  ital8Conf.globalPrefix': 'idem',
+  'plugins/bootstrap/main.js  ::  ital8Conf.globalPrefix': 'idem',
+  'plugins/exampleComplete/main.js  ::  passData.apiPrefix': 'idem: index.js lo compone da globalPrefix e apiPrefix',
   'plugins/exampleComplete/main.js  ::  pluginData.counter': 'contatore numerico del plugin di esempio (la premessa è verificata in fondo al file)',
 
   // ── Nomi che vengono dal filesystem o dal codice, non da una richiesta

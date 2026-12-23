@@ -31,7 +31,7 @@ Difende da **Cross-Site Request Forgery** su ogni rotta che modifica stato (POST
 | `trustProxy` | `false` | Legge `X-Forwarded-Host/Proto` (solo dietro proxy fidato) |
 | `originCheck.enabled` | `true` | Abilita il layer Origin/Referer |
 | `originCheck.allowedOrigins` | `[]` | Origin aggiuntivi oltre al same-origin |
-| `exemptPaths` | `[]` | Pattern esenti dalla protezione (`core/patternMatcher`) |
+| `exemptPaths` | `[]` | Pattern esenti dalla protezione (`core/patternMatcher`), scritti senza `globalPrefix` |
 | `failureStatus` | `403` | Status HTTP in caso di validazione fallita |
 | `enableLogging` | `true` | Log a console delle richieste bloccate |
 | `strictValidation` | `false` | Crash al boot su errori di validazione della config |

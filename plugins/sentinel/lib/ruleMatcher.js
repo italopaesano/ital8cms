@@ -23,6 +23,7 @@
 
 'use strict';
 
+const { pathWithoutPrefix } = require('../../../core/pathZoneResolver');
 const { ipMatchesAny, normalizeIp } = require('./ipMatcher');
 const { fpClassMatches, MAX_UA_LENGTH } = require('./requestFingerprint');
 
@@ -76,10 +77,7 @@ function buildSubject(ctx, deps) {
   // maintenance.exemptPaths in runtimeGate.js. Se il confronto avvenisse sul path
   // completo, su un'istanza con globalPrefix valorizzato TUTTE le regole
   // smetterebbero di matchare in silenzio.
-  let comparablePath = ctx.path;
-  if (globalPrefix && comparablePath.startsWith(globalPrefix)) {
-    comparablePath = comparablePath.slice(globalPrefix.length) || '/';
-  }
+  const comparablePath = pathWithoutPrefix(ctx.path, globalPrefix);
 
   const lastSegment = comparablePath.split('/').pop() || '';
   const dotIndex = lastSegment.lastIndexOf('.');

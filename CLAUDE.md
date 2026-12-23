@@ -1237,8 +1237,9 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
 
 ```javascript
 {
-  apiPrefix: "api",              // API route prefix
-  adminPrefix: "admin",          // Admin path (only in admin pages)
+  globalPrefix: "",              // "/cms" when the instance is mounted under a folder
+  apiPrefix: "api",              // globalPrefix included: "cms/api". Use as /<%= passData.apiPrefix %>/…
+  adminPrefix: "admin",          // Same ("cms/admin"). Only in admin pages
   pluginSys: pluginSys,          // Plugin system instance
   plugin: {                      // Plugin shared objects
     bootstrapNavbar: { render: ... },
@@ -1252,6 +1253,15 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
   ctx: ctx                       // Full Koa context
 }
 ```
+
+> ⚠️ **`globalPrefix`: chi CONFRONTA lo toglie, chi EMETTE lo mette.** I percorsi nei
+> file di configurazione si scrivono senza; `ctx.path` e i link nelle pagine ce
+> l'hanno. Le due sole funzioni che passano da uno spazio all'altro stanno in
+> `core/pathZoneResolver.js`: `pathWithoutPrefix(ctx.path, globalPrefix)` prima di un
+> confronto, `pathWithPrefix(url, globalPrefix)` per un link letto dalla
+> configurazione. Dimenticare la prima fa fallire il confronto **in silenzio**: una
+> regola che protegge smette di proteggere. Presidio:
+> `tests/integration/globalPrefix.test.js`.
 
 ### Uso comune di passData
 

@@ -301,3 +301,185 @@ describe('GlobalPrefix Configuration', () => {
     });
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The tests above build strings and compare them with themselves: they were green
+// while, with a globalPrefix, nobody could log in and the reserved folders were
+// served to anyone. The ones below run the real plugins with a prefix configured.
+// ─────────────────────────────────────────────────────────────────────────────
+describe('i plugin veri, con globalPrefix configurato', () => {
+  const ROOT = path.join(__dirname, '../..');
+
+  /** Loads a module as it would be on an instance mounted under `prefix`. */
+  function loadWithPrefix(relativePath, prefix) {
+    let loaded;
+    jest.isolateModules(() => {
+      jest.doMock('../../core/loadJson5', () => {
+        const real = jest.requireActual('../../core/loadJson5');
+        return Object.assign((file, ...rest) => {
+          const data = real(file, ...rest);
+          return path.basename(String(file)) === 'ital8Config.json5' ? { ...data, globalPrefix: prefix } : data;
+        }, real);
+      });
+      loaded = require(path.join(ROOT, relativePath));
+    });
+    jest.dontMock('../../core/loadJson5');
+    return loaded;
+  }
+
+  const request = async (middleware, ctxPath, session = null) => {
+    const ctx = { path: ctxPath, method: 'GET', session, status: 200 };
+    let served = false;
+    await middleware(ctx, async () => { served = true; });
+    return { path: ctxPath, served, status: ctx.status };
+  };
+
+  describe.each([['senza prefisso', ''], ['con /cms', '/cms']])('%s', (_, prefix) => {
+    test('le cartelle riservate non si aprono senza login', async () => {
+      const [middleware] = loadWithPrefix('plugins/adminUsers/main.js', prefix).getMiddlewareToAdd({});
+      for (const folder of ['/reserved', '/private', '/lib']) {
+        const target = `${prefix}${folder}/x.html`;
+        expect(await request(middleware, target)).toEqual({ path: target, served: false, status: 401 });
+        const logged = await request(middleware, target, { authenticated: true, user: { username: 'u', roleIds: [2] } });
+        expect(logged).toEqual({ path: target, served: true, status: 200 });
+      }
+      expect((await request(middleware, `${prefix}/about.ejs`)).served).toBe(true);
+    });
+
+    test('il pannello riceve X-Frame-Options', () => {
+      const { createSecurityHeaders } = require('../../core/priorityMiddlewares/securityHeaders');
+      const conf = { ...loadJson5(configPathOf(ROOT)), globalPrefix: prefix };
+      const { context, headers } = createSecurityHeaders({ ital8Conf: conf }).settingsFor(`${prefix}/${conf.adminPrefix}/index.ejs`);
+      expect({ context, frame: Object.fromEntries(headers)['X-Frame-Options'] }).toEqual({ context: 'admin', frame: 'DENY' });
+    });
+
+    test('gli indirizzi emessi restano dentro il prefisso', () => {
+      const bootstrap = loadWithPrefix('plugins/bootstrap/main.js', prefix);
+      expect(bootstrap.getObjectToShareToOthersPlugin('x').cssUrl).toBe(`${prefix}/api/bootstrap/css/bootstrap.min.css`);
+      expect(bootstrap.getHooksPage().get('head')({})).toContain(`href='${prefix}/api/bootstrap/`);
+
+      const media = loadWithPrefix('plugins/media/main.js', prefix).getObjectToShareToWebPages();
+      expect(media.getMediaUrl('sub/foto.jpg')).toBe(`${prefix}/media/sub/foto.jpg`);
+    });
+
+    test('analytics riconosce il traffico del pannello e scarta quello delle API', () => {
+      const { buildEvent } = require('../../plugins/analytics/lib/eventCollector');
+      const event = (p) => buildEvent({ path: prefix + p, ip: '1.2.3.4', method: 'GET', status: 200, get: () => '' }, Date.now(), {}, ['/api/'], 'admin', prefix);
+      expect(event('/admin/index.ejs').isAdmin).toBe(true);
+      expect(event('/about.ejs').isAdmin).toBe(false);
+      expect(event('/api/x/y')).toBeNull();
+    });
+  });
+
+  test('urlRedirect: le regole si scrivono senza prefisso, la destinazione lo riceve', async () => {
+    const os = require('os');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'urlRedirect-'));
+    fs.writeFileSync(path.join(folder, 'redirectMap.json5'), JSON.stringify({ redirects: [
+      { from: '/vecchia', to: '/nuova', type: 301 },
+      { from: '/fuori', to: 'https://example.com/x', type: 302 },
+    ] }));
+    const plugin = loadWithPrefix('plugins/urlRedirect/main.js', '/cms');
+    const real = loadJson5(path.join(ROOT, 'plugins/urlRedirect/pluginConfig.default.json5'));
+    fs.writeFileSync(path.join(folder, 'pluginConfig.json5'), JSON.stringify({ ...real, custom: { ...real.custom, allowExternalRedirects: true, enableHitCounter: false, enableLogging: false } }));
+    await plugin.loadPlugin({}, folder);
+    const [middleware] = plugin.getMiddlewareToAdd({});
+    const go = async (p) => {
+      const ctx = { path: p, method: 'GET', querystring: '', redirect(to) { this.location = to; } };
+      await middleware(ctx, async () => {});
+      return ctx.location;
+    };
+    try {
+      expect(await go('/cms/vecchia')).toBe('/cms/nuova');
+      expect(await go('/cms/fuori')).toBe('https://example.com/x');
+    } finally {
+      if (plugin.shutdownPlugin) await plugin.shutdownPlugin({}, folder, { reason: 'test' });
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+function configPathOf(root) { return path.join(root, 'ital8Config.json5'); }
+
+describe('censimento: chi confronta toglie il prefisso, chi emette lo mette', () => {
+  const ROOT = path.join(__dirname, '../..');
+  const SKIP = new Set(['node_modules', 'tests', 'migrations', 'testHelpers', 'data']);
+
+  function listFiles(dir, extensions, found = []) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (SKIP.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) listFiles(full, extensions, found);
+      else if (entry.isFile() && extensions.some((e) => entry.name.endsWith(e))) found.push(full);
+    }
+    return found;
+  }
+
+  /** Code lines only: whole-line comments are dropped. */
+  const codeLines = (file) => fs.readFileSync(file, 'utf8').split('\n')
+    .map((text, i) => ({ text: text.trim(), line: i + 1 }))
+    .filter(({ text }) => !/^(\*|\/\/|\/\*|<%#)/.test(text));
+  const rel = (file) => path.relative(ROOT, file).split(path.sep).join('/');
+
+  // Files that read ctx.path WITHOUT comparing it with a configured path.
+  const NOT_COMPARED = {
+    'core/priorityMiddlewares/priorityMiddlewares.js': 'controlla la FORMA del path, non dove punta',
+    'core/priorityMiddlewares/runtimeGate.js': 'antepone globalPrefix ai termini di paragone',
+    'plugins/sentinel/main.js': 'log dell\'evento e ricerca di un token casuale; le regole passano da buildSubject()',
+    'plugins/sentinel/lib/ruleTracer.js': 'ricerca di un token casuale (canary)',
+    'plugins/seo/lib/metaTagGenerator.js': 'EMETTE il canonical: serve il path servito',
+    'plugins/simpleI18n/main.js': 'solo log',
+    'plugins/idleWatch/main.js': 'solo diagnostica',
+  };
+  // Lines, in files that do compare, where the served path is the right one.
+  const SERVED_ON_PURPOSE = [/console\.|logger\./, /^path: ctx(\.| && )/, /accessResult\.reason/, /const urlPath = ctx\.path; \/\/ recorded as served/];
+
+  test('ogni confronto su ctx.path passa da pathWithoutPrefix', () => {
+    const problems = [];
+    const used = new Set();
+    for (const file of [...listFiles(path.join(ROOT, 'core'), ['.js']), ...listFiles(path.join(ROOT, 'plugins'), ['.js'])]) {
+      for (const { text, line } of codeLines(file)) {
+        if (!/\bctx\.path\b/.test(text)) continue;
+        if (NOT_COMPARED[rel(file)]) { used.add(rel(file)); continue; }
+        if (/pathWithoutPrefix\(|canonicalizePath\(ctx\.path\)|zoneOf\(ctx\.path\)/.test(text)) continue;
+        if (SERVED_ON_PURPOSE.some((re) => re.test(text))) continue;
+        problems.push(`${rel(file)}:${line}  ${text.slice(0, 110)}`);
+      }
+    }
+    if (problems.length > 0) {
+      throw new Error('ctx.path usato senza togliere globalPrefix:\n' + problems.map((p) => `  • ${p}`).join('\n')
+        + '\n\nLe regole di config sono scritte SENZA prefisso: con globalPrefix il confronto non\n'
+        + 'riesce mai, in silenzio — e se la regola proteggeva qualcosa, smette di farlo.\n'
+        + 'Usa pathWithoutPrefix() di core/pathZoneResolver.js, oppure dichiara il file in NOT_COMPARED.');
+    }
+    expect(Object.keys(NOT_COMPARED).filter((f) => !used.has(f))).toEqual([]);
+  });
+
+  // Addresses written by hand that leave the instance as soon as a prefix is set.
+  const HARDCODED = [
+    [/(?:href|src|action)=["']\/(?:["'?#]|(?:api|admin|pluginPages|media)[/"'])/, 'indirizzo cablato'],
+    [/fetch\(["'`]\/(?:api|admin)\//, 'fetch con indirizzo cablato'],
+    [/["'`=]\/\$\{(?:ital8Conf|config|conf)\.\w+Prefix/, 'prefisso di sezione senza globalPrefix davanti'],
+  ];
+  const EMIT_EXEMPT = {
+    'plugins/admin/main.js': 'path di una ROTTA, a cui il prefisso lo antepone loadRoutes()',
+    'core/admin/adminSystem.js': 'la riga passa da pathWithPrefix()',
+  };
+
+  test('nessuna pagina e nessun plugin emette un indirizzo che ignora il prefisso', () => {
+    const problems = [];
+    const files = [...listFiles(path.join(ROOT, 'core'), ['.js', '.ejs']), ...listFiles(path.join(ROOT, 'plugins'), ['.js', '.ejs']), ...listFiles(path.join(ROOT, 'themes'), ['.ejs'])];
+    for (const file of files) {
+      if (EMIT_EXEMPT[rel(file)]) continue;
+      for (const { text, line } of codeLines(file)) {
+        for (const [regex, why] of HARDCODED) {
+          if (regex.test(text)) problems.push(`${rel(file)}:${line}  ${why}: ${text.slice(0, 100)}`);
+        }
+      }
+    }
+    if (problems.length > 0) {
+      throw new Error('Indirizzi che con globalPrefix portano fuori dall\'istanza:\n' + problems.map((p) => `  • ${p}`).join('\n')
+        + '\n\nNei template: /<%= passData.apiPrefix %>/… (comprende già il prefisso) o\n'
+        + '<%= passData.globalPrefix %>/…; nel codice: ${ital8Conf.globalPrefix}/… o pathWithPrefix().');
+    }
+  });
+});

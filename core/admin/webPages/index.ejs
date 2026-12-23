@@ -53,7 +53,7 @@
 // Carica sezioni admin via API
 async function loadAdminSections() {
     try {
-        const response = await fetch(`/${apiPrefix}/admin/${adminPrefix}/adminSections`);
+        const response = await fetch(`/${apiPrefix}/admin/<%= passData.adminSystem.ital8Conf.adminPrefix %>/adminSections`);
 
         if (!response.ok) {
             throw new Error(`Errore HTTP: ${response.status}`);
