@@ -26,9 +26,10 @@ l'opposto: le chiavi delle regole vengono **rinominate** e quattro vengono
 **rimosse**. Due operazioni che il merge non sa fare, per costruzione — ed è la
 ragione per cui esiste il meccanismo delle migrazioni.
 
-Per lo stesso motivo `accessControl.default.json5` conserva la propria
-`schemaVersion: 3`: bumparla farebbe scattare la riconciliazione additiva su una
-coppia che non ha nulla da aggiungere, con un `unresolved` fuorviante. Il clock
+Per lo stesso motivo questo step lascia `accessControl.default.json5` a
+`schemaVersion: 3`: bumparla avrebbe fatto scattare la riconciliazione additiva su
+una coppia che non aveva nulla da aggiungere, con un `unresolved` fuorviante. (La
+v4 di quel file è arrivata dopo, per una modifica solo additiva.) Il clock
 è la `schemaVersion` del **descrittore**, che passa da 3 a 4.
 
 ## Cosa succede se non si applica

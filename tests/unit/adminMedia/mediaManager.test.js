@@ -255,6 +255,16 @@ describe('renameItem()', () => {
     expect(fs.existsSync(path.join(root, 'old.jpg'))).toBe(false);
   });
 
+  // The upload checks content against extension; the rename did not, so a photo with
+  // EJS inside could become a page the server executes (measured).
+  test.each(['new.ejs', 'new.EJS', 'new.html', 'new.png', 'new', 'new.jpg.ejs'])(
+    'refuses to change the extension: old.jpg → %s', (newName) => {
+      touch(path.join(root, 'old.jpg'));
+      const r = renameItem(root, 'old.jpg', newName);
+      expect(r).toEqual({ success: false, error: expect.stringContaining('extension') });
+      expect(fs.readdirSync(root)).toEqual(['old.jpg']);
+    });
+
   test('renames a folder successfully', () => {
     fs.mkdirSync(path.join(root, 'old-dir'));
     const r = renameItem(root, 'old-dir', 'new-dir');

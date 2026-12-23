@@ -31,9 +31,11 @@
         <% } else { %>
             <div></div>
         <% } %>
-        <a href="/<%= passData.adminPrefix %>/themesManagment/install.ejs" class="btn btn-primary">
-            <i class="bi bi-cloud-download"></i> Installa nuovo tema
-        </a>
+        <% if (_userRoleIds.includes(0)) { %>
+            <a href="/<%= passData.adminPrefix %>/themesManagment/install.ejs" class="btn btn-primary">
+                <i class="bi bi-cloud-download"></i> Installa nuovo tema
+            </a>
+        <% } %>
     </div>
 
     <!-- Alert messaggi -->

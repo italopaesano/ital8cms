@@ -14,6 +14,15 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.78.0 (2026-12-23): **Il ruolo 1 (admin) non controlla più il server** - ⚠️ **BREAKING** per gli utenti che hanno solo il ruolo 1 (vedi sotto). Chiude `REVIEW.md` → C7, strada (b).
+  - **🔒 Cinque strade misurate su un'istanza vera**, tutte percorribili da un ruolo 1: creare un utente root o promuovere sé stesso; cambiare la password del root e accedere al suo posto; caricare una foto con dentro del codice e rinominarla `.ejs`; salvare un `.ejs` in `/www` dall'editor delle navbar; più le rotte di pagine, plugin e temi. Dedotta dal codice: cambiare `wwwPath` dalle impostazioni di sistema per farsi servire i file del CMS.
+  - **Ora solo root:** creazione e modifica delle pagine, installazione/attivazione/configurazione dei plugin, installazione dei temi, impostazioni di sistema. Rotte in `plugins/admin/`, pagine tramite quattro nuove regole in `accessControl.json5` (aggiunte al boot anche alle installazioni esistenti).
+  - **Utenti:** solo un root crea, modifica o promuove un root, e l'ultimo root non può perdere il ruolo. In compenso un root può ora assegnare il ruolo root dal pannello: prima la casella era sempre bloccata.
+  - **Media:** la rinomina non può cambiare l'estensione. **Navbar:** accettati solo file `navbar.<nome>.json5`.
+  - **Menu:** mostra solo le sezioni che l'utente può aprire (`adminAccessControl` condivide `checkAccess` con gli altri plugin).
+  - **⚠️ Se un tuo utente ha solo il ruolo 1 e gestiva pagine, plugin o impostazioni:** entra come root e assegnagli anche il ruolo 0 da « Gestione Utenti ». Se non ricordi le credenziali del root, crealo con `npm run start-configure`. Chi è già collegato deve uscire e rientrare perché il cambio valga.
+  - **Test:** due censimenti in `routeContract.test.js` (rotte del plugin `admin`, plugin che scrivono sotto `wwwPath`), prove unitarie sui quattro controlli e prove nel browser con entrambi i ruoli.
+
 - v3.77.1 (2026-12-23): **`CLAUDE.md`: le regole senza la loro cronaca, e gli elenchi completi** - Sola documentazione. Undici ritocchi, titoli invariati.
   - **Storia separata dalle regole:** 17 passaggi raccontavano com'era prima (« fino alla v3.14.0… »). Restano la regola e il suo perché; il racconto è in questo changelog.
   - **Completati:** coppie servizio/admin (`sentinel`, `csrfProtection`), rotte del profilo in `adminUsers`, campi di `passData`, plugin che usano `patternMatcher`.

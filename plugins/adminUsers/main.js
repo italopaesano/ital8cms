@@ -358,7 +358,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
 
         const { username, email, password, roleIds, isNewUser } = ctx.request.body;
 
-        const result = await userManagement.userUsert(username, password, email, roleIds, isNewUser);
+        const result = await userManagement.userUsert(username, password, email, roleIds, isNewUser, ctx.session.user.roleIds);
         ctx.body = result;// result contiene un oggetto con informazioni dell'errore se c'è stato un errore, altrimenti un messaggio di successo
         ctx.type = 'application/json'; // oppure semplicemente 'json'
 

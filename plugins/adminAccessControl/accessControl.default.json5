@@ -1,6 +1,6 @@
 // This file follows the JSON5 standard - comments and trailing commas are supported
 {
-  "schemaVersion": 3,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  "schemaVersion": 4,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
   "version": "1.0.0",
   "lastModified": "2026-01-28T10:00:00Z",
 
@@ -55,6 +55,35 @@
       "requiresAuth": true,
       "allowedRoles": [0, 1], // root (0), admin (1)
       "priority": 100,
+      "editable": false
+    },
+
+    // Sezioni riservate a root (0): scrivono codice che il server esegue (pagine
+    // .ejs, plugin, temi) o la configurazione del server. Chi le proteggono
+    // davvero sono le rotte API in plugins/admin/: queste regole chiudono le
+    // pagine e tolgono le voci dal menu di chi non le può usare.
+    "{{admin}}/pagesManagment/**": {
+      "requiresAuth": true,
+      "allowedRoles": [0], // root (0)
+      "priority": 200, // Più alta di {{admin}}/**: stesso tipo di pattern, decide la priorità
+      "editable": false
+    },
+    "{{admin}}/pluginsManagment/**": {
+      "requiresAuth": true,
+      "allowedRoles": [0], // root (0)
+      "priority": 200,
+      "editable": false
+    },
+    "{{admin}}/systemSettings/**": {
+      "requiresAuth": true,
+      "allowedRoles": [0], // root (0)
+      "priority": 200,
+      "editable": false
+    },
+    "{{admin}}/themesManagment/install.ejs": {
+      "requiresAuth": true,
+      "allowedRoles": [0], // root (0)
+      "priority": 200,
       "editable": false
     }
   },

@@ -2168,6 +2168,12 @@ proteggersi non deve esistere.
 > consiglia: è il momento in cui la distinzione fra « amministra il sito » e
 > « amministra il server » diventa quella che rende utile avere due ruoli. Prima è
 > un vincolo senza beneficiario.
+>
+> ✅ **STRADA (b) COMPLETATA (2026-12-23), v3.78.0.** Le ~15 dichiarazioni `access`
+> previste qui sotto non bastavano: un ruolo 1 poteva ancora assegnarsi il ruolo 0
+> (o cambiare la password del root) dalla gestione utenti, creare un `.ejs`
+> rinominando una foto o salvandolo dall'editor delle navbar, e cambiare `wwwPath`
+> dalle impostazioni di sistema. Chiuse tutte; il confine è in `CLAUDE.md`.
 
 **Dove:** `plugins/admin/pagesManagment.js` e `plugins/admin/pluginsInstall.js` —
 tutte le rotte dichiarano `allowedRoles: [0, 1]`

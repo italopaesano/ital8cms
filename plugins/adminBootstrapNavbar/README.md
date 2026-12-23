@@ -84,7 +84,7 @@ plugins/adminBootstrapNavbar/
 
 ## API Endpoints
 
-All routes require authentication with roles: root (0), admin (1), or editor (2).
+All routes require authentication. Reading is open to root (0), admin (1) and editor (2); writing (`save`, `create`, `duplicate`, `delete`) to root and admin. File names must match `navbar.<name>.json5`: anything else is refused, because `/www` also holds the `.ejs` pages the server executes.
 
 | Method | Path | Description |
 |--------|------|-------------|

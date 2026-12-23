@@ -19,8 +19,14 @@ function isValidEmail(email) {
 
 
 // sNewUser = true -> se stai cercando di creare un nuovo utente allora ti dovrai assicurare che questo utente non esista già
+// The root role (0) controls the server, so only a root may grant it, revoke it or
+// touch an account that has it. Without this, role 1 could promote itself.
+const ROOT_ROLE_ID = 0;
+const hasRootRole = (ids) => Array.isArray(ids) && ids.map(Number).includes(ROOT_ROLE_ID);
+
 // roleIds DEVE essere un array di numeri [1,2] o [1]
-async function userUsert(username, password, email, roleIds, isNewUser = true) {
+// actorRoleIds: roles of whoever is asking. Omitted = not root.
+async function userUsert(username, password, email, roleIds, isNewUser = true, actorRoleIds = []) {
     if (!username || !password || !email || !roleIds) {
         return { error: 'Errore: Devi specificare username, password, email e roleIds.', errorType: 'all' };
     }
@@ -130,11 +136,30 @@ async function userUsert(username, password, email, roleIds, isNewUser = true) {
     // Nota: `userUsert` era « corretto per caso » — l'hash avveniva PRIMA della
     // lettura, quindi lettura e scrittura erano contigue. Un equilibrio che
     // dipendeva dall'ordine delle righe e che nessun commento segnalava.
+    // The root checks live here, on the fresh content: a check on an earlier copy
+    // could be overtaken by another write.
+    let refusal = null;
     await updateJson5Serialized(usersFilePath, (fresh) => {
         if (!fresh.users) fresh.users = {};
+        const targetIsRoot = hasRootRole(fresh.users[username]?.roleIds);
+        const targetWillBeRoot = hasRootRole(roleIds);
+
+        if ((targetIsRoot || targetWillBeRoot) && !hasRootRole(actorRoleIds)) {
+            refusal = 'Solo un utente root può creare, modificare o promuovere un utente root.';
+            return null;
+        }
+        // Without a root nobody could manage pages, plugins and settings any more.
+        if (targetIsRoot && !targetWillBeRoot
+            && !Object.entries(fresh.users).some(([name, user]) => name !== String(username) && hasRootRole(user.roleIds))) {
+            refusal = 'È l\'ultimo utente root: assegna prima il ruolo root a un altro utente.';
+            return null;
+        }
+
         fresh.users[username] = { hashPassword: hashedPassword, email, roleIds };
         return fresh;
     });
+
+    if (refusal) return { error: `Errore: ${refusal}`, errorType: 'roleIds' };
 
     return { success: `Utente "${username}" creato con successo.` };
 }

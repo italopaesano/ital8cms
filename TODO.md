@@ -989,21 +989,11 @@ l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di Ni
       ritenzione comune. Da unificare: un unico registro di cosa c'è sotto
       `backups/`, con chi l'ha creato e una potatura che li conosca tutti.
 
-- [ ] **Rendere vera la distinzione fra il ruolo 0 e il ruolo 1** restringendo a
-      `[0]` le operazioni che scrivono **codice eseguibile**: `pagesManagment`
-      (creazione/modifica pagine `.ejs`), `pluginsInstall` e `themesInstall`.
-      *(Strada (b) di `REVIEW.md` → C7; nella v3.48.0 è stata presa la (a), cioè
-      dirlo nella documentazione.)*
-      Oggi i due ruoli sono **equivalenti dal punto di vista della sicurezza**: un
-      `.ejs` è codice eseguito dal server, quindi chi può scrivere una pagina può
-      eseguire codice, e chi può installare un plugin da un repo arbitrario lo
-      esegue al boot successivo. Il ruolo 1 conserverebbe la gestione di utenti,
-      contenuti e configurazione.
-      **Costo:** ~15 dichiarazioni `access` più l'aggiornamento dei test.
-      **Quando:** ora — la condizione era l'uscita dall'alpha, e la versione è
-      `0.0.1-beta.x`. Da pianificare: la distinzione fra
-      « amministra il sito » e « amministra il server » diventa quella che rende
-      utile avere due ruoli — prima è un vincolo senza beneficiario.
+- [ ] **Link `javascript:` nelle navbar.** `navbarRenderer` protegge le virgolette ma
+      non controlla lo schema dell'indirizzo, e il validatore non lo segnala: una voce
+      con `href: "javascript:…"` esegue codice nel browser di chi la clicca. Dopo la
+      separazione dei ruoli (v3.78.0) è la strada che resta a un ruolo 1 per agire con
+      i poteri di un root, se il root clicca quel link. *(Dedotto dal codice.)*
 
 ## 7. Dipendenze
 

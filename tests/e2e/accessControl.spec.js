@@ -253,3 +253,43 @@ test.describe('Role Verification via Test-Access API', () => {
     expect(data.data.allowed).toBe(true);
   });
 });
+
+// ========================================================================
+// Root (0) manages the server, admin (1) manages the site
+// ========================================================================
+test.describe('Role separation: root vs admin', () => {
+  const ROOT_ONLY_PAGES = [
+    '/admin/pagesManagment/index.ejs', '/admin/pluginsManagment/index.ejs',
+    '/admin/systemSettings/index.ejs', '/admin/themesManagment/install.ejs',
+  ];
+  const ROOT_ONLY_APIS = ['/api/admin/pages', '/api/admin/plugins', '/api/admin/systemSettings/config'];
+  const ROOT_ONLY_SECTIONS = ['pagesManagment', 'pluginsManagment', 'systemSettings'];
+
+  const statusOf = async (page, url) => (await page.request.get(url, { maxRedirects: 0 })).status();
+  const menuIds = async (page) => (await (await page.request.get('/api/admin/admin/adminSections')).json())
+    .data.sections.map((s) => s.id);
+
+  test('admin (role 1) cannot open root-only pages, APIs and menu entries', async ({ page }) => {
+    await loginAs(page, TEST_USERS.admin.username, TEST_PASSWORD);
+    for (const url of ROOT_ONLY_PAGES) expect([url, await statusOf(page, url)]).toEqual([url, 302]);
+    for (const url of ROOT_ONLY_APIS) expect([url, await statusOf(page, url)]).toEqual([url, 403]);
+
+    const ids = await menuIds(page);
+    expect(ids).toEqual(expect.arrayContaining(['usersManagment', 'themesManagment', 'mediaManagement']));
+    expect(ids.filter((id) => ROOT_ONLY_SECTIONS.includes(id))).toEqual([]);
+  });
+
+  test('root (role 0) can open all of them', async ({ page }) => {
+    await loginAs(page, TEST_USERS.root.username, TEST_PASSWORD);
+    for (const url of [...ROOT_ONLY_PAGES, ...ROOT_ONLY_APIS]) expect([url, await statusOf(page, url)]).toEqual([url, 200]);
+    expect(await menuIds(page)).toEqual(expect.arrayContaining(ROOT_ONLY_SECTIONS));
+  });
+
+  test('admin (role 1) cannot create a root user', async ({ page }) => {
+    await loginAs(page, TEST_USERS.admin.username, TEST_PASSWORD);
+    const response = await postWithCsrf(page, '/api/adminUsers/usertUser', {
+      data: { username: '__testEscalation', email: 'esc@test.ital8cms.dev', password: TEST_PASSWORD, roleIds: [0], isNewUser: true }
+    });
+    expect((await response.json()).error).toContain('root');
+  });
+});

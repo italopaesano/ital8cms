@@ -83,6 +83,11 @@ function resolveAndValidateFilePath(fileName) {
     return { valid: false, error: 'Access denied: path outside wwwPath' };
   }
 
+  // Only navbar files: www also holds .ejs pages, which the server executes
+  if (!/^navbar\..+\.json5$/.test(path.basename(filePath))) {
+    return { valid: false, error: 'Not a navbar file: expected navbar.<name>.json5' };
+  }
+
   return { valid: true, filePath };
 }
 

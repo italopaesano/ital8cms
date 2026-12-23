@@ -979,7 +979,7 @@ function getRoutes() {
     routes.push({
         method: 'POST',
         path: '/themes/install',
-        access: { requiresAuth: true, allowedRoles: [0, 1] },
+        access: { requiresAuth: true, allowedRoles: [0] },
         handler: async (ctx) => {
             const installConfig = loadInstallConfig();
             const repoPrefix = installConfig.repoPrefix || 'ital8cms-theme-';
@@ -1003,8 +1003,9 @@ function getRoutes() {
             // Policy SSH: il clone via SSH usa la chiave del server (~/.ssh/),
             // quindi sfrutta l'identità della macchina. Per evitare un confused
             // deputy (un admin che fa clonare repo a cui ha accesso solo la
-            // chiave del server) lo riserviamo al ruolo root (0). HTTPS resta
-            // [0, 1]: se servono credenziali le porta l'admin inline nell'URL.
+            // chiave del server) lo riserviamo al ruolo root (0).
+            // Oggi l'intera rotta è riservata a root: questo controllo resta come
+            // seconda barriera, se la rotta venisse riaperta ad altri ruoli.
             if (urlV.protocol === 'ssh') {
                 const roleIds = (ctx.session && ctx.session.user && ctx.session.user.roleIds) || [];
                 if (!roleIds.includes(0)) {
@@ -1089,7 +1090,7 @@ function getRoutes() {
     routes.push({
         method: 'GET',
         path: '/themes/install/:installId/status',
-        access: { requiresAuth: true, allowedRoles: [0, 1] },
+        access: { requiresAuth: true, allowedRoles: [0] },
         handler: async (ctx) => {
             const job = installJobs.get(ctx.params.installId);
             if (!job) {
@@ -1107,7 +1108,7 @@ function getRoutes() {
     routes.push({
         method: 'GET',
         path: '/themes/install/dryRunAvailable',
-        access: { requiresAuth: true, allowedRoles: [0, 1] },
+        access: { requiresAuth: true, allowedRoles: [0] },
         handler: async (ctx) => {
             ctx.body = { success: true, available: isDryRunEnabled() };
         },
@@ -1119,7 +1120,7 @@ function getRoutes() {
     routes.push({
         method: 'POST',
         path: '/themes/install/dryRun',
-        access: { requiresAuth: true, allowedRoles: [0, 1] },
+        access: { requiresAuth: true, allowedRoles: [0] },
         handler: async (ctx) => {
             if (!isDryRunEnabled()) {
                 ctx.status = 403;

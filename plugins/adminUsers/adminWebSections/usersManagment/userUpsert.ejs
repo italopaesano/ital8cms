@@ -92,6 +92,8 @@
 
 <script>
     let allRoles = {};  // Mappa ID → role object
+    // Solo un root può assegnare o togliere il ruolo root: il server lo verifica comunque
+    const currentUserIsRoot = <%= (passData.ctx.session?.user?.roleIds || []).includes(0) %>;
 
     // Carica ruoli hardcoded
     async function loadHardcodedRoles() {
@@ -108,10 +110,11 @@
                 const checkbox = document.createElement('div');
                 checkbox.className = 'form-check mb-2';
 
-                // ROOT (ID 0) sempre disabilitato - nessuno può assegnarlo/revocarlo
+                // ROOT (ID 0): modificabile solo da un altro root
                 const isRoot = role.id === 0;
-                const disabled = isRoot ? 'disabled' : '';
-                const title = isRoot ? 'Il ruolo root può essere assegnato solo tramite script di inizializzazione' : '';
+                const locked = isRoot && !currentUserIsRoot;
+                const disabled = locked ? 'disabled' : '';
+                const title = locked ? 'Il ruolo root può essere assegnato solo da un utente root' : '';
 
                 const safeId = escapeHtml(String(role.id));
                 const safeName = escapeHtml(role.name);
@@ -128,7 +131,8 @@
                         <strong>${safeName}</strong> (ID: ${safeId})
                         <br>
                         <small class="text-muted">${safeDesc}</small>
-                        ${isRoot ? '<br><small class="text-danger">⛔ Disabilitato - Solo via script init</small>' : ''}
+                        ${locked ? '<br><small class="text-danger">⛔ Solo un utente root può assegnarlo</small>' : ''}
+                        ${isRoot && !locked ? '<br><small class="text-danger">⚠️ Dà il controllo del server</small>' : ''}
                     </label>
                 `;
                 container.appendChild(checkbox);

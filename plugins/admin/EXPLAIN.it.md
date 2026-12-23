@@ -100,7 +100,8 @@ in coppia proprio per far emergere subito una divergenza.
 - **SSH è riservato al ruolo root (0).** Il clone via SSH usa la chiave del server,
   quindi eredita l'identità della macchina: senza la restrizione, un admin (ruolo 1)
   potrebbe far clonare repo a cui solo il server ha accesso — un *confused deputy*.
-  HTTPS resta `[0, 1]` perché le credenziali, se servono, le porta l'admin.
+  Oggi **tutta** l'installazione è riservata a root (il `main.js` installato è codice
+  eseguito dal server): il controllo su SSH resta come seconda barriera.
 - È una mitigazione **volutamente parziale**: audit log completo, whitelist di host
   e flag di disabilitazione sono voci aperte in [`TODO.md`](../../TODO.md).
 - `GIT_TERMINAL_PROMPT=0` e `GIT_ASKPASS=echo` impediscono al clone di restare
