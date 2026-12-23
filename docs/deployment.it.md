@@ -70,7 +70,7 @@ Guida al rilascio in produzione di ital8cms: checklist pre-produzione, avvio del
 
 1. **Installare le dipendenze:**
 ```bash
-npm install --production
+npm ci --omit=dev
 ```
 
 2. **Avviare l'applicazione:**

@@ -92,12 +92,12 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 10. **Commenti:** l'autore usa l'italiano; per i nuovi commenti preferisci l'inglese, rispettando gli esistenti.
 11. **Progetto in beta** (`0.0.1-beta.x`, versione esatta in `package.json`): breaking changes accettabili ma documentati in `CHANGELOG.md`.
 12. **Dipendenze: nessuna esclusione globale dagli update di routine.** Il controllo è su un fatto, non su una lista da mantenere a mano: `tests/unit/engineFloorCensus.test.js` e il job CI `floor` verificano che nessuna dipendenza esiga un Node più recente del floor promesso in `package.json → engines.node`. I driver di database non sono né nel `package.json` di root né nel `nodeModuleDependency` di `dbApi`, che è ancora in **fase embrionale**: peso, piattaforme scoperte e ripiego su `node:sqlite` sono in [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md).
-13. **Spiegazione piana (registro predefinito).** Spiega sempre in italiano piano: prima l'esito in due righe, **una causa sola** isolata dai suoi effetti, ogni termine tecnico tradotto in linea, e ogni affermazione dichiarata come **misurata** (eseguita) o **dedotta** (previsione). Si chiude lasciando la decisione al maintainer — opzioni ordinate per valore/rischio, una raccomandata, e cosa **non** è stato toccato. Direttive complete: `~/.claude/spiegazione-piana.md` (file personale, fuori dal repository). Vale per la **conversazione**; la documentazione del progetto segue `ital8doc` (regola 6).
+13. **Spiegazione piana (registro predefinito).** Spiega sempre in italiano piano: prima l'esito in due righe, **una causa sola** isolata dai suoi effetti, ogni termine tecnico tradotto in linea, e ogni affermazione dichiarata come **misurata** (eseguita) o **dedotta** (previsione). Si chiude lasciando la decisione al maintainer — opzioni ordinate per valore/rischio, una raccomandata, e cosa **non** è stato toccato. Direttive complete, dove il file esiste: `~/.claude/spiegazione-piana.md` (personale del maintainer, fuori dal repository); altrove, per esempio nelle sessioni cloud, basta questo riassunto. Vale per la **conversazione**; la documentazione del progetto segue `ital8doc` (regola 6).
 
 ## Struttura del codebase
 
 ```
-/home/user/ital8cms/
+ital8cms/
 ├── index.js                      # Punto di ingresso principale dell'applicazione
 ├── ital8Config.json5              # File di configurazione centrale
 ├── package.json                 # Dipendenze Node.js
@@ -170,8 +170,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 > del progetto in casa di chi costruisce il sito. Conseguenza da conoscere: finché non
 > si crea la propria `index.ejs` (il nome cercato da `indexFiles.wwwPath`), `GET /`
 > risponde **404** — con `dirListing.wwwPath` a `false` di default non c'è nemmeno
-> l'elenco della directory. *(Fra la v3.21.0 e la v3.25.0 qui viveva una pagina
-> segnaposto committata; rimossa su decisione del maintainer.)*
+> l'elenco della directory.
 
 ## Stack tecnologico
 
@@ -197,10 +196,8 @@ Versioni esatte in `package.json`; qui solo le major, che cambiano le API.
 ### Dipendenze opzionali dei plugin
 - **Driver di database** (via plugin `dbApi`, **in fase embrionale di sviluppo** e spedito disattivo): `better-sqlite3` per SQLite, `pg` per PostgreSQL, `mysql2` per MariaDB, con `node:sqlite` come ripiego automatico quando `better-sqlite3` non è utilizzabile. Vedi *Opzionale: database via plugin*.
 
-> Il plugin `ccxt` (exchange di criptovalute) **non fa più parte di questo
-> repository**: vive in [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt).
-> Portava ~57 MB di `node_modules` in ogni installazione pur essendo spedito
-> disattivo, e due advisory `high` nell'audit del progetto.
+> Il plugin `ccxt` (exchange di criptovalute) vive in un repository a parte:
+> [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt).
 
 ## Flusso di avvio dell'applicazione
 
@@ -291,16 +288,11 @@ procede, con un avviso che **nomina** chi non ha fatto in tempo. Fail-soft: un
 plugin che lancia non ferma gli altri. Copre anche i crash, perché
 `uncaughtException` passa dallo stesso `gracefulShutdown()`.
 
-> ⚠️ Fino alla v3.69.0 il contratto non aveva questa funzione, e sei sottosistemi
-> si erano registrati da sé sui segnali. Funzionava **per caso**: tutti scrivevano
-> in modo **sincrono**, e un handler sincrono gira tutto d'un fiato prima che il
-> processo esca. Il primo plugin con una chiusura **asincrona** — `dbApi`, che
-> attende scritture su un database di rete — vedeva la propria attesa **troncata**.
-> Presidiato da un **censimento** in `tests/unit/pluginSys.test.js`: un plugin nuovo
-> che si registri da sé diventa rosso, con il file e la riga. **Nessuna esenzione**:
-> la fase 2 (v3.71.0) ha migrato tutti e quattro i plugin che restavano —
-> `analytics`, `rateLimiter`, `sentinel`, `urlRedirect` — portandoli a scritture
-> **asincrone** dentro `shutdownPlugin`.
+> ⚠️ Un handler registrato per conto proprio sui segnali funziona solo finché
+> scrive in modo **sincrono**: una chiusura **asincrona** viene troncata
+> dall'uscita del processo. Presidiato da un **censimento** in
+> `tests/unit/pluginSys.test.js`: un plugin che si registri da sé diventa rosso,
+> con il file e la riga, **senza esenzioni**.
 
 > ⚠️ **Se scrivi un plugin che salva dati, due cose da sapere.** La prima: le
 > scritture periodiche vanno **asincrone**, perché una `writeFileSync` che gira ogni
@@ -308,8 +300,7 @@ plugin che lancia non ferma gli altri. Copre anche i crash, perché
 > ovvia: la funzione di flush deve essere una **barriera** — se non ha nulla di
 > nuovo da scrivere deve comunque attendere un flush già in volo, altrimenti
 > `shutdownPlugin()` non garantisce niente e chi rilegge il file subito dopo trova
-> lo stato di prima. È un difetto misurato durante la fase 2. Per serializzare le
-> scritture c'è `core/writeQueue.js`.
+> lo stato di prima. Per serializzare le scritture c'è `core/writeQueue.js`.
 
 **Data dir scrivibili (`getWritablePaths`):** un plugin che scrive dati propri su disco a runtime (data dir che crea pigramente e su cui scrive) **deve** dichiararla con `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. Al boot `pluginSys` la sonda con una scrittura **effettiva** (crea la dir + write/delete di un file temporaneo, pre-creandola); se una dir dichiarata **non** è scrivibile (FS read-only, sandbox systemd senza `ReadWritePaths=`, permessi/owner errati, disco pieno) quel plugin è **saltato in modo graceful** (box `[STORAGE]`, il boot prosegue; un `essentialPlugin` resta fatale). Il path va risolto **offline dal config** (`custom.dataPath`), perché il gate gira **prima** di `loadPlugin` e il wizard introspeziona i plugin senza caricarli; le scritture a runtime devono essere **fail-soft** (atomiche + try/catch, mai lanciare). Modulo: `core/storageWritabilityCheck.js`; riferimento reale: plugin `analytics`; esempio didattico: `plugins/exampleComplete/`.
 
@@ -329,7 +320,7 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 - **Tre strategie**, derivate senza campi extra: `automatic: true` **senza** script → basta il merge ricorsivo (caso più frequente); `automatic: true` **con** script → rinomine/rimozioni/valori; `automatic: false` → umano o AI guidato dal `.md`, sbloccato da `verify()` o `--confirm-manual`. `reason` è **obbligatorio sempre**, anche nel caso automatico.
 - **Esecuzione:** il boot **rileva** e basta (box `[MIGRATE]`); si applica con `npm run cli -- migrate <target>` (`--dry-run`, `--theme`, `--confirm-manual`). L'auto-apply degli step automatici richiede `ital8Config.json5 → migrations.autoApply: true` (default `false`). Backup automatico dei file in `touches` prima di ogni step.
 - **La `schemaVersion` avanza solo a esito riuscito** (è una ricevuta, non un contatore di tentativi), e i config con una migrazione pendente sono **esclusi** dal merge additivo — che altrimenti li allineerebbe bruciando il trigger.
-- Negli script preferisci le operazioni **chirurgiche** a un `saveJson5` dell'oggetto intero, che **perde i commenti** del config vivo. Lo strato copre sei operazioni: leggere (`loadJson5`), aggiornare (`editJson5`), aggiungere-o-aggiornare (`setJson5Key`), **rimuovere** (`removeJson5Key`), **rinominare** (`renameJson5Key`, in posto: non sposta la chiave e non ne perde i commenti), più la scansione di sola lettura su cui poggiano (`json5Scan`). Da v3.33.0 `editJson5` sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti **dentro** il valore sopravvivono quando la corrispondenza è determinabile — e ciò che non è preservabile è dichiarato in `droppedComments`. → [`docs/decisions/json5-key-operations.it.md`](./docs/decisions/json5-key-operations.it.md)
+- Negli script preferisci le operazioni **chirurgiche** a un `saveJson5` dell'oggetto intero, che **perde i commenti** del config vivo. Lo strato copre sei operazioni: leggere (`loadJson5`), aggiornare (`editJson5`), aggiungere-o-aggiornare (`setJson5Key`), **rimuovere** (`removeJson5Key`), **rinominare** (`renameJson5Key`, in posto: non sposta la chiave e non ne perde i commenti), più la scansione di sola lettura su cui poggiano (`json5Scan`). `editJson5` sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti **dentro** il valore sopravvivono quando la corrispondenza è determinabile — e ciò che non è preservabile è dichiarato in `droppedComments`. → [`docs/decisions/json5-key-operations.it.md`](./docs/decisions/json5-key-operations.it.md)
 
 → [`docs/decisions/config-migrations.it.md`](./docs/decisions/config-migrations.it.md) · modulo: `core/migrationRunner.js`
 
@@ -344,10 +335,9 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > INTERROMPE.** Un middleware che risponde e non chiama `next()` (un redirect, un
 > blocco) nasconde la richiesta a tutto ciò che sta più a valle.
 >
-> È già costato un difetto: `analytics` osservava i redirect solo perché l'ordine
-> alfabetico lo metteva prima di `urlRedirect`; passando all'ordine per `weight`
-> (v3.0.0) il 100% dei 301/302 è sparito dalle statistiche, finché `analytics` non è
-> stato portato a `-8` (v3.10.0). L'invariante è presidiata da
+> Per questo `analytics`, che deve contare anche i 301/302 di `urlRedirect`, ha
+> peso `-8`: caricato dopo `urlRedirect`, quei redirect sparirebbero dalle
+> statistiche senza alcun errore. L'invariante è presidiata da
 > `tests/integration/middlewareOrder.test.js`.
 >
 > **Quando il peso NON può essere onorato → box `[WEIGHT]` al boot.** Le due regole
@@ -358,16 +348,6 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > il `weight` da solo non basta. Sulla configurazione distribuita ne compare **uno**:
 > `adminAccessControl` (`-5`), vincolato da `adminUsers` (`0`).
 >
-> *Storia del limite, ormai chiuso:* fino alla **v3.14.0** l'ordine nasceva da due
-> meccanismi cuciti insieme — un `sort` per `weight` sui soli plugin **senza**
-> dipendenze, più una coda che accodava gli altri — e il secondo scavalcava il primo:
-> `adminAccessControl` dichiarava `-5` e caricava **22° su 22**. Il suo peso non era
-> poco efficace, era **inerte**. Con l'ordinamento unico carica **7°**, subito dopo la
-> sua dipendenza — tutto ciò che `-5` può ottenere. *(Era 6° fino all'arrivo di
-> `idleWatch`, che a `-9` si inserisce prima di lui: la posizione assoluta si muove
-> a ogni plugin aggiunto, il vincolo « subito dopo la sua dipendenza » no.)*
->
-> ⚠️ **Il cambiamento ha spostato i middleware**, ed è la parte da tenere a mente.
 > Sulla configurazione distribuita i plugin che contribuiscono **davvero** un
 > middleware sono **sette** — `simpleI18n`, `idleWatch`, `analytics`, `adminUsers`,
 > `adminAccessControl`, `urlRedirect`, `rateLimiter` — e in quest'ordine. Altri tre
@@ -376,13 +356,12 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > Koa includendoli porta fuori strada. In particolare **il CSRF non è un middleware**:
 > l'enforcement vive nel route-wrap del core, prima del controllo auth.
 >
-> `adminUsers` e `adminAccessControl` sono passati da **ultimi** a **4°** e **5°** dei
-> sette. `adminAccessControl` — che **interrompe** (redirect al login, o status di
-> rifiuto) — ora monta **prima** di `urlRedirect` e `rateLimiter`. Su un URL che sia
-> insieme redirezionato e soggetto a una regola di accesso, vince ora il controllo
-> d'accesso; prima vinceva il redirect. Sulla configurazione distribuita non c'è
-> sovrapposizione (`redirectMap` parte vuoto), ma chi scrive regole su entrambi i
-> fronti deve saperlo.
+> `adminAccessControl` — che **interrompe** (redirect al login, o status di
+> rifiuto) — monta quindi **prima** di `urlRedirect` e `rateLimiter`: su un URL che
+> sia insieme redirezionato e soggetto a una regola di accesso, vince il controllo
+> d'accesso. Sulla configurazione distribuita non c'è sovrapposizione
+> (`redirectMap` parte vuoto), ma chi scrive regole su entrambi i fronti deve
+> saperlo.
 
 ### Stati dei plugin (boot graceful)
 
@@ -417,15 +396,17 @@ Pattern: `/${apiPrefix}/${pluginName}/${path}` (default `/api/{pluginName}/...`)
 | `handler` | sì | `async (ctx) => { ... }` |
 | `access` | sì | controllo accessi (vedi Sistema di controllo accessi) |
 
-> **WARNING — tre modi di sbagliare una rotta.** Avevano tre esiti diversi, tutti silenziosi; ora hanno la **stessa risposta**: `loadRoutes()` non registra la rotta ed emette un warning che nomina plugin, metodo e path. I primi due da **v3.0.0**, il terzo da **v3.14.0**. Il boot **prosegue** in tutti e tre i casi — una rotta malformata in un plugin non deve togliere il sito a chi l'ha installato (stessa logica del boot graceful dei plugin).
+> **WARNING — tre modi di sbagliare una rotta, una sola risposta.** `loadRoutes()` non registra la rotta ed emette al boot un warning che nomina plugin, metodo e path. Una rotta non registrata non esiste: niente 500, e nessuna rotta aperta per dimenticanza. Il boot **prosegue** — una rotta malformata in un plugin non deve togliere il sito a chi l'ha installato (stessa logica del boot graceful dei plugin).
 >
-> | Errore | Cosa succedeva prima | Oggi |
-> |---|---|---|
-> | `method` minuscolo (`'get'`) o verbo non supportato (`'PATCH'`, `'DELETE'`) | rotta non registrata, **nessun avviso**; la richiesta cade sul static server (HTML invece di JSON) | non registrata + **warning al boot** |
-> | `func` invece di `handler` | rotta **REGISTRATA** con un handler che avvolge `undefined` → **500** alla prima richiesta (`TypeError: originalHandler is not a function`) — non un 404, come questa nota affermava erroneamente | non registrata + **warning al boot** che nomina la causa |
-> | `access` mancante, `null`, o non-oggetto | rotta **REGISTRATA senza il wrap di autenticazione** — funzionante e **aperta**. `CLAUDE.md` prometteva un « errore fatale al boot » che nel codice non è mai esistito | non registrata + **warning al boot** che nomina la conseguenza (da v3.14.0) |
+> | Errore | Esempio |
+> |---|---|
+> | `method` minuscolo o verbo non supportato | `'get'`, `'PATCH'`, `'DELETE'` (si scrive `'DEL'`) |
+> | chiave dell'handler sbagliata | `func` invece di `handler` |
+> | `access` mancante, `null`, o non-oggetto | rotta scritta senza il campo `access` |
 >
-> Lo sweep `tests/integration/routeContract.test.js` verifica tutte e tre le forme su ogni plugin attivo, con lo **stesso predicato** che usa `loadRoutes` (`pluginSys.declaresAccess`): validatore e dispatcher erano già tornati a divergere una volta proprio su `access`.
+> Con i **middleware** è diverso: un elemento di `getMiddlewareToAdd()` che non sia una funzione **ferma l'avvio del CMS** (scelta del maintainer: l'errore si vede subito).
+>
+> Lo sweep `tests/integration/routeContract.test.js` verifica rotte, middleware e hook di ogni plugin, **anche disattivo**, con lo **stesso predicato** che usa `loadRoutes` (`pluginSys.declaresAccess`), più gli esempi nella documentazione (esclusi i documenti storici).
 
 ```javascript
 getRouteArray() {
@@ -449,7 +430,7 @@ getHooksPage() {
 }
 ```
 
-> ⚠️ **Non è `getHooksPage(section, passData, ...) { return "" }`** — forma che questa riga documentava e che `pluginSys` non ha mai implementato: tutto ciò che non è una `Map` viene **scartato con un warning** al boot (`getHooksPage() deve restituire una Map, ricevuto: string`). Il plugin `mailer` l'aveva seguita, ed era l'unico su undici i cui hook non arrivavano mai in pagina. Chi non ha hook da offrire restituisce una **`Map` vuota**. Lo sweep `tests/integration/routeContract.test.js` verifica il tipo di ritorno su ogni plugin attivo.
+> ⚠️ Il valore di ritorno è la `Map`, non l'HTML: tutto ciò che non è una `Map` viene **scartato con un warning** al boot (`getHooksPage() deve restituire una Map, ricevuto: string`) e gli hook del plugin non arrivano in pagina. Chi non ha hook da offrire restituisce una **`Map` vuota**.
 
 ### Funzioni globali nei template (whitelist)
 
@@ -551,6 +532,8 @@ Un **service plugin** che necessita di una UI di configurazione/gestione **DOVRE
 | `analytics` | `adminAnalytics` |
 | `rateLimiter` | `adminRateLimiter` |
 | `urlRedirect` | `adminUrlRedirect` |
+| `sentinel` | `adminSentinel` |
+| `csrfProtection` | `adminCsrfProtection` |
 
 **Divisione delle responsabilità:**
 
@@ -794,14 +777,11 @@ await updateJson5Serialized(userAccountPath, (fresh) => {
 >
 > **Assegnare il ruolo 1 significa concedere il controllo del server.** Non è una
 > falla: è lo strumento di lavoro di un CMS *developer-first* che rifiuta
-> l'approccio zero-knowledge. Ma va detto, perché la descrizione qui sopra
-> lasciava intendere una separazione fra « amministra il sito » e « amministra il
-> server » che in pratica non c'è.
+> l'approccio zero-knowledge.
 >
 > La distinzione si potrà rendere vera restringendo a `[0]` le operazioni che
 > scrivono codice eseguibile (`pagesManagment`, `pluginsInstall`,
-> `themesInstall`): è registrato in `TODO.md`, che lo rimandava all'uscita
-> dall'alpha. Il progetto è ora in beta: è un lavoro **da pianificare**.
+> `themesInstall`): è un lavoro **da pianificare**, registrato in `TODO.md`.
 - **2 (editor):** crea, legge, aggiorna, elimina TUTTI i contenuti (compresi quelli di altri utenti)
 - **3 (selfEditor):** crea, legge, aggiorna, elimina SOLO i PROPRI contenuti
 
@@ -841,7 +821,7 @@ Situata in `/plugins/adminUsers/userAccount.json5`
 
 Controllo accessi basato su pattern (esatto / wildcard `*`,`**` / `regex:`) con **priorità automatica per tipo di pattern**, regole **hardcoded immutabili** + **custom** in `accessControl.json5`, e campo **`access` obbligatorio** su ogni rotta di plugin (una rotta che non lo dichiara non viene registrata: vedi la tabella in *Rotte API dei plugin*). Admin UI con editor JSON5 e validazione (sintassi, ruoli, conflitti, immutabilità hardcoded).
 
-**Guardia per i template:** `passData.plugin.adminAccessControl.check({...}, passData)` redirige **e ferma il rendering** (lancia `AccessDeniedError`, che `index.js` intercetta senza assegnare il corpo). Prima faceva `ctx.redirect()` e poi `return`, ma quel `return` esce dalla funzione e non dal template: la risposta era un 302 **con la pagina protetta nel corpo** (`REVIEW.md` → A6). Variante non lanciante per decidere da sé cosa mostrare: `canAccess({...}, passData) → boolean`. → [`plugins/adminAccessControl/README.it.md`](./plugins/adminAccessControl/README.it.md) · [`EXPLAIN.it.md`](./plugins/adminAccessControl/EXPLAIN.it.md)
+**Guardia per i template:** `passData.plugin.adminAccessControl.check({...}, passData)` redirige **e ferma il rendering** (lancia `AccessDeniedError`, che `index.js` intercetta senza assegnare il corpo). Un `ctx.redirect()` seguito da `return` non basterebbe: quel `return` esce dalla funzione e non dal template, e la risposta sarebbe un 302 **con la pagina protetta nel corpo** (`REVIEW.md` → A6). Variante non lanciante per decidere da sé cosa mostrare: `canAccess({...}, passData) → boolean`. → [`plugins/adminAccessControl/README.it.md`](./plugins/adminAccessControl/README.it.md) · [`EXPLAIN.it.md`](./plugins/adminAccessControl/EXPLAIN.it.md)
 
 ### Header di sicurezza
 
@@ -893,9 +873,7 @@ if (!isAuthenticated(ctx)) {
 }
 
 // `sessionUser(ctx)` restituisce l'utente SOLO se la sessione è autenticata:
-// `ctx.session?.user || null` lo restituirebbe anche senza il flag, ed è la
-// divergenza che REVIEW.md → C5 ha chiuso (due punti del codice decidevano
-// « autenticato » con criteri diversi — uno il flag, l'altro l'oggetto).
+// `ctx.session?.user || null` lo restituirebbe anche senza il flag.
 
 // Access user data
 const username = ctx.session.user.username
@@ -944,6 +922,8 @@ GET  /api/adminUsers/logged        # Check login status (JSON)
 GET  /api/adminUsers/userList      # List all users (protected)
 GET  /api/adminUsers/userInfo      # Get user details (protected)
 POST /api/adminUsers/usertUser     # Create/update user (protected)
+GET  /api/adminUsers/getCurrentUser     # Own data (any authenticated user)
+POST /api/adminUsers/updateUserProfile  # Update own profile (any authenticated user)
 ```
 
 **Gestione ruoli:**
@@ -1046,7 +1026,7 @@ getRouteArray() {
 
 ### Directory listing (`dirListing.wwwPath`)
 
-Elenco automatico del contenuto di una directory di `/www` che **non ha un file indice**. Richiede `koa-classic-server` **5.2.0+**: fino alla 5.1.0 la risoluzione del file indice viveva dentro il ramo dell'elenco, quindi spegnerlo faceva rispondere 404 anche alla radice del sito (bug corretto nel modulo, non aggirato — regola 4).
+Elenco automatico del contenuto di una directory di `/www` che **non ha un file indice**. Richiede `koa-classic-server` **5.2.0+**: con versioni precedenti, spegnerlo fa rispondere 404 anche alla radice del sito.
 
 **Default `false`.** Con l'elenco acceso la radice di un sito senza `index.ejs` diventa essa stessa un elenco, e `/media/` enumera per nome ogni file caricato: la cartella media sta sotto `wwwPath` e non è fra le `urlsReserved` del server statico di `/www`, quindi ci ricade per costruzione. Sono nomi di bozze, allegati e materiale non linkato.
 
@@ -1189,7 +1169,7 @@ Le chiavi firmano i cookie di sessione (`signed: true`): chi le conosce fabbrica
 
 **Perché tre livelli e non due:** « pubblica » è un **fatto** verificabile (quelle stringhe le spedisce il repository, quindi si sa quali sono) e si può essere fatali su un fatto; « debole » è una **stima** euristica, e rifiutare l'avvio su un'euristica che può sbagliare farebbe più danni del rischio che evita. **L'elenco esatto dei placeholder storici non è sostituibile dall'euristica:** nessun criterio strutturale rileva « è nota a tutti » — misurato, 3 dei 4 valori storici superano la soglia di lunghezza, e `key.secondaryKey123` è indistinguibile da una chiave scelta a mano.
 
-**1. Gate al boot (`checkSessionKeys()`)** — Montato in `index.js` **subito dopo** la materializzazione di `koaSession.json5` e **prima** del montaggio dei priority middleware. Collocazione deliberata: prima stava in fondo a `startApp()`, dopo `httpsManager.start()`, quindi il server era già in ascolto. Il modulo **non** chiama `process.exit()` — classifica, stampa il box e ritorna il livello; a uscire è `index.js` (stesso schema di `core/accessInvariantCheck.js`). Salta da sé se la sessione è disabilitata.
+**1. Gate al boot (`checkSessionKeys()`)** — Montato in `index.js` **subito dopo** la materializzazione di `koaSession.json5` e **prima** del montaggio dei priority middleware. Va tenuto lì: più avanti nel boot il server sarebbe già in ascolto. Il modulo **non** chiama `process.exit()` — classifica, stampa il box e ritorna il livello; a uscire è `index.js` (stesso schema di `core/accessInvariantCheck.js`). Salta da sé se la sessione è disabilitata.
 
 > ⚠️ **Conseguenza da conoscere:** un'installazione configurata che **perde** `koaSession.json5` (un `git clean -X`, un ripristino parziale) lo rigenera dal `.default` — quindi con chiavi pubbliche — e a quel punto **non parte** finché non si risistemano le chiavi. È il comportamento giusto (ripartire con quelle ricreerebbe il difetto passando da un comando di pulizia), ma significa che chi ha perso **più** config del core si risana in **due** avvii: il gate interrompe fra la materializzazione di `koaSession` e quella di `adminConfig`, che avviene dentro `startApp()`. Presidiato da `tests/integration/bootLifecycle.test.js`.
 
@@ -1206,7 +1186,7 @@ Le chiavi firmano i cookie di sessione (`signed: true`): chi le conosce fabbrica
 
 **Fonte unica** (`core/sessionSecurity.js`): `classifySessionKeys()`, `keysAreInsecure()`, `PLACEHOLDER_SESSION_KEYS` e `MIN_SESSION_KEY_LENGTH` sono condivisi fra wizard (install-time) e gate (runtime), con la direzione di dipendenza corretta (tooling → core). `scripts/lib/sessionKeyManager.js` re-esporta la soglia come `MIN_CUSTOM_KEY_LENGTH` per retrocompatibilità.
 
-> **Il presidio che mancava** (`REVIEW.md` → A2, corretto): un test legge il `koaSession.default.json5` **realmente spedito** e pretende che il gate lo rifiuti. Senza, il difetto originale è vissuto cinque mesi — la denylist elencava i placeholder *precedenti*, perché due PR parallele del 12/06/2026 (rename alle 22:19, denylist alle 22:43) hanno divergito senza conflitto git né test rossi. In test le chiavi pubbliche sono sostituite da `tests/globalSetup.js` con chiavi casuali vere, invece di dare alla suite una via di fuga che disattivi il gate.
+> **Presidio:** un test legge il `koaSession.default.json5` **realmente spedito** e pretende che il gate lo rifiuti, così un segnaposto rinominato non può sfuggire alla denylist (`REVIEW.md` → A2). In test le chiavi pubbliche sono sostituite da `tests/globalSetup.js` con chiavi casuali vere, invece di dare alla suite una via di fuga che disattivi il gate.
 
 ### Configurazione specifica del plugin
 
@@ -1237,11 +1217,15 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
 
 ```javascript
 {
+  isAdminContext: false,         // true in admin pages
   globalPrefix: "",              // "/cms" when the instance is mounted under a folder
   apiPrefix: "api",              // globalPrefix included: "cms/api". Use as /<%= passData.apiPrefix %>/…
   adminPrefix: "admin",          // Same ("cms/admin"). Only in admin pages
+  demo: false,                   // true with the demo install profile
+  reservedClosed: false,         // true after `reserved stop` (CLI): hide links to the reserved area
   pluginSys: pluginSys,          // Plugin system instance
-  plugin: {                      // Plugin shared objects
+  adminSystem: adminSystem,      // Admin system instance
+  plugin: {                      // Plugin shared objects (getObjectToShareToWebPages)
     bootstrapNavbar: { render: ... },
     adminAccessControl: { check: ..., canAccess: ... },
     // ... other plugins
@@ -1253,6 +1237,10 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
   ctx: ctx                       // Full Koa context
 }
 ```
+
+> ⚠️ **Un campo che non esiste non dà errore:** EJS lo stampa come stringa vuota, e un
+> link come `/<%= passData.nonEsiste %>/x` diventa `//x`, cioè un altro sito.
+> `routeContract.test.js` confronta i campi usati dai template con questi.
 
 > ⚠️ **`globalPrefix`: chi CONFRONTA lo toglie, chi EMETTE lo mette.** I percorsi nei
 > file di configurazione si scrivono senza; `ctx.path` e i link nelle pagine ce
@@ -1361,11 +1349,9 @@ uniforme. Nei template: `passData.reservedClosed`.
 
 Modulo: `core/priorityMiddlewares/runtimeGate.js` (ospita entrambi i gate a runtime:
 il maintenance **esenta** i due prefissi admin, il reserved **prende di mira** ogni zona
-che dichiara `requiresAuth`). Dalla v3.38.0 il perimetro del reserved è **derivato** da
-`core/pathZoneResolver.js` invece di essere un elenco di prefissi: una zona nuova lo
-eredita senza dichiarare nulla, e `viewsPrefix` — che dichiarava `requiresAuth` ma non
-era nell'elenco — è entrato nel perimetro, dove perdeva un **302 verso il login** invece
-del 404.
+che dichiara `requiresAuth`). Il perimetro del reserved è **derivato** da
+`core/pathZoneResolver.js`: una zona nuova lo eredita senza dichiarare nulla,
+`viewsPrefix` compreso.
 
 ### Creare plugin / temi (usa le skill di scaffolding)
 
@@ -1431,7 +1417,7 @@ managerSession.js          // "manager session" - unnatural
 
 #### Nomi significativi e intuitivi
 
-**REQUISITO CRITICO:** Ogni nome nel codebase (variabili, funzioni, file, directory, classi, costanti, ecc.) DEVE essere scelto con cura e avere un significato simbolico il più intuitivo possibile.
+Ogni nome nel codebase, anche il più interno, va scelto perché dica da solo cosa rappresenta: è ciò che rende il codice leggibile, ricercabile e facile da debuggare per chi arriva dopo, anche a distanza di mesi.
 
 **Processo per aggiungere nuovi nomi:**
 
@@ -1442,27 +1428,6 @@ managerSession.js          // "manager session" - unnatural
    - Fornisci una breve spiegazione di cosa rappresenta ciascuna alternativa
    - Attendi la scelta del maintainer prima di scrivere il codice che usa quel nome
 3. **Per variabili locali e funzioni interne a un modulo scegli tu**, seguendo le convenzioni qui sopra: non serve approvazione
-
-**Esempi:**
-
-```javascript
-// ❌ BAD - Generic, unclear names
-let data = getUserInfo()
-function processData(obj) { ... }
-const temp = calculateValue()
-
-// ✅ GOOD - Descriptive, meaningful names
-let userProfile = getUserInfo()
-function validateUserCredentials(credentials) { ... }
-const monthlyRevenue = calculateValue()
-```
-
-**Perché è importante:**
-- ✅ **Leggibilità:** il codice diventa autodocumentante
-- ✅ **Manutenibilità:** più facile capire l'intento a distanza di mesi
-- ✅ **Collaborazione:** altri sviluppatori capiscono immediatamente lo scopo
-- ✅ **Debugging:** nomi chiari rendono molto più facile tracciare i problemi
-- ✅ **Ricercabilità:** nomi significativi sono più facili da trovare nel codebase
 
 **Quando proponi alternative:**
 
@@ -1477,14 +1442,14 @@ Prima di creare:
 Quando proponi nomi al maintainer, usa questo formato:
 
 ```
-I need to create [what you're naming]. Here are my suggestions:
+Mi serve un nome per [cosa]. Le mie proposte:
 
-Option 1: [name1] - [brief explanation]
-Option 2: [name2] - [brief explanation]
-Option 3: [name3] - [brief explanation]
-[Option 4, 5, etc. - add more alternatives when appropriate for complex cases]
+1. [nome1] (consigliato) - [breve spiegazione]
+2. [nome2] - [breve spiegazione]
+3. [nome3] - [breve spiegazione]
+[4, 5, … nei casi complessi]
 
-Which would you prefer, or would you like to suggest a different name?
+Quale preferisci, o ne vuoi suggerire un altro?
 ```
 
 ### Pattern JavaScript
@@ -1717,27 +1682,16 @@ esattamente i due rotti.
 In un test ci sono due qualità **indipendenti**: accorgersi del problema e
 **spiegarlo**. La seconda decide se un difetto viene corretto o inseguito.
 
-Il flake del boot se ne accorgeva da **mesi**: diventava rosso. Ma il messaggio
-diceva solo « Expected: true / Received: false » e **buttava via l'output del
-processo**, cioè l'unica cosa che spiegava l'uscita. Costo reale: tre tornate di
-ipotesi, due correzioni che non correggevano, e in `TODO.md` una conclusione
-scritta con sicurezza — « non era contesa di porta » — che era **incompleta** e
-ha allontanato dalla causa vera per mesi.
-
-Poi un intervento dedicato (v3.40.0) ha fatto stampare al fallimento le ultime
-30 righe di stdout+stderr del processo. Allora **non chiuse nulla**: il flake non
-si presentò. La prima volta che si è presentato, il messaggio diceva « porta
-35464 già in uso » e la causa è stata identificata in **una lettura**. Il lavoro
-di diagnostica che « non aveva chiuso niente » è esattamente quello che ha chiuso.
+Esempio: su un processo che non parte, « Expected: true / Received: false » non
+dice nulla. Le ultime 30 righe di stdout+stderr nel messaggio — « porta 35464 già
+in uso » — danno la causa in **una lettura**.
 
 > ⚠️ **`toMatchObject` non porta con sé le prove, e sembra che lo faccia.**
-> `expect({ started, code, output }).toMatchObject({ started: true })` era stato
-> adottato **proprio** per portarsi dietro stdout — e jest stampa **solo le
-> chiavi che differiscono**, quindi il messaggio è `- "started": true / +
-> "started": false` e nient'altro: identico a `toBe(true)`. Era un presidio che
-> si credeva esistente e che non diagnosticava niente. La forma che funziona è
-> **lanciare un `Error`** col messaggio costruito a mano, che jest stampa per
-> intero (vedi `expectBootListening` in `tests/integration/bootLifecycle.test.js`).
+> Con `expect({ started, code, output }).toMatchObject({ started: true })` jest
+> stampa **solo le chiavi che differiscono**: il messaggio è `- "started": true / +
+> "started": false`, identico a `toBe(true)`. La forma che funziona è **lanciare un
+> `Error`** col messaggio costruito a mano, che jest stampa per intero (vedi
+> `expectBootListening` in `tests/integration/bootLifecycle.test.js`).
 
 **Regola pratica:** quando un'asserzione riguarda un processo, un sottoprocesso,
 un file o una chiamata di rete, deve **portare con sé l'evidenza** — exit code,
@@ -1792,9 +1746,9 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/core/materializeFromDefault.js` → `.sync` - Variante **sincrona** della materializzazione di una coppia, per i config letti prima che il boot entri in codice asincrono (`koaSession.json5`)
 - `/core/resetConfigsToDefault.js` - Reset: rimuove i vivi di una cartella (rigenerati dai default al boot); usata dal comando CLI `ital8cms-cli reset`
 - `/core/setJson5Key.js` - Ciclo di vita config: upsert (add-or-update) di una chiave in un `.json5` preservando i commenti (usata dal boot per scrivere `isInstalled`/`version`); accetta anche **path annidati** (`['custom','dataPath']`); complementare a `editJson5` (che solo aggiorna)
-- `/core/json5Scan.js` - Scansione **testuale** di un `.json5`: dice dov'è cosa. Modulo di **sola lettura** (mask codice/stringhe/commenti, profondità di annidamento, `scanValue` per la fine di un valore, `locatePath` per un path annidato). È la base su cui poggiano `editJson5`, `setJson5Key`, `removeJson5Key` e `renameJson5Key` — estratto da `editJson5` quando è servito a un secondo modulo di produzione. → [`docs/decisions/json5-key-operations.it.md`](./docs/decisions/json5-key-operations.it.md)
-- `/core/removeJson5Key.js` - **Rimuove** una chiave da un `.json5` preservando commenti e formattazione del resto (la quinta operazione dello strato, prima mancante). Chiave assente = **no-op** (le migrazioni sono idempotenti); path ambiguo = **rifiuto**; postcondizione che verifica che sia sparita **solo** quella chiave, prima di scrivere
-- `/core/renameJson5Key.js` - **Rinomina** una chiave di un `.json5` **in posto** (la sesta operazione): splice sul solo intervallo della chiave, quindi posizione, valore, commenti e formattazione restano intatti. Chiave assente o nome già uguale = **no-op**; `newKey` già presente nello stesso blocco = **rifiuto** (due chiavi omonime sono JSON5 valido, e `json5.parse` ne terrebbe una sola, in silenzio); postcondizione che verifica l'**ordine** prima di scrivere. Ancorata al codice da `locatePath`, quindi una chiave dentro un commento non viene mai trovata
+- `/core/json5Scan.js` - Scansione **testuale** di un `.json5`: dice dov'è cosa. Modulo di **sola lettura** (mask codice/stringhe/commenti, profondità di annidamento, `scanValue` per la fine di un valore, `locatePath` per un path annidato). È la base su cui poggiano `editJson5`, `setJson5Key`, `removeJson5Key` e `renameJson5Key`. → [`docs/decisions/json5-key-operations.it.md`](./docs/decisions/json5-key-operations.it.md)
+- `/core/removeJson5Key.js` - **Rimuove** una chiave da un `.json5` preservando commenti e formattazione del resto. Chiave assente = **no-op** (le migrazioni sono idempotenti); path ambiguo = **rifiuto**; postcondizione che verifica che sia sparita **solo** quella chiave, prima di scrivere
+- `/core/renameJson5Key.js` - **Rinomina** una chiave di un `.json5` **in posto**: splice sul solo intervallo della chiave, quindi posizione, valore, commenti e formattazione restano intatti. Chiave assente o nome già uguale = **no-op**; `newKey` già presente nello stesso blocco = **rifiuto** (due chiavi omonime sono JSON5 valido, e `json5.parse` ne terrebbe una sola, in silenzio); postcondizione che verifica l'**ordine** prima di scrivere. Ancorata al codice da `locatePath`, quindi una chiave dentro un commento non viene mai trovata
 - `/core/pluginStateResolver.js` - Ciclo di vita config: modulo **puro** per gli stati dei plugin — `checkNpmDeps` + `resolvePluginStates` (cascata a punto fisso + rilevamento cicli); usato da `pluginSys.initialize()`
 - `/core/pluginLoadOrder.js` - Ordine di caricamento: modulo **puro** `resolveLoadOrder(installables)` — ordinamento **topologico** con il `weight` come criterio di scelta fra i pronti, più il rilevamento dei pesi che le dipendenze rendono impossibili (box `[WEIGHT]`); gemello di `pluginStateResolver` (quello decide CHI si carica, questo QUANDO)
 - `/core/reconcileSchemaVersion.js` - Ciclo di vita config: drift di `schemaVersion` per UNA coppia default↔vivo + **merge additivo ricorsivo** (aggiunge le chiavi nuove a ogni profondità, preserva i valori)
@@ -1802,7 +1756,7 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/core/migrationRunner.js` - Migrazione dei config: scoperta/validazione degli step in `migrations/`, esecuzione della catena (backup, script, merge, postcondizione strutturale, ricevuta `schemaVersion`), box `[MIGRATE]` al boot
 - `/core/ensureThemesInstalled.js` - Ciclo di vita config (Fase 5): scrive `isInstalled: 1` al boot sui temi **bundled** (con `.default`) il cui vivo ne è privo; gemello, per i temi, della persistenza fatta da `pluginSys`
 - `/core/servingRootResolver.js` - Utility di isolamento del path di serving
-- `/core/patternMatcher.js` - Utility di pattern matching degli URL (esatto, wildcard, regex) — condivisa dai plugin adminAccessControl e seo
+- `/core/patternMatcher.js` - Utility di pattern matching degli URL (esatto, wildcard, regex) — condivisa dai plugin adminAccessControl, adminSeo, csrfProtection, rateLimiter, sentinel e seo
 - `/core/sessionSecurity.js` - Sicurezza delle chiavi di sessione, **fonte di verità unica**: scala a tre livelli `classifySessionKeys()` (`fatal` = chiave PUBBLICA → il CMS non parte / `weak` = troppo corta → avviso / `ok`), denylist dei placeholder **storici**, soglia `MIN_SESSION_KEY_LENGTH`, predicato `keysAreInsecure()`, e i box del gate al boot `checkSessionKeys()`. **Non** chiama `process.exit()`: ritorna il livello, a uscire è `index.js` (come `accessInvariantCheck`)
 - `/core/nodeVersionCheck.js` - Il Node **in esecuzione** × il floor promesso in `package.json → engines.node`: `classifyNodeVersion()` (puro, tre livelli `ok`/`unsupported`/`unknown` — ciascuno un **fatto**, nessuna euristica) + `checkNodeVersion()` (stampa il box `[NODE]` e **ritorna il livello**, non esce da sé, come `sessionSecurity`). **Avvisa e non blocca:** un Node sotto il floor è *non supportato*, non pericoloso. Montato in `index.js` subito dopo la rete di sicurezza e in coda a `scripts/depsSync.js` (quindi anche nel `postinstall`). npm avvisa già con `EBADENGINE` all'**installazione**; il caso che solo questo modulo coglie è il **boot**, perché il sito può girare con un Node diverso da quello con cui è stato installato (unit systemd con un `PATH` suo, container, `nvm`)
 - `/core/processSafetyNet.js` - Rete di sicurezza a livello di processo: handler globali `uncaughtException`/`unhandledRejection` → box `[FATAL]` + chiusura ordinata (`installProcessSafetyNet()`, `warnFatalError()`); installata early in `index.js`
@@ -1829,14 +1783,12 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 
 ### File dei plugin
 
-Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md` (vedi i puntatori nelle sezioni dei plugin sopra). Utility core trasversali: `core/patternMatcher.js` (pattern matching condiviso — **le regex sono ancorate**, `^(?:corpo)$`: descrivono il path intero, per cercare « dovunque » servono i `.*` espliciti; i wildcard sono compilati in un passaggio unico, `**`→`.*` e `*`→`[^/]+`), `core/servingRootResolver.js` (isolamento path), `core/editJson5.js` (modifica chirurgica di chiavi JSON5 — update-only; da v3.33.0 sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti delle chiavi che non cambiano **sopravvivono**, e ciò che non è preservabile è dichiarato in `droppedComments`), `core/setJson5Key.js` (upsert di una chiave, anche annidata, preserva i commenti), `core/loadJson5.js`, `core/isAuthenticated.js` (definizione unica di « autenticato »: pretende flag **e** oggetto utente), `core/json5UpdateQueue.js` (leggi-modifica-scrivi serializzato per file + scrittura atomica), `core/safeConfigWrite.js` (`readRaw`/`backup` a rotazione/`writeAtomic`: sostituire un config senza perderlo — **garantisce** l'atomicità della singola scrittura e il recupero dal backup, **non** la serializzazione fra scrittori, che è `json5UpdateQueue`; nato duplicato identico in `adminRateLimiter` e `adminCsrfProtection`, promosso quando `adminUrlRedirect` sarebbe stata la terza copia), `core/logger.js`, `core/escapeHtml.js`, `core/sessionSecurity.js`, `core/accessDeniedError.js`, `core/processSafetyNet.js`.
+Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md` (vedi i puntatori nelle sezioni dei plugin sopra). Utility core trasversali: `core/patternMatcher.js` (pattern matching condiviso — **le regex sono ancorate**, `^(?:corpo)$`: descrivono il path intero, per cercare « dovunque » servono i `.*` espliciti; i wildcard sono compilati in un passaggio unico, `**`→`.*` e `*`→`[^/]+`), `core/servingRootResolver.js` (isolamento path), `core/editJson5.js` (modifica chirurgica di chiavi JSON5 — update-only; sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti delle chiavi che non cambiano **sopravvivono**, e ciò che non è preservabile è dichiarato in `droppedComments`), `core/setJson5Key.js` (upsert di una chiave, anche annidata, preserva i commenti), `core/loadJson5.js`, `core/isAuthenticated.js` (definizione unica di « autenticato »: pretende flag **e** oggetto utente), `core/json5UpdateQueue.js` (leggi-modifica-scrivi serializzato per file + scrittura atomica), `core/safeConfigWrite.js` (`readRaw`/`backup` a rotazione/`writeAtomic`: sostituire un config senza perderlo — **garantisce** l'atomicità della singola scrittura e il recupero dal backup, **non** la serializzazione fra scrittori, che è `json5UpdateQueue`), `core/logger.js`, `core/escapeHtml.js`, `core/sessionSecurity.js`, `core/accessDeniedError.js`, `core/processSafetyNet.js`.
 
 ### Database
 
 - `/data/dbApi/<plugin>/<plugin>.db` - spazio dati SQLite di un plugin (`dbPluginSpace`).
   Su PostgreSQL l'equivalente è uno **schema**, su MariaDB un **database**: non ci sono file.
-  *(Fino alla v3.67.0 il segnaposto scriveva in `plugins/dbApi/dbFile/`, con tre database
-  — `mainDb`, `webDb`, `testDb` — che nessun plugin possedeva: rimossi dalla riscrittura.)*
 
 ## Debugging e troubleshooting
 
@@ -1859,35 +1811,17 @@ I plugin loggano durante il caricamento, una riga ciascuno:
 
 ### Problemi comuni
 
-**Plugin che non si carica:**
-- Verifica che `pluginConfig.json5` abbia `"active": 1`
-- Verifica che `pluginDescription.json5` esista
-- Controlla che le dipendenze siano soddisfatte
-- Cerca errori di sintassi in `main.js`
+Il log di avvio dice quasi sempre la causa: ogni controllo stampa un box con la sua sigla.
 
-**Rotte che non funzionano:**
-- Verifica che il plugin sia attivo e caricato
-- Controlla il path della rotta in `getRouteArray()`
-- Accedi su `/api/{pluginName}/{path}`
-- Verifica che un middleware non stia bloccando la richiesta
-
-**Errori del database:**
-- Assicurati che il plugin dbApi sia attivo
-- Controlla i permessi del file del database
-- Verifica che la tabella esista prima di interrogarla
-- Usa try-catch per le operazioni sul database
-
-**Problemi di autenticazione:**
-- Verifica che le chiavi di sessione siano impostate
-- Controlla che l'utente esista in `userAccount.json5`
-- Assicurati che la password sia hashata con bcrypt
-- Verifica che il cookie di sessione venga inviato
-
-**Tema che non si renderizza:**
-- Verifica che il tema esista nella directory `/themes`
-- Controlla `activeTheme` in `ital8Config.json5`
-- Assicurati che tutti i partial richiesti esistano
-- Cerca errori di sintassi EJS
+| Sintomo | Dove guardare |
+|---|---|
+| il CMS non parte | `[INIT]` (manca il wizard), `[SESSION]` (chiavi pubbliche), `[CONFIG]` (JSON5 non valido), `[FATAL]` (plugin essenziale non caricato); `middleware must be a function!` → `getMiddlewareToAdd()` |
+| un plugin non si carica | `[PLUGINS]` (dipendenze, errore in `loadPlugin`), `[STORAGE]` (cartella non scrivibile), `active: 1` nel `pluginConfig.json5` **vivo** |
+| una rotta risponde 404 | `Rotta IGNORATA` nel log (vedi *Rotte API dei plugin*); superficie chiusa con `reserved stop` |
+| un POST risponde 403 | `[csrfProtection] BLOCCATA`: manca il token CSRF |
+| hook assenti dalla pagina | warning su `getHooksPage()`; il tema non chiama quella sezione |
+| una regola non scatta | percorso scritto con il `globalPrefix`; `reloadRules()` non chiamata (`urlRedirect`) |
+| una modifica al `.default` non ha effetto | il file letto è il **vivo**: `npm run cli -- reset <plugin>` (**azzera** le personalizzazioni), o una migrazione (`[SCHEMA]`, `[MIGRATE]`) |
 
 ### Debugging con VSCode
 
@@ -1923,7 +1857,7 @@ npm run dev                    # Start with auto-reload (nodemon)
 npm start                      # Start (node index.js)
 
 # Production
-npm install --production       # Install production dependencies only
+npm ci --omit=dev              # Install production dependencies only, from the lockfile
 npm start                      # Run application (node index.js)
 pm2 start index.js             # Run with PM2 process manager
 
@@ -1957,12 +1891,6 @@ npm run deps-sync              # Reconcile plugin/theme npm deps
 # Database
 # Access via pluginSys.getSharedObject('dbApi', '<yourPlugin>').openPluginSpace()
 # Files: /data/dbApi/<plugin>/<plugin>.db   (SQLite; su PostgreSQL/MariaDB nessun file)
-
-# Git
-git status                     # Check status
-git add .                      # Stage changes
-git commit -m "message"        # Commit changes
-git push                       # Push to remote
 ```
 
 ---

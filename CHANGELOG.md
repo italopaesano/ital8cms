@@ -14,6 +14,12 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.77.1 (2026-12-23): **`CLAUDE.md`: le regole senza la loro cronaca, e gli elenchi completi** - Sola documentazione. Undici ritocchi, titoli invariati.
+  - **Storia separata dalle regole:** 17 passaggi raccontavano com'era prima (« fino alla v3.14.0… »). Restano la regola e il suo perché; il racconto è in questo changelog.
+  - **Completati:** coppie servizio/admin (`sentinel`, `csrfProtection`), rotte del profilo in `adminUsers`, campi di `passData`, plugin che usano `patternMatcher`.
+  - **Riscritti:** « Problemi comuni » parte dai messaggi reali del CMS invece che da consigli generici; il modulo per proporre i nomi è in italiano; la sezione sui nomi è senza enfasi ed esempi generici (la regola di approvazione non cambia).
+  - **Tolti:** comandi git generici, percorsi validi solo su una macchina, `npm install --production` (npm lo segnala come superato: ora `npm ci --omit=dev`, anche in `docs/deployment.it.md`).
+
 - v3.77.0 (2026-12-23): **Con `globalPrefix` le cartelle riservate si aprivano senza login, e dal browser non si riusciva ad accedere** - ⚠️ **BREAKING** solo per chi usa un prefisso (vedi sotto). Con `globalPrefix: ""`, il default, non cambia nulla.
   - **🔒 Tre controlli che col prefisso smettevano di funzionare in silenzio:** `loggedReservedPrefix` di `adminUsers` (`/cms/private/x.html` servito a chiunque, misurato), `X-Frame-Options: DENY` assente su tutto il pannello admin, e il minimo di zona nella guardia per i template. Causa unica: le regole sono scritte senza prefisso ed erano confrontate con `ctx.path`, che ce l'ha.
   - **🐞 Pagine inutilizzabili:** login e chiamate API uscivano dall'istanza (404), la dashboard era vuota, CSS e JavaScript mancavano. Visitando il sito da amministratore con `/cms` si raggiungevano 8 pagine; ora 45, come senza prefisso, con zero indirizzi fuori posto e zero errori.
