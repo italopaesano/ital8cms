@@ -37,7 +37,7 @@
   "author": "Italo Paesano <italopaesano@protonmail.com> (https://github.com/italopaesano)",
   "license": "ISC",
   "dependencies": {
-    "@koa/router": "^15.7.1",
+    "@koa/router": "^15.7.2",
     "bcryptjs": "^3.0.3",
     "bootstrap": "^5.3.9",
     "bootstrap-icons": "^1.13.2",
@@ -47,18 +47,18 @@
     "handlebars": "^4.7.10",
     "inquirer": "^14.3.2",
     "json5": "^2.2.3",
-    "koa": "^3.3.0",
+    "koa": "^3.3.1",
     "koa-bodyparser": "^4.4.1",
     "koa-classic-server": "^5.3.1",
     "koa-session": "^7.0.2",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^10.6.11",
     "semver": "^7.8.6"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/jest": "^30.0.0",
     "jest": "^30.5.2",
     "nodemon": "^3.1.14"

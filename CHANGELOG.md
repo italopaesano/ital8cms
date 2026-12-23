@@ -14,6 +14,14 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.78.2 (2026-12-23): **deps: koa 3.3.1, @koa/router 15.7.2, nodemailer 10.6.11, @playwright/test 1.66.1** - Quattro aggiornamenti patch, nessun `overrides` toccato, floor di Node invariato.
+  - **`koa` 3.3.0 → 3.3.1** (produzione): release di sicurezza e manutenzione. La stessa versione anche nella copia di `plugins/adminMedia` (era 3.2.1).
+  - **`@koa/router` 15.7.1 → 15.7.2** (produzione): un middleware del router non si può più saltare giocando su maiuscole e prefissi.
+  - **`nodemailer` 10.6.7 → 10.6.11** (produzione): lettura più severa degli indirizzi email ambigui.
+  - **`@playwright/test` 1.66.0 → 1.66.1** (sviluppo).
+  - **Restano fuori** `inquirer` 16 e `@koa/router` 16: sono salti di versione maggiore.
+  - Il lockfile è rigenerato con npm 11: npm 10 cancella i campi `libc` dei binari opzionali.
+
 - v3.78.1 (2026-12-23): **🔒 Un link `javascript:` in una navbar eseguiva codice nel browser di chi lo cliccava** - Completa la separazione dei ruoli della v3.78.0.
   - **Il difetto (misurato in Chromium):** l'indirizzo era protetto dalle virgolette ma non controllato, e nemmeno la GUI lo segnalava. Un ruolo 1 può modificare le navbar, che stanno in ogni pagina: bastava un clic di un root. Funzionava anche con maiuscole, spazi davanti o tabulazioni in mezzo.
   - **Come:** nuova regola unica `validateLinkHref` (`plugins/bootstrapNavbar/lib/navbarLinkValidator.js`), usata dal renderer e dal validatore della GUI. Rifiuta `javascript:`, `data:` e `vbscript:`: la voce resta nel menu con link `#` e un avviso nel log. Passano tutti gli altri schemi (`mailto:`, `tel:`, `whatsapp:`…).
