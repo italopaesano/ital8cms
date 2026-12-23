@@ -14,6 +14,12 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.79.0 (2026-12-23): **🔒 Togliere un ruolo a chi era già collegato non aveva effetto fino a 24 ore** - ⚠️ Al primo avvio dopo l'aggiornamento **tutti devono rifare il login**, una volta.
+  - **Il difetto (misurato):** i ruoli erano copiati nella sessione al login e mai riletti. Un root degradato conservava ogni potere, compreso quello di ridarsi il ruolo; un utente cancellato o con la password cambiata restava collegato.
+  - **Ora:** a ogni richiesta la sessione è confrontata con `userAccount.json5`. Un cambio di ruolo vale subito; un account cancellato o con una password nuova viene scollegato. Il file si rilegge solo quando cambia.
+  - **Da sapere:** il pannello salva sempre anche la password, quindi modificare un utente da lì lo scollega. Chi cambia la propria password resta collegato, e si chiudono le sue altre sessioni.
+  - **Per chi scrive plugin:** `adminUsers` condivide `openSession(ctx, username)`. È l'unico modo di collegare un utente: una sessione scritta a mano viene chiusa alla richiesta successiva.
+
 - v3.78.4 (2026-12-23): **Sei esempi EJS della documentazione, copiati, mandavano la pagina in errore 500** - Sola documentazione, più il suo controllo.
   - **La causa più frequente:** un `await` davanti a `hookPage()` o `include()`, che i template non ammettono (`missing ) after argument list`). In `CLAUDE.md`, `core/EXPLAIN-pluginsSys.it.md` e `core/admin/EXPLAIN.it.md`. Altri due esempi avevano un tag EJS dentro un commento EJS.
   - **Test:** `routeContract.test.js` compila ora tutti gli esempi EJS della documentazione viva.

@@ -745,12 +745,21 @@ await updateJson5Serialized(userAccountPath, (fresh) => {
 1. L'utente invia username/password a `/api/adminUsers/login` (POST)
 2. Il plugin valida le credenziali rispetto a `userAccount.json5`
 3. La password è verificata con bcryptjs
-4. Sessione creata: `ctx.session.authenticated = true`, `ctx.session.user = userData`
+4. Sessione creata con `openSession(ctx, username)`: `ctx.session.authenticated`, `ctx.session.user` e l'impronta della password
 5. Il cookie di sessione viene inviato al client
 
 **Flusso di logout:**
 1. L'utente accede a `/api/adminUsers/logout` (POST)
 2. Sessione distrutta: `ctx.session = null`
+
+**A ogni richiesta la sessione segue l'account** (`revalidateSession`, installata dal core
+prima dei gate e del router): ruoli ed email sono riletti da `userAccount.json5`, che si
+riapre solo quando cambia; un account cancellato o con una password nuova viene scollegato.
+
+> ⚠️ **Per collegare un utente si usa `openSession`**, che `adminUsers` condivide con gli
+> altri plugin (`pluginSys.getSharedObject('adminUsers')`), e l'account deve esistere in
+> `userAccount.json5`. Una sessione scritta a mano non ha l'impronta e viene chiusa alla
+> richiesta successiva. Presidio: censimento in `tests/unit/libAccess.test.js`.
 
 **Gestione della sessione:**
 - Cookie firmati con chiavi segrete
@@ -1106,7 +1115,7 @@ I priority middleware vengono caricati **prima di ogni altra cosa** in un ordine
    canonical gate    → 400 on non-canonical paths (rejectNonCanonicalPaths)
 2. securityHeaders   → Security headers
 3. bodyParser        → Parse request body
-4. session           → Initialize ctx.session (if enabled)
+4. session           → Initialize ctx.session (if enabled), then align it with the account
 5. runtime gates     → maintenance → sentinel → reserved
 6. router            → Route matching and handler execution
 ```
