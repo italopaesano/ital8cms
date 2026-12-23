@@ -32,9 +32,11 @@
 const path = require('path');
 const loadJson5   = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
+const { validateSettings, validateDescriptor } = require('./lib/analyticsConfigValidator');
 const { buildEvent } = require('./lib/eventCollector');
 const BufferManager  = require('./lib/bufferManager');
-const { cleanOldFiles, readEventsFromFile, listDataFiles } = require('./lib/fileManager');
+const { cleanOldFiles, readEventsFromFile, listDataFiles, readStorageInfo } = require('./lib/fileManager');
 
 const LOG_PREFIX = '[analytics]';
 
@@ -62,6 +64,9 @@ let adminPrefix = 'admin';
 /** @type {string} Prefisso globale (da ital8Config.globalPrefix), tolto dai path prima di classificarli */
 let globalPrefix = '';
 
+/** @type {string} The code folder of this plugin */
+let pluginFolder = __dirname;
+
 /**
  * Where the event files are: the first level of `/data/analytics/`, or — until the
  * plugin has been moved there — `dataPath` inside its own folder.
@@ -77,6 +82,20 @@ function resolveDataDir(pathPluginFolder, custom) {
     : dataFolder;
 }
 
+/**
+ * The configuration of this plugin, for adminAnalytics: it never opens our files.
+ *   config      the `custom` block of pluginConfig.json5
+ *   descriptor  the whole file as text, for the JSON5 editor
+ * Both are read at boot (rotation, buffer, salt): a change is applied by a restart.
+ */
+const configStore = createConfigStore({
+  getFolder: () => getPluginDataFolder(pluginFolder),
+  entries: {
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateSettings },
+    descriptor: { file: 'pluginConfig.json5', validate: validateDescriptor },
+  },
+});
+
 module.exports = {
 
   /**
@@ -87,6 +106,7 @@ module.exports = {
    * @param {string} pathPluginFolder - Path assoluto alla cartella del plugin
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
+    pluginFolder = pathPluginFolder;
     // ── Carica configurazione plugin ──
     const pluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     const pluginConf = loadJson5(pluginConfigPath);
@@ -283,6 +303,12 @@ module.exports = {
        * @returns {string|null}
        */
       getDataDir: () => dataDir,
+
+      /** Number, size and age of the event files. */
+      getStorageInfo: () => readStorageInfo(dataDir),
+
+      // Reading and saving the configuration (core/configStore.js)
+      configStore,
     };
   },
 };

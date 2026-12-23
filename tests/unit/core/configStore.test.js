@@ -67,6 +67,16 @@ describe('read', () => {
     expect(store.read('rules')).toMatchObject({ ok: false, content: '' });
   });
 
+  test('a key of a file that does not parse cannot be read', () => {
+    fs.writeFileSync(file('pluginConfig.json5'), '{ rotto');
+    expect(store.read('config')).toMatchObject({ ok: false, content: '', error: expect.any(String) });
+  });
+
+  test('a key that is not there reads as empty', () => {
+    fs.writeFileSync(file('pluginConfig.json5'), '{ "active": 1 }');
+    expect(store.read('config')).toMatchObject({ ok: true, content: '{}', data: undefined });
+  });
+
   test('an unknown name throws and lists the known ones', () => {
     expect(() => store.read('altro')).toThrow(/rules, config/);
   });
@@ -131,6 +141,19 @@ describe('save — what is accepted', () => {
     const res = await store.save('rules', '{ "rules": [] }');
     expect(res.ok).toBe(true);
     expect(res.backupError).toEqual(expect.any(String));
+  });
+
+  test('a file that cannot be written is reported, not thrown', async () => {
+    fs.rmSync(folder, { recursive: true });
+    expect(await store.save('rules', '{ "rules": [] }')).toMatchObject({ ok: false, status: 'write-failed' });
+    expect(await store.save('config', { limit: 1 })).toMatchObject({ ok: false, status: 'write-failed' });
+    expect(calls).toEqual([]);
+  });
+
+  test('a file that was missing is created, without a copy', async () => {
+    fs.unlinkSync(file('rules.json5'));
+    expect((await store.save('rules', '{ "rules": [] }')).ok).toBe(true);
+    expect(store.listBackups('rules')).toEqual([]);
   });
 
   test('a reload that throws is not reported as saved', async () => {
