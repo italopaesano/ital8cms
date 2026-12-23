@@ -14,6 +14,10 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.78.4 (2026-12-23): **Sei esempi EJS della documentazione, copiati, mandavano la pagina in errore 500** - Sola documentazione, più il suo controllo.
+  - **La causa più frequente:** un `await` davanti a `hookPage()` o `include()`, che i template non ammettono (`missing ) after argument list`). In `CLAUDE.md`, `core/EXPLAIN-pluginsSys.it.md` e `core/admin/EXPLAIN.it.md`. Altri due esempi avevano un tag EJS dentro un commento EJS.
+  - **Test:** `routeContract.test.js` compila ora tutti gli esempi EJS della documentazione viva.
+
 - v3.78.3 (2026-12-23): **🔒 Le richieste malformate ricevono 400** - Aggiornamento di sicurezza **consigliato a tutte le installazioni**.
   - Un `Host` vuoto o con caratteri che un nome di host non può avere, e un indirizzo che non sia un percorso (`GET http://…`), vengono rifiutati prima di ogni altro controllo, come chiede lo standard HTTP (RFC 9112 §3.2). Sempre attivo, senza chiave di configurazione.
   - **⚠️ Da sapere:** un controllo di disponibilità che usa HTTP/1.0 senza `Host` ora riceve 400. Basta fargli mandare un `Host`.

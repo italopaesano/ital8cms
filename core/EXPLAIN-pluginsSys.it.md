@@ -908,7 +908,7 @@ async function loadPlugin(pluginSys, pathPluginFolder) {
   const pluginSys = passData.pluginSys;
 
   // Chiama hook
-  const headerContent = await pluginSys.hookPage('header', passData);
+  const headerContent = pluginSys.hookPage('header', passData);
 %>
 
 <%- headerContent %>

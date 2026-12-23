@@ -477,15 +477,15 @@ module.exports = {
 
 **`adminWebSections/{sectionId}/index.ejs`:**
 ```ejs
-<%- await include(passData.themeSys.getThemePartPath('head.ejs', passData)) %>
-<%- await include(passData.themeSys.getThemePartPath('header.ejs', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs', passData)) %>
 
 <main>
   <h1>La Mia Sezione Admin</h1>
   <p>Contenuto della sezione...</p>
 </main>
 
-<%- await include(passData.themeSys.getThemePartPath('footer.ejs', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs', passData)) %>
 ```
 
 ✅ **Step 3: Registra sezione in config centrale**

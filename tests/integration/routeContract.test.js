@@ -29,6 +29,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const ejs = require('ejs');
 
 const loadJson5 = require('../../core/loadJson5');
 const { validateRoute, VALID_METHODS } = require('../../core/testHelpers');
@@ -469,7 +470,7 @@ describe('contratto dei plugin — gli esempi nella documentazione viva', () => 
 
   function inspectDoc(doc) {
     const text = fs.readFileSync(path.join(PROJECT_ROOT, doc), 'utf8');
-    const result = { routes: 0, problems: [], exemptionsUsed: [] };
+    const result = { routes: 0, templates: 0, problems: [], exemptionsUsed: [] };
 
     for (const block of text.matchAll(/^[ \t]*```(?:js|javascript)[ \t]*\n([\s\S]*?)^[ \t]*```/gm)) {
       const code = block[1];
@@ -502,12 +503,30 @@ describe('contratto dei plugin — gli esempi nella documentazione viva', () => 
         for (const m of code.matchAll(regex)) result.problems.push(`${at(m.index)} ${why}`);
       }
     }
+
+    // EJS examples: one that does not compile is a 500 on the page of whoever copies it.
+    // Six did not, most of them for an `await`, which templates do not support.
+    for (const block of text.matchAll(/^[ \t]*```(?:ejs|html)[ \t]*\n([\s\S]*?)^[ \t]*```/gm)) {
+      if (!block[1].includes('<%')) continue;
+      result.templates++;
+      try {
+        ejs.compile(block[1]);
+      } catch (error) {
+        const line = text.slice(0, block.index).split('\n').length;
+        const hint = /<%[^>]*\bawait\b/.test(block[1]) ? ' (togli `await`: i template sono sincroni)' : '';
+        result.problems.push(`${doc}:${line} esempio EJS che non si compila: ${String(error.message).split('\n')[0]}${hint}`);
+      }
+    }
     return result;
   }
 
   const docs = listDocs();
   const living = docs.filter((doc) => !Object.keys(EXEMPT_DOCS).some((prefix) => doc.startsWith(prefix)));
   const reports = living.map((doc) => ({ doc, ...inspectDoc(doc) }));
+
+  test('il censimento ha davvero trovato esempi EJS (anti-vacuità)', () => {
+    expect(reports.reduce((sum, r) => sum + r.templates, 0)).toBeGreaterThanOrEqual(80);
+  });
 
   test('il censimento ha davvero trovato esempi di rotte (anti-vacuità)', () => {
     const withRoutes = reports.filter((r) => r.routes > 0).map((r) => r.doc);
@@ -527,7 +546,7 @@ describe('contratto dei plugin — gli esempi nella documentazione viva', () => 
       throw new Error(
         'Esempi che, copiati, non funzionano:\n' +
         problems.map((p) => `  • ${p}`).join('\n') +
-        '\n\nLa forma giusta è in CLAUDE.md → Rotte API dei plugin.\n' +
+        '\n\nLe forme giuste sono in CLAUDE.md → Rotte API dei plugin, e Uso comune di passData.\n' +
         'Un documento storico va aggiunto a EXEMPT_DOCS, con la sua ragione.'
       );
     }
@@ -628,7 +647,6 @@ describe('contratto dei template — ogni .ejs si compila', () => {
   // A syntax error in a template is a 500 on that page and nothing else: the admin
   // section « Redirect URL » shipped broken because no test ever opened it.
   test('nessun template ha errori di sintassi', () => {
-    const ejs = require('ejs');
     const PROJECT_ROOT = path.join(__dirname, '..', '..');
     const templates = [];
     const walk = (dir) => {

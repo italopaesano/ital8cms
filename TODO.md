@@ -308,15 +308,6 @@ Fonte: intervento v2.64.0 (canonizzazione del `.default`).
 - [ ] **Confermare il nome `_internals`** in `core/editJson5.js` — proprietà di
       export interna, introdotta in v2.66.0 per condividere il locator testuale con
       `setJson5Key` senza duplicarlo. Rinominabile senza impatto esterno.
-- [ ] **🐞 `CLAUDE.md` documenta `<%- await pluginSys.hookPage(...) %>`, che oggi non
-      compila.** Misurato: `hookPage()` è **sincrona** (`core/pluginSys.js:1056`,
-      nessun `async`), i sei template reali la chiamano **senza** `await` —
-      correttamente — e un `await` dentro un `.ejs` è un errore di sintassi finché
-      `index.js` non passa `async: true` a `ejs.renderFile` (vedi §8, *Template EJS
-      asincroni*). Chi copia quella riga in un tema nuovo ottiene
-      `missing ) after argument list`. **Correggibile subito e indipendente** dal
-      lavoro sull'async: basta togliere l'`await` dai due esempi.
-      *(Fonte: sessione del 14/12/2026 su `dbApi`.)*
 - [ ] **Riempire gli stub `.md` inglesi** (plugin, temi, core EXPLAIN, guide) alla
       prima pubblicazione importante. *(Fonte: `docs/roadmap.it.md`.)*
 - [x] ~~**Pagina segnaposto di primo avvio per `/www`.**~~ **CHIUSA in v3.25.0 —
@@ -1446,15 +1437,9 @@ Non sono debito, ma direzioni: il dettaglio vive in
          `ital8cms-plugin-creator`) che generano template con `include()`;
       6. nota di migrazione per chi ha temi e siti propri.
 
-      **Ricaduta documentale, indipendente e correggibile subito** (vedi §4):
-      `CLAUDE.md` documenta in due punti `<%- await pluginSys.hookPage("head", passData) %>`
-      — con `await`. Misurato: `pluginSys.hookPage()` è **sincrona** (nessun `async`
-      nella sua definizione, `core/pluginSys.js:1056`) e i sei template reali che la
-      usano la chiamano **senza** `await`, correttamente. Quella riga, copiata in un
-      tema nuovo, **oggi non compila**. Stesso schema già visto nel progetto: la
-      documentazione promette una forma che il codice non ha mai avuto (cfr. la
-      tabella dei « tre modi di sbagliare una rotta » e il `getHooksPage()` del
-      plugin `mailer`).
+      **Quando si farà, anche la documentazione cambia:** gli esempi EJS sono compilati
+      uno per uno da `routeContract.test.js` in modo sincrono, e l'avviso « niente
+      `await` nei template » di `CLAUDE.md` andrà tolto.
 - [ ] **Controllo automatico dello schema delle tabelle all'avvio — funzionalità
       successiva di `dbApi`.** Nella specifica approvata il 14/12/2026
       ([`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md)) l'aggiornamento

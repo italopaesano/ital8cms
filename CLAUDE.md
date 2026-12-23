@@ -467,7 +467,7 @@ Struttura tema: `views/` (partial `head`/`header`/`nav`/`main`/`aside`/`footer`)
 ```ejs
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 <link rel="stylesheet" href="<%= passData.themeSys.getThemeResourceUrl('css/theme.css') %>">
-<%- await passData.pluginSys.hookPage("head", passData) %>
+<%- passData.pluginSys.hookPage("head", passData) %>
 ```
 
 - `getThemePartPath(part)` → path del partial del tema attivo
@@ -1272,8 +1272,13 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
 <p>Current URL: <%= passData.href %></p>
 
 <!-- Call plugin hooks -->
-<%- await passData.pluginSys.hookPage('header', passData) %>
+<%- passData.pluginSys.hookPage('header', passData) %>
 ```
+
+> ⚠️ **Niente `await` nei template.** EJS è chiamato in modo sincrono: un `await`, anche
+> davanti a `include()`, è un errore di sintassi e la pagina risponde **500**
+> (`missing ) after argument list`). `hookPage()` è già sincrona. Gli esempi della
+> documentazione sono compilati uno per uno da `routeContract.test.js`.
 
 ## Flussi di sviluppo
 
@@ -1582,8 +1587,8 @@ element.innerHTML = `<td>${escapeHtml(userData.username)}</td>`;
 <%# SAFE — trusted theme include %>
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 
-<%# DANGEROUS — never use <%- with user data %>
-<%# <%- userInput %> → XSS vulnerability! %>
+<%# DANGEROUS — unescaped output of user data: XSS vulnerability %>
+<%- userInput %>
 ```
 
 **Passaggio della config al JS client — usa variabili JS, NON span nascosti:**
@@ -1595,7 +1600,7 @@ element.innerHTML = `<td>${escapeHtml(userData.username)}</td>`;
 </script>
 
 <%# WRONG — hidden span pattern (deprecated) %>
-<%# <span id="apiPrefix" style="display:none"><%= passData.apiPrefix %></span> %>
+<span id="apiPrefix" style="display:none"><%= passData.apiPrefix %></span>
 ```
 
 **File di utilità:**
