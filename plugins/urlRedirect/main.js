@@ -10,6 +10,7 @@
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
 const {
   validate,
   validateConfig,
@@ -95,6 +96,61 @@ function countRuleTypes(rules) {
 
   return { exact, wildcard, regex };
 }
+
+function reloadRules() {
+  cachedRules = null;
+  return loadRules().length;
+}
+
+// ⚠ ASINCRONA dalla fase 2 (v3.71.0): il flush finale del contatore passa
+// da una coda di scrittura e va atteso. Chi la chiama deve usare `await`
+// — `adminUrlRedirect` lo fa (routes /settings).
+async function reloadConfig() {
+  const fresh = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
+  pluginConfig = fresh.custom;
+  cachedRules = null;
+
+  // Always rebuild against the fresh config, instead of only reacting
+  // to enableHitCounter flipping true/false. The old code left an
+  // already-running HitCounter on whatever hitCounterFlushInterval (or
+  // enableLogging) it was constructed with for as long as
+  // enableHitCounter stayed true across a save — silently ignoring a
+  // setting the admin just changed. shutdown() flushes to disk first,
+  // and the new instance reads that same data straight back, so no
+  // counts are lost by tearing down and recreating.
+  if (hitCounter) {
+    // ⚠ ATTESO (fase 2, v3.71.0): `shutdown()` è ora asincrona, perché il
+    // flush finale passa da una coda di scrittura. Senza l'await, la nuova
+    // istanza rileggerebbe il file PRIMA che la vecchia abbia finito di
+    // scriverlo, e i conteggi dell'ultimo intervallo andrebbero persi —
+    // esattamente ciò che il commento qui sopra dichiara di voler evitare.
+    await hitCounter.shutdown();
+    hitCounter = null;
+  }
+  if (pluginConfig.enableHitCounter) {
+    hitCounter = new HitCounter(dataFolder, pluginConfig);
+    hitCounter.init();
+  }
+
+  return { ruleCount: loadRules().length, hitCounter: !!hitCounter };
+}
+
+/**
+ * The configurations of this plugin, for the plugins that manage them
+ * (adminUrlRedirect): they never open its files.
+ *
+ *   rules     redirectMap.json5, the whole file as text
+ *   redirects the `redirects` list alone: header and comments of the file survive
+ *   config    the `custom` block of pluginConfig.json5
+ */
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    rules: { file: 'redirectMap.json5', validate: (data) => validate(data, pluginConfig), afterSave: reloadRules },
+    redirects: { file: 'redirectMap.json5', key: 'redirects', validate: (redirects) => validate({ redirects }, pluginConfig), afterSave: reloadRules },
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateConfig, afterSave: reloadConfig },
+  },
+});
 
 module.exports = {
 
@@ -279,6 +335,9 @@ module.exports = {
       /** Validates a candidate `custom` block */
       validateConfig: (newCustom) => validateConfig(newCustom),
 
+      // ── The configurations of this plugin (core/configStore.js) ──
+      configStore,
+
       // ── Hot-reload ──
 
       /**
@@ -298,10 +357,7 @@ module.exports = {
        *
        * @returns {number} How many rules are loaded after the reload
        */
-      reloadRules: () => {
-        cachedRules = null;
-        return loadRules().length;
-      },
+      reloadRules,
 
       /**
        * Re-reads the `custom` block of pluginConfig.json5 and applies it.
@@ -314,38 +370,7 @@ module.exports = {
        *
        * @returns {{ ruleCount: number, hitCounter: boolean }}
        */
-      // ⚠ ASINCRONA dalla fase 2 (v3.71.0): il flush finale del contatore passa
-      // da una coda di scrittura e va atteso. Chi la chiama deve usare `await`
-      // — `adminUrlRedirect` lo fa (routes /settings).
-      reloadConfig: async () => {
-        const fresh = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
-        pluginConfig = fresh.custom;
-        cachedRules = null;
-
-        // Always rebuild against the fresh config, instead of only reacting
-        // to enableHitCounter flipping true/false. The old code left an
-        // already-running HitCounter on whatever hitCounterFlushInterval (or
-        // enableLogging) it was constructed with for as long as
-        // enableHitCounter stayed true across a save — silently ignoring a
-        // setting the admin just changed. shutdown() flushes to disk first,
-        // and the new instance reads that same data straight back, so no
-        // counts are lost by tearing down and recreating.
-        if (hitCounter) {
-          // ⚠ ATTESO (fase 2, v3.71.0): `shutdown()` è ora asincrona, perché il
-          // flush finale passa da una coda di scrittura. Senza l'await, la nuova
-          // istanza rileggerebbe il file PRIMA che la vecchia abbia finito di
-          // scriverlo, e i conteggi dell'ultimo intervallo andrebbero persi —
-          // esattamente ciò che il commento qui sopra dichiara di voler evitare.
-          await hitCounter.shutdown();
-          hitCounter = null;
-        }
-        if (pluginConfig.enableHitCounter) {
-          hitCounter = new HitCounter(dataFolder, pluginConfig);
-          hitCounter.init();
-        }
-
-        return { ruleCount: loadRules().length, hitCounter: !!hitCounter };
-      },
+      reloadConfig,
 
       // ── Diagnostica: provare un path contro le regole vive ──
 

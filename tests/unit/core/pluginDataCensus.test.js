@@ -92,7 +92,6 @@ const TEMPORARY_ACCESS = [
   'adminRateLimiter/main.js → rateLimiter',
   'adminSentinel/main.js → sentinel',
   'adminSeo/main.js → seo',
-  'adminUrlRedirect/main.js → urlRedirect',
 ];
 
 /** `file → plugin` for every line that points at the FILES of another plugin. */
@@ -139,7 +138,6 @@ const WRITERS = {
   'adminRateLimiter/main.js': MANAGED,
   'adminSentinel/lib/rulesFileManager.js': MANAGED,
   'adminSeo/lib/seoFileManager.js': MANAGED,
-  'adminUrlRedirect/main.js': MANAGED,
   'adminUsers/main.js': DATA,
   'adminUsers/roleManagement.js': DATA,
   'adminUsers/scripts/init.js': DATA,
@@ -200,7 +198,7 @@ describe('plugin data census', () => {
       }
     }
     // Phase 3 removes these: the variable holds the folder of the MANAGED service.
-    const managed = /^plugins\/admin(Analytics|CsrfProtection|RateLimiter|Sentinel|Seo|UrlRedirect)\//;
+    const managed = /^plugins\/admin(Analytics|CsrfProtection|RateLimiter|Sentinel|Seo)\//;
     failWith('Live files reached with a path built by hand:', offenders.filter((o) => !managed.test(o)),
       'Ask the core: path.join(getPluginDataFolder(pathPluginFolder), \'file.json5\').\n'
       + 'See core/pluginDataFolder.js, or declare it in PATH_EXEMPTIONS with its reason.');
