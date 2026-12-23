@@ -1,7 +1,7 @@
 /**
  * Route di adminSentinel. L'oggetto condiviso di `sentinel` e la sua data dir
  * sono simulati: qui si verifica il contratto delle rotte, non la lettura dei
- * file (coperta da sentinelDataReader.test.js).
+ * file (coperta da plugins/sentinel/tests/unit/dataReader.test.js).
  */
 
 'use strict';
@@ -11,12 +11,13 @@ const os = require('os');
 const path = require('path');
 const { createPluginSysMock, createCtxMock, runRoute, validateRoute } = require('../../../../core/testHelpers');
 const plugin = require('../../main.js');
-const reader = require('../../lib/sentinelDataReader');
+const createConfigStore = require('../../../../core/configStore');
+const safeConfigWrite = require('../../../../core/safeConfigWrite');
+const { createDataReader } = require('../../../sentinel/lib/dataReader');
 
 let dataDir;
 let serviceFolder;
 let rulesFilePath;
-let ownFolder;
 
 const mockSentinel = {
   getStats: () => ({
@@ -42,7 +43,6 @@ const mockSentinel = {
   // validazione vera è del motore ed è provata nei test di `sentinel`. Qui
   // interessa il contratto delle rotte attorno a essa — cosa viene scritto,
   // quando, e cosa succede quando la validazione dice di no.
-  getRulesFilePath: jest.fn(() => rulesFilePath),
   validateRules: jest.fn((data) => (Array.isArray(data && data.rules)
     ? { valid: true, errors: [], warnings: [], rules: data.rules }
     : { valid: false, errors: ['la chiave "rules" deve essere un array'], warnings: [], rules: [] })),
@@ -60,6 +60,15 @@ const mockSentinel = {
   ])),
 };
 
+// I propri file il service li legge e li scrive da sé: qui sono i moduli veri, su una
+// cartella temporanea.
+mockSentinel.configStore = createConfigStore({
+  getFolder: () => serviceFolder,
+  entries: { rules: { file: 'sentinelRules.json5', validate: (v) => mockSentinel.validateRules(v), afterSave: () => mockSentinel.reloadRules() } },
+});
+mockSentinel.dataReader = createDataReader(() => dataDir);
+const reader = mockSentinel.dataReader;
+
 /** Finge la cartella del plugin di servizio, con il suo config e la data dir. */
 function makeServiceFolder() {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-svc-'));
@@ -76,27 +85,17 @@ function makeServiceFolder() {
  * @param {boolean} [opts.withSharedObject] - ed espone il proprio oggetto condiviso
  *
  * I due sono separabili perché nella realtà si separano: con
- * `sentinel.custom.enabled: false` il plugin resta registrato — quindi la data
- * dir si risolve e i dati storici si leggono — ma `getObjectToShareToOthersPlugin`
- * restituisce `null`. È lo stato in cui le rotte davano due risposte diverse
+ * `sentinel.custom.enabled: false` il plugin resta registrato, e a questa GUI
+ * condivide solo i dati storici e le regole. È lo stato in cui le rotte davano due risposte diverse
  * alla stessa domanda.
  */
 function attach({ withService = true, withSharedObject = true } = {}) {
-  const condiviso = withService && withSharedObject;
+  const { configStore, dataReader } = mockSentinel;
+  const condiviso = withSharedObject ? mockSentinel : { configStore, dataReader };
   const pluginSys = createPluginSysMock({
-    sharedObjects: condiviso ? { sentinel: mockSentinel } : {},
-    plugins: withService ? { sentinel: { pathPluginFolder: serviceFolder } } : {},
+    sharedObjects: withService ? { sentinel: condiviso } : {},
   });
-  // getPlugin non è fra i metodi del mock condiviso: lo si aggiunge qui perché
-  // adminSentinel lo usa per risolvere la data dir del service.
-  pluginSys.getPlugin = (name) => (withService && name === 'sentinel'
-    ? { pathPluginFolder: serviceFolder } : null);
-  // La cartella del plugin è una temporanea, non `__dirname`: il salvataggio
-  // dall'editor raw crea i backup DENTRO la cartella del plugin, e passando
-  // quella dei test la suite lasciava un `tests/unit/backups/` nel repo a ogni
-  // esecuzione. Un test che sporca l'albero dei sorgenti è un test che prima o
-  // poi viene committato.
-  return plugin.loadPlugin(pluginSys, ownFolder).then(() => pluginSys);
+  return plugin.loadPlugin(pluginSys).then(() => pluginSys);
 }
 
 const routeByPath = (p) => plugin.getRouteArray().find((r) => r.path === p);
@@ -105,7 +104,6 @@ beforeEach(() => {
   const made = makeServiceFolder();
   serviceFolder = made.folder;
   dataDir = made.dir;
-  ownFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'adminSentinel-own-'));
   rulesFilePath = path.join(serviceFolder, 'sentinelRules.json5');
   fs.writeFileSync(rulesFilePath, '// regole\n{ rules: [] }\n', 'utf8');
   // Cache dei riepiloghi e freno del flush sono stato di PROCESSO: senza
@@ -117,7 +115,6 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(serviceFolder, { recursive: true, force: true });
-  fs.rmSync(ownFolder, { recursive: true, force: true });
 });
 
 describe('contratto delle rotte', () => {
@@ -612,8 +609,9 @@ describe('guardia contro la sovrascrittura', () => {
   test('un file di regole assente non inventa un conflitto', () => {
     // Non poter leggere l mtime non è la prova che qualcuno abbia scritto: la
     // guardia si tira indietro invece di bloccare un salvataggio legittimo.
+    fs.unlinkSync(rulesFilePath);
     const conflitto = plugin._internals.staleWriteConflict(
-      path.join(serviceFolder, 'non-esiste.json5'), '2020-01-01T00:00:00.000Z');
+      mockSentinel.configStore.read('rules').mtime, '2020-01-01T00:00:00.000Z');
     expect(conflitto).toBeNull();
   });
 });
@@ -678,9 +676,8 @@ describe('/rules/save', () => {
   // Il difetto: un disco pieno o una cartella non scrivibile arrivavano
   // all'utente travestiti da errore di validazione, senza un messaggio.
   test('un errore di SCRITTURA torna 500 col motivo, distinto dalla validazione', async () => {
-    const rulesFileManager = require('../../lib/rulesFileManager');
-    const spy = jest.spyOn(rulesFileManager, 'writeRaw')
-      .mockReturnValue({ ok: false, error: 'ENOSPC: no space left on device' });
+    const spy = jest.spyOn(safeConfigWrite, 'writeAtomic')
+      .mockImplementation(() => { throw new Error('ENOSPC: no space left on device'); });
     try {
       const ctx = createCtxMock({ method: 'POST' });
       ctx.request.body = { content: '{ rules: [] }' };

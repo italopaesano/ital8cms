@@ -105,9 +105,12 @@ function isValidNavbarName(name) {
  */
 function loadRoleData() {
   try {
-    const roleFilePath = path.join(getPluginDataFolder(path.join(__dirname, '..', 'adminUsers')), 'userRole.json5');
-    return loadJson5(roleFilePath);
+    const adminUsers = myPluginSys.getSharedObject('adminUsers', 'adminBootstrapNavbar');
+    return { roles: adminUsers.getRoles() };
   } catch (err) {
+    // The check of the role ids is skipped, and it says so: a silent `null` here would
+    // turn it off for good without anybody noticing.
+    console.warn(`[adminBootstrapNavbar] roles not available, allowedRoles not checked: ${err.message}`);
     return null;
   }
 }

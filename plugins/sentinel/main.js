@@ -44,6 +44,7 @@ const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
 const { resolvePathZones, resolvePatternList } = require('../../core/pathZoneResolver');
 const logger = require('../../core/logger');
 const PatternMatcher = require('../../core/patternMatcher');
@@ -63,6 +64,7 @@ const { AlertDispatcher } = require('./lib/alertDispatcher');
 const { SentinelLog } = require('./lib/sentinelLog');
 const { FingerprintCensus, OutcomeCensus } = require('./lib/census');
 const RuleHitCounter = require('./lib/ruleHitCounter');
+const { createDataReader } = require('./lib/dataReader');
 const { normalizeIp } = require('./lib/ipMatcher');
 
 const LOG_PREFIX = 'sentinel';
@@ -70,6 +72,7 @@ const LOG_PREFIX = 'sentinel';
 // ── Stato del modulo ─────────────────────────────────────────────────────────
 let pluginFolder = null;   // the code: shipped decoys
 let dataFolder = null;     // the live files (core/pluginDataFolder.js)
+let dataDir = null;        // events and aggregates: the first level of dataFolder
 let custom = null;
 let ital8Conf = {};
 let isDebugMode = false;
@@ -269,6 +272,47 @@ function loadRules() {
 
   return result.rules;
 }
+
+/**
+ * Validates the content of sentinelRules.json5 exactly as loading it would: path
+ * placeholders are resolved FIRST. Without that step the validator rejects
+ * `{{api}}/adminUsers/login`, and no text containing the shipped rules could ever be
+ * saved from the admin panel.
+ *
+ * Works on a copy: resolving rewrites the patterns in place, and the caller still has to
+ * write what the admin typed.
+ *
+ * @param {object} rulesData
+ * @returns {{valid: boolean, rules: Array, errors: string[], warnings: string[]}}
+ */
+function validateRulesFile(rulesData) {
+  const candidate = rulesData && typeof rulesData === 'object' ? structuredClone(rulesData) : rulesData;
+  const problems = typeof ital8Conf.adminPrefix === 'string' && candidate && Array.isArray(candidate.rules)
+    ? resolveMatchPaths(candidate, resolvePathZones(ital8Conf))
+    : [];
+  const verdict = validateRules(candidate, {
+    knownRateLimiterRules: getRateLimiterRuleNames(),
+    allowedRedirectHosts: Array.isArray(custom.allowedRedirectHosts) ? custom.allowedRedirectHosts : [],
+    behindProxy: custom.trustProxy === true,
+  });
+  if (problems.length === 0) return verdict;
+  return {
+    ...verdict,
+    valid: false,
+    errors: [...verdict.errors, ...problems.map(({ rule, problem }) => `regola "${rule}": segnaposto non risolvibile in "${problem.pattern}" (${problem.kind})`)],
+  };
+}
+
+/** sentinelRules.json5 as text, for adminSentinel: it never opens our files. */
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    rules: { file: 'sentinelRules.json5', validate: validateRulesFile, afterSave: () => reloadRules() },
+  },
+});
+
+/** Events and aggregates on disk, for adminSentinel. */
+const dataReader = createDataReader(() => dataDir);
 
 /**
  * Avvisa se una regola `decoy` punta a un file che non esiste.
@@ -1149,6 +1193,7 @@ module.exports = {
 
     const cfg = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     custom = cfg.custom || {};
+    dataDir = resolveDataDir(pathPluginFolder, custom);
 
     try {
       ital8Conf = loadJson5(path.join(pathPluginFolder, '..', '..', 'ital8Config.json5'));
@@ -1166,7 +1211,6 @@ module.exports = {
     // e crearne una per richiesta la vanificherebbe.
     matcher = new PatternMatcher();
 
-    const dataDir = resolveDataDir(pathPluginFolder, custom);
     const instanceId = custom.instanceId || '';
 
     // Il dispatcher va creato PRIMA di tutto ciò che può allertare: SentinelLog
@@ -1319,8 +1363,12 @@ module.exports = {
    * plugin — in prospettiva il twin `adminSentinel` — è anche l'API di lettura e
    * di ricarica a caldo.
    */
-  getObjectToShareToOthersPlugin() {
-    if (!custom || custom.enabled === false) return null;
+  getObjectToShareToOthersPlugin(forPlugin) {
+    if (!custom || custom.enabled === false) {
+      // Spento: per tutti è come se non ci fosse. La GUI riceve comunque i dati storici
+      // e le regole: il log su disco non smette di esistere quando il filtro si spegne.
+      return custom && forPlugin === 'adminSentinel' ? { configStore, dataReader } : null;
+    }
 
     return {
       // ── Contratto del gate ──
@@ -1413,18 +1461,17 @@ module.exports = {
       ),
 
       // ── Validazione (prima di un salvataggio dalla GUI) ──
-      validateRules: (rulesData) => validateRules(rulesData, {
-        knownRateLimiterRules: getRateLimiterRuleNames(),
-        allowedRedirectHosts: Array.isArray(custom.allowedRedirectHosts) ? custom.allowedRedirectHosts : [],
-        behindProxy: custom.trustProxy === true,
-      }),
+      validateRules: validateRulesFile,
+
+      // ── Lettura e salvataggio dei propri file (core/configStore.js, lib/dataReader.js) ──
+      configStore,
+      dataReader,
 
       // ── Scrittura (usata dal twin adminSentinel) ──
       // Stanno QUI e non nel twin perché la conoscenza del formato del file e
       // l'obbligo di ricaricare dopo ogni scrittura appartengono al service:
       // se stessero di là, prima o poi qualcuno scriverebbe senza ricaricare e
       // la GUI direbbe "salvato" mentre il filtro continua col vecchio.
-      getRulesFilePath: () => path.join(dataFolder, 'sentinelRules.json5'),
 
       /**
        * Promuove o retrocede una regola.
@@ -1472,11 +1519,7 @@ module.exports = {
         const updated = { ...fields, name: ruleName };
 
         const candidate = { ...rulesData, rules: rules.map((r, i) => (i === index ? updated : r)) };
-        const verdict = validateRules(candidate, {
-          knownRateLimiterRules: getRateLimiterRuleNames(),
-          allowedRedirectHosts: Array.isArray(custom.allowedRedirectHosts) ? custom.allowedRedirectHosts : [],
-          behindProxy: custom.trustProxy === true,
-        });
+        const verdict = validateRulesFile(candidate);
         if (!verdict.valid) {
           return { changed: false, valid: false, errors: verdict.errors, warnings: verdict.warnings };
         }

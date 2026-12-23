@@ -100,6 +100,9 @@ function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'
   return {
     openSession: libAccess.openSession,             // log someone in
     revalidateSession: libAccess.revalidateSession, // installed by index.js, before the router
+    // Role ids and names, for whoever validates `allowedRoles`: nobody else opens
+    // userRole.json5. Throws if the file cannot be read.
+    getRoles: () => loadJson5(path.join(getPluginDataFolder(__dirname), 'userRole.json5')).roles || {},
   };
 }
 

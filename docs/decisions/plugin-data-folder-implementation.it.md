@@ -400,7 +400,8 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 0 | chiusa | — | partenza: jest 6384 superati e 7 saltati, Playwright 101 e 18 (1 saltato ciascuno) |
 | 1 | chiusa | `il core chiede dove sono i file di un plugin` | nessuna verifica esistente modificata |
 | 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea |
-| 3-10 | non iniziata | — | |
+| 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento |
+| 4-10 | non iniziata | — | |
 
 ---
 

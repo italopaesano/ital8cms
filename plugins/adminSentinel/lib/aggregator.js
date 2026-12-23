@@ -26,7 +26,7 @@
  * log al tetto dei 200 MB diventa qualche centinaio di megabyte di oggetti
  * parsati, allocati e buttati via a ogni auto-aggiornamento della dashboard.
  *
- * Alimentato da `sentinelDataReader.forEachEventSince`, che legge un file per
+ * Alimentato da `dataReader.forEachEventSince`, che legge un file per
  * volta e non trattiene nulla: quello che resta in memoria sono queste mappe,
  * non gli eventi.
  *
@@ -126,7 +126,7 @@ function toSortedArray(map, keyName) {
  * portano l'`action` in vigore, che serve alla GUI per sapere quale gesto
  * proporre — promuovere o retrocedere.
  *
- * @param {Array<object>} ruleHits          - da sentinelDataReader.readRuleHits
+ * @param {Array<object>} ruleHits          - da dataReader.readRuleHits
  * @param {Array<string|object>} definitions - dall'oggetto condiviso del service
  * @returns {Array<object>}
  */
@@ -182,7 +182,7 @@ function mergeRuleStatus(ruleHits, definitions) {
  * esiti — ed è quindi il posto dove si scoprono gli attacchi per cui una regola
  * ancora non esiste.
  *
- * @param {Array<object>} clients - da sentinelDataReader.readOutcomeCensus
+ * @param {Array<object>} clients - da dataReader.readOutcomeCensus
  * @param {number} [minDistinctPaths=20]
  * @returns {Array<object>}
  */

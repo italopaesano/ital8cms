@@ -357,3 +357,10 @@ describe('le scritture passano dalla coda condivisa (atomiche E serializzate)', 
     expect(sorgente).toMatch(/writeJson5Serialized\(/);
   });
 });
+
+describe('getRoles — i ruoli per chi deve validarli', () => {
+  test('restituisce id e nomi, compresi quelli di sistema', () => {
+    const { getRoles } = require('../../main.js').getObjectToShareToOthersPlugin('adminAccessControl');
+    expect(getRoles()).toMatchObject({ 0: { name: 'root' }, 1: { name: 'admin' } });
+  });
+});

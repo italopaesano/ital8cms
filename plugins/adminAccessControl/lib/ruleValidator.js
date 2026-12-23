@@ -146,24 +146,18 @@ class RuleValidator {
   validateRoles(roleIds, pattern, sectionName) {
     const errors = [];
 
-    // Ottieni plugin adminUsers
-    const adminUsers = this.pluginSys.getPlugin('adminUsers');
-    if (!adminUsers) {
+    // I ruoli li dice adminUsers: qui non si aprono i suoi file
+    // (docs/decisions/plugin-data-folder.it.md, regola 5).
+    const adminUsers = this.pluginSys.getSharedObject('adminUsers', 'adminAccessControl');
+    if (!adminUsers || typeof adminUsers.getRoles !== 'function') {
       // adminUsers non disponibile → warning ma non errore fatale
       console.warn('[RuleValidator] adminUsers plugin not available, skipping role validation');
       return errors;
     }
 
-    // Carica ruoli da adminUsers
-    const loadJson5 = require('../../../core/loadJson5');
-    const getPluginDataFolder = require('../../../core/pluginDataFolder');
-    const path = require('path');
     let allRoles;
-
     try {
-      const userRolePath = path.join(getPluginDataFolder(adminUsers.pathPluginFolder), 'userRole.json5');
-      const roleData = loadJson5(userRolePath);
-      allRoles = roleData.roles || {};
+      allRoles = adminUsers.getRoles();
     } catch (err) {
       console.warn('[RuleValidator] Cannot load userRole.json5, skipping role validation', err);
       return errors;

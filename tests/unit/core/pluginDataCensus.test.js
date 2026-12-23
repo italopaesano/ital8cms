@@ -83,13 +83,6 @@ const ACCESS_EXEMPTIONS = {
   'admin/pluginsManagment.js': 'its job is to activate and configure plugins (approved exception, D4)',
 };
 
-// Removed by phase 3 of the implementation. The list must only get shorter.
-const TEMPORARY_ACCESS = [
-  'adminAccessControl/lib/ruleValidator.js → adminUsers',
-  'adminBootstrapNavbar/main.js → adminUsers',
-  'adminSentinel/main.js → sentinel',
-];
-
 /** `file → plugin` for every line that points at the FILES of another plugin. */
 function foreignAccesses() {
   const found = new Set();
@@ -114,7 +107,6 @@ const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWrite
 
 const DATA = 'its own data folder';
 const WWW = 'approved exception: /www, content of the site';
-const MANAGED = 'temporary: the config of the managed service, until phase 3';
 
 const WRITERS = {
   'admin/pagesManagment.js': WWW,
@@ -129,7 +121,6 @@ const WRITERS = {
   'adminMedia/lib/mediaManager.js': WWW,
   'adminMedia/lib/variantGenerator.js': WWW,
   'adminMedia/main.js': WWW,
-  'adminSentinel/lib/rulesFileManager.js': MANAGED,
   'adminUsers/main.js': DATA,
   'adminUsers/roleManagement.js': DATA,
   'adminUsers/scripts/init.js': DATA,
@@ -189,19 +180,15 @@ describe('plugin data census', () => {
         }
       }
     }
-    // Phase 3 removes these: the variable holds the folder of the MANAGED service.
-    const managed = /^plugins\/adminSentinel\//;
-    failWith('Live files reached with a path built by hand:', offenders.filter((o) => !managed.test(o)),
+    failWith('Live files reached with a path built by hand:', offenders,
       'Ask the core: path.join(getPluginDataFolder(pathPluginFolder), \'file.json5\').\n'
       + 'See core/pluginDataFolder.js, or declare it in PATH_EXEMPTIONS with its reason.');
   });
 
   test('no plugin reaches into the folder of another one', () => {
-    const now = foreignAccesses().filter((a) => !(a.split(' → ')[0] in ACCESS_EXEMPTIONS));
-    failWith('Plugins that touch the files of another plugin:', now.filter((a) => !TEMPORARY_ACCESS.includes(a)),
+    failWith('Plugins that touch the files of another plugin:',
+      foreignAccesses().filter((a) => !(a.split(' → ')[0] in ACCESS_EXEMPTIONS)),
       'Use a function offered by the owner (getSharedObject), rule 5 of plugin-data-folder.it.md.');
-    // A temporary exemption that no longer applies must go, or the list never ends.
-    expect(TEMPORARY_ACCESS.filter((a) => !now.includes(a))).toEqual([]);
   });
 
   test('a save through the owner is always awaited', () => {

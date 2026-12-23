@@ -174,8 +174,10 @@ const ESENTI = {
     'della forma non passa inosservata, ferma l\'avvio. È il presidio più forte ' +
     'possibile e non va duplicato qui.',
   adminSentinel:
-    'riusa il validatore DEL SERVICE per scelta dichiarata nel codice, e il ' +
-    'service valida le proprie regole al boot.',
+    'il giro è fatto dal service VERO, con le regole spedite, in ' +
+    'plugins/adminSentinel/tests/unit/realService.test.js: qui servirebbe avviarlo. ' +
+    '(Fino alla v3.80 l\'esenzione diceva « riusa il validatore del service », ed era ' +
+    'falso: la GUI non risolveva i segnaposto e rifiutava il file spedito.)',
   adminUsers:
     'scrive utenti e ruoli, non un descrittore di configurazione: la forma è ' +
     'presidiata da writerCensus e dai test di roleManagement.',

@@ -150,6 +150,33 @@ describe('save — what is accepted', () => {
     expect(calls).toEqual([]);
   });
 
+  test('a failed write leaves the previous file and no temporary one', async () => {
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('ENOSPC'); });
+    const res = await store.save('rules', '{ "rules": [] }');
+    rename.mockRestore();
+    expect(res).toMatchObject({ ok: false, status: 'write-failed', error: expect.stringContaining('ENOSPC') });
+    expect(text('rules.json5')).toBe(RULES);
+    expect(fs.readdirSync(folder).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  test.each([[undefined], [0], [-3], ['x']])('maxBackups %p falls back to ten', async (maxBackups) => {
+    fs.mkdirSync(file('backups'));
+    for (let i = 10; i < 25; i += 1) fs.writeFileSync(file(`backups/rules.json5.2026-01-${i}T00-00-00-000Z.bak`), '');
+    await store.save('rules', '{ "rules": [] }', { maxBackups });
+    expect(store.listBackups('rules')).toHaveLength(10);
+  });
+
+  test('copies are listed newest first, foreign files ignored', async () => {
+    fs.mkdirSync(file('backups'));
+    for (const name of ['rules.json5.2026-01-01T00-00-00-000Z.bak', 'rules.json5.2026-01-02T00-00-00-000Z.bak', 'note.txt', 'altro.json5.2026-01-03.bak']) {
+      fs.writeFileSync(file(`backups/${name}`), 'xx');
+    }
+    expect(store.listBackups('rules')).toEqual([
+      { file: 'rules.json5.2026-01-02T00-00-00-000Z.bak', size: 2, mtime: expect.any(String) },
+      { file: 'rules.json5.2026-01-01T00-00-00-000Z.bak', size: 2, mtime: expect.any(String) },
+    ]);
+  });
+
   test('a file that was missing is created, without a copy', async () => {
     fs.unlinkSync(file('rules.json5'));
     expect((await store.save('rules', '{ "rules": [] }')).ok).toBe(true);

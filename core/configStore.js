@@ -146,9 +146,10 @@ function createConfigStore({ getFolder, entries }) {
 
     // Fail-soft and declared: refusing an urgent fix because the broken version cannot
     // be archived would be the worst of the two.
+    let backup = null;
     let backupError = null;
     try {
-      safeConfigWrite.backup(filePath, path.join(getFolder(), BACKUP_DIR),
+      backup = safeConfigWrite.backup(filePath, path.join(getFolder(), BACKUP_DIR),
         Number.isFinite(maxBackups) && maxBackups > 0 ? maxBackups : DEFAULT_MAX_BACKUPS);
     } catch (err) {
       backupError = err.message;
@@ -164,7 +165,7 @@ function createConfigStore({ getFolder, entries }) {
       return { ok: false, status: 'write-failed', error: `Scrittura fallita: ${err.message}` };
     }
 
-    return { ok: true, status: 'saved', warnings: verdict.warnings || [], droppedComments, reloaded, backupError, mtime: mtimeOf(filePath) };
+    return { ok: true, status: 'saved', warnings: verdict.warnings || [], droppedComments, reloaded, backup, backupError, mtime: mtimeOf(filePath) };
   }
 
   /**
