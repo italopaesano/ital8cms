@@ -428,12 +428,13 @@ module.exports = {
     console.log('Admin plugin loaded!');
   },
 
-  getRouteArray(router, pluginSys, pathPluginFolder) {
+  getRouteArray() {
     return [
       {
-        method: 'get',
+        method: 'GET',
         path: '/myEndpoint',
-        func: async (ctx) => {
+        access: { requiresAuth: true, allowedRoles: [0, 1] }, // solo root e admin
+        handler: async (ctx) => {
           ctx.body = { message: 'Hello from admin plugin!' };
         }
       }

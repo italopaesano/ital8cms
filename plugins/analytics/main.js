@@ -58,6 +58,9 @@ let excludedPrefixes = [];
 /** @type {string} Prefisso admin (da ital8Config.adminPrefix) */
 let adminPrefix = 'admin';
 
+/** @type {string} Prefisso globale (da ital8Config.globalPrefix), tolto dai path prima di classificarli */
+let globalPrefix = '';
+
 module.exports = {
 
   /**
@@ -96,6 +99,7 @@ module.exports = {
     ];
 
     adminPrefix = ital8Conf.adminPrefix || 'admin';
+    globalPrefix = ital8Conf.globalPrefix || '';
 
     // ── Risolvi path assoluto della directory dati ──
     dataDir = path.resolve(pathPluginFolder, config.dataPath || './data');
@@ -143,7 +147,7 @@ module.exports = {
         // Costruisci e bufferizza l'evento DOPO la risposta
         if (!config || !bufferManager) return;
 
-        const event = buildEvent(ctx, startTime, config, excludedPrefixes, adminPrefix);
+        const event = buildEvent(ctx, startTime, config, excludedPrefixes, adminPrefix, globalPrefix);
         if (event) {
           bufferManager.push(event);
         }

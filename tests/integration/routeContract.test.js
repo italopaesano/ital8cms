@@ -2,28 +2,29 @@
 'use strict';
 
 /**
- * Sweep del CONTRATTO DELLE ROTTE su tutti i plugin attivi.
+ * Sweep del CONTRATTO DEI PLUGIN (rotte, hook, middleware) su TUTTI i plugin
+ * presenti, attivi e disattivi.
  *
  * PERCHÉ ESISTE
  * -------------
- * CLAUDE.md descrive tre modi di sbagliare una rotta, e due sono SILENZIOSI:
+ * CLAUDE.md descrive tre modi di sbagliare una rotta:
  *
  *   • `method` minuscolo ('get')      → pluginSys.loadRoutes() non la registra
  *   • `func` invece di `handler`      → idem
- *   • `access` mancante               → errore FATALE al boot
+ *   • `access` mancante               → idem
  *
- * Nei primi due casi non c'è né errore né warning: la rotta semplicemente non
- * esiste, e la richiesta cade sul server statico restituendo HTML dove il
- * chiamante si aspetta JSON. Un difetto che si nota solo dal browser.
+ * Oggi il boot stampa un warning, ma la rotta comunque non esiste: un difetto che
+ * si nota solo leggendo il log o dal browser.
  *
  * `validateRoute()` (core/testHelpers/routeRunner.js) sa già riconoscere queste
  * forme, ma nessun test lo applicava a TUTTI i plugin: veniva usato solo dentro
  * la suite di adminCsrfProtection. Questo file colma il buco e copre, gratis,
  * anche i plugin che verranno scritti in futuro.
  *
- * NOTA SUL VALORE: al momento della scrittura lo sweep passa su 135 rotte di 22
- * plugin attivi. Non serve a trovare un difetto oggi — serve a far fallire la
- * PRIMA rotta scritta storta, invece di lasciarla sparire in silenzio.
+ * PERCHÉ ANCHE I DISATTIVI: lo sweep li saltava, e `exampleComplete` — spedito
+ * disattivo, ma indicato come esempio da copiare — è rimasto con 7 rotte su 7
+ * senza `access` e con un middleware che, una volta attivato, impediva al CMS di
+ * avviarsi. Un plugin disattivo è proprio quello che nessun altro test esegue.
  */
 
 const fs = require('fs');
@@ -36,10 +37,10 @@ const PLUGINS_ROOT = path.join(__dirname, '..', '..', 'plugins');
 const PLUGIN_SYS_SOURCE = path.join(__dirname, '..', '..', 'core', 'pluginSys.js');
 
 /**
- * Raccoglie le rotte dichiarate dai plugin ATTIVI, così come le vede pluginSys:
+ * Raccoglie le rotte dichiarate da ogni plugin, così come le vede pluginSys:
  * `plugin.getRouteArray()` invocata SENZA argomenti (vedi core/pluginSys.js).
  */
-function collectActivePluginRoutes() {
+function collectPluginRoutes() {
   const plugins = [];
 
   for (const entry of fs.readdirSync(PLUGINS_ROOT, { withFileTypes: true })) {
@@ -52,18 +53,19 @@ function collectActivePluginRoutes() {
     } catch (_) {
       continue; // nessun config vivo → plugin mai preso in carico
     }
-    if (!pluginConfig || pluginConfig.active !== 1) continue;
+    if (!pluginConfig) continue;
+    const active = pluginConfig.active === 1;
 
     let pluginModule;
     try {
       pluginModule = require(path.join(pluginDir, 'main.js'));
     } catch (error) {
-      plugins.push({ name: entry.name, loadError: error.message, routes: [] });
+      plugins.push({ name: entry.name, active, loadError: error.message, routes: [] });
       continue;
     }
 
     if (typeof pluginModule.getRouteArray !== 'function') {
-      plugins.push({ name: entry.name, routes: [], declaresRoutes: false });
+      plugins.push({ name: entry.name, active, routes: [], declaresRoutes: false, module: pluginModule });
       continue;
     }
 
@@ -71,11 +73,11 @@ function collectActivePluginRoutes() {
     try {
       routes = pluginModule.getRouteArray();
     } catch (error) {
-      plugins.push({ name: entry.name, routeArrayError: error.message, routes: [] });
+      plugins.push({ name: entry.name, active, routeArrayError: error.message, routes: [], module: pluginModule });
       continue;
     }
 
-    plugins.push({ name: entry.name, routes: Array.isArray(routes) ? routes : null, declaresRoutes: true, module: pluginModule });
+    plugins.push({ name: entry.name, active, routes: Array.isArray(routes) ? routes : null, declaresRoutes: true, module: pluginModule });
   }
 
   return plugins;
@@ -104,9 +106,9 @@ function inspectHooksContract(plugins) {
     });
 }
 
-const inspected = collectActivePluginRoutes();
+const inspected = collectPluginRoutes();
 
-describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
+describe('contratto delle rotte — sweep su tutti i plugin', () => {
   // ANTI-VACUITÀ: se la scansione si rompesse e trovasse zero plugin, tutti i
   // test sotto passerebbero senza aver guardato niente. Le soglie sono basse di
   // proposito: servono a distinguere «ho controllato» da «non ho trovato nulla»,
@@ -118,7 +120,13 @@ describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
     expect(totalRoutes).toBeGreaterThanOrEqual(50);
   });
 
-  test('il main.js di ogni plugin attivo è caricabile', () => {
+  test('lo sweep include i plugin DISATTIVI (anti-vacuità)', () => {
+    // Senza questo, ripristinare il filtro su `active` lascerebbe tutto verde.
+    const inactiveWithRoutes = inspected.filter((p) => !p.active && p.routes && p.routes.length > 0);
+    expect(inactiveWithRoutes.map((p) => p.name)).toContain('exampleComplete');
+  });
+
+  test('il main.js di ogni plugin è caricabile', () => {
     const broken = inspected.filter((p) => p.loadError).map((p) => `${p.name}: ${p.loadError}`);
     expect(broken).toEqual([]);
   });
@@ -152,7 +160,7 @@ describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
   });
 });
 
-describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
+describe('contratto di getHooksPage — sweep su tutti i plugin', () => {
   // PERCHÉ QUESTO CENSIMENTO ESISTE
   // --------------------------------
   // `pluginSys` invoca `getHooksPage()` senza argomenti e pretende una `Map`:
@@ -168,7 +176,7 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
   // Un test sul solo `mailer` avrebbe chiuso quel caso e lasciato aperta la
   // classe: il prossimo autore che legge il doc sbagliato — o un plugin
   // aggiunto fra sei mesi — ricadrebbe nello stesso punto a suite verde. Qui si
-  // verificano TUTTI i plugin attivi, e un membro nuovo entra da sé.
+  // verificano TUTTI i plugin, e un membro nuovo entra da sé.
   const hooks = inspectHooksContract(inspected);
 
   test('lo sweep ha davvero ispezionato dei plugin (anti-vacuità)', () => {
@@ -178,7 +186,7 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
     expect(hooks.length).toBeGreaterThanOrEqual(5);
   });
 
-  test('getHooksPage() restituisce una Map in ogni plugin attivo', () => {
+  test('getHooksPage() restituisce una Map in ogni plugin', () => {
     const wrong = hooks.filter((h) => !h.isMap);
 
     if (wrong.length > 0) {
@@ -199,7 +207,7 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
   test('le sezioni dichiarate sono fra quelle che hookPage() sa servire', () => {
     // Una sezione scritta storta («scripts» per «script») è silenziosa quanto il
     // tipo sbagliato: la Map è valida, la chiave non viene mai chiesta.
-    const SEZIONI_NOTE = ['head', 'header', 'body', 'footer', 'script'];
+    const SEZIONI_NOTE = ['head', 'header', 'nav', 'body', 'main', 'aside', 'footer', 'script'];
     const unknown = [];
 
     for (const h of hooks) {
@@ -215,6 +223,65 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
         `\n\nLe sezioni servite sono: ${SEZIONI_NOTE.join(', ')}.\n` +
         'Una chiave fuori da questo elenco non produce errori: la Map è valida e\n' +
         "l'hook semplicemente non viene mai invocato."
+      );
+    }
+  });
+});
+
+describe('contratto di getMiddlewareToAdd — sweep su tutti i plugin', () => {
+  // index.js passes every element straight to app.use(), OUTSIDE the graceful
+  // per-plugin loading: anything but a function throws "middleware must be a
+  // function!" and the whole CMS fails to boot, not just the plugin.
+  //
+  // Declared exemptions: plugins that build their middleware only after
+  // loadPlugin(), which this static sweep does not call. Allowed only for plugins
+  // shipped ACTIVE, because the real-boot tests exercise those for real.
+  const NEEDS_LOAD_PLUGIN = {
+    adminAccessControl: 'accessManager nasce in loadPlugin(); plugin essenziale, montato a ogni avvio vero',
+  };
+
+  const withMiddleware = inspected.filter((p) => p.module && typeof p.module.getMiddlewareToAdd === 'function');
+
+  test('lo sweep ha davvero ispezionato dei plugin (anti-vacuità)', () => {
+    expect(withMiddleware.length).toBeGreaterThanOrEqual(5);
+  });
+
+  test('ogni esenzione è ancora necessaria e riguarda un plugin attivo', () => {
+    for (const name of Object.keys(NEEDS_LOAD_PLUGIN)) {
+      const plugin = withMiddleware.find((p) => p.name === name);
+      expect({ name, active: plugin && plugin.active }).toEqual({ name, active: true });
+      expect(() => plugin.module.getMiddlewareToAdd({ use() {} })).toThrow();
+    }
+  });
+
+  test('getMiddlewareToAdd() restituisce un array di sole funzioni', () => {
+    const wrong = [];
+    for (const p of withMiddleware) {
+      if (NEEDS_LOAD_PLUGIN[p.name]) continue;
+      let returned;
+      try {
+        returned = p.module.getMiddlewareToAdd({ use() {} });
+      } catch (error) {
+        wrong.push(`${p.name}: throw ${error.message}`);
+        continue;
+      }
+      if (!Array.isArray(returned)) {
+        wrong.push(`${p.name}: ricevuto ${typeof returned}, atteso un array`);
+        continue;
+      }
+      returned.forEach((mw, i) => {
+        if (typeof mw === 'function') return;
+        const keys = mw && typeof mw === 'object' ? ` con chiavi { ${Object.keys(mw).join(', ')} }` : '';
+        wrong.push(`${p.name}: elemento #${i} è ${typeof mw}${keys}, attesa una funzione (ctx, next)`);
+      });
+    }
+
+    if (wrong.length > 0) {
+      throw new Error(
+        'getMiddlewareToAdd() non restituisce solo funzioni in questi plugin:\n' +
+        wrong.map((w) => `  • ${w}`).join('\n') +
+        '\n\nConseguenza: app.use() lancia e il CMS intero NON SI AVVIA.\n' +
+        'La forma giusta è `return [async (ctx, next) => { await next() }]`, senza { func }.'
       );
     }
   });
@@ -245,7 +312,7 @@ describe('contratto delle rotte — il guard riconosce le forme sbagliate', () =
     expect(validateRoute(route).join(' ')).toMatch(/handler/);
   });
 
-  test('access mancante → segnalato (al boot sarebbe fatale)', () => {
+  test('access mancante → segnalato (al boot la rotta viene scartata)', () => {
     const route = validRoute();
     delete route.access;
     expect(validateRoute(route).join(' ')).toMatch(/access/);
@@ -289,5 +356,239 @@ describe('contratto delle rotte — il validatore non deve divergere da loadRout
     const dispatched = [...block[1].matchAll(/^\s*([A-Z]+)\s*:/gm)].map((m) => m[1]);
     expect(dispatched.length).toBeGreaterThan(0);
     expect([...new Set(dispatched)].sort()).toEqual([...VALID_METHODS].sort());
+  });
+});
+
+describe('contratto dei plugin — gli esempi nella documentazione viva', () => {
+  // The docs are what plugin authors copy. Four of them taught lowercase methods,
+  // `func`, routes without `access` and `{ func }` middlewares: the first three
+  // produce routes that do not exist, the last one stops the whole CMS from booting.
+  const PROJECT_ROOT = path.join(__dirname, '..', '..');
+
+  // Historical documents: they describe the past and must not be rewritten.
+  const EXEMPT_DOCS = {
+    'docs/archive/': 'analisi storiche, dichiarate obsolete',
+    'docs/decisions/': 'verbali di decisione: fotografano il codice di allora',
+    'docs/security/': 'rapporti di audit: citano le forme sbagliate che hanno trovato',
+    'CHANGELOG.md': 'storico delle modifiche',
+    'REVIEW.md': 'rapporto di revisione',
+    'TODO.md': 'elenco dei lavori, non un riferimento da copiare',
+  };
+  const EXEMPT_ROUTES = {
+    'plugins/adminAccessControl/EXPLAIN.it.md :: /my-route': 'forma « prima » della guida alla migrazione verso access',
+  };
+
+  function listDocs(dir = PROJECT_ROOT, found = []) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'backups') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) listDocs(full, found);
+      else if (entry.isFile() && entry.name.endsWith('.md')) {
+        found.push(path.relative(PROJECT_ROOT, full).split(path.sep).join('/'));
+      }
+    }
+    return found;
+  }
+
+  /** The object literal that contains `index`, found by brace matching. */
+  function enclosingObject(code, index) {
+    let depth = 0;
+    let start = index;
+    for (; start >= 0; start--) {
+      if (code[start] === '}') depth++;
+      else if (code[start] === '{' && depth-- === 0) break;
+    }
+    depth = 0;
+    for (let end = Math.max(start, 0); end < code.length; end++) {
+      if (code[end] === '{') depth++;
+      else if (code[end] === '}' && --depth === 0) return code.slice(Math.max(start, 0), end + 1);
+    }
+    return code.slice(Math.max(start, 0));
+  }
+
+  function inspectDoc(doc) {
+    const text = fs.readFileSync(path.join(PROJECT_ROOT, doc), 'utf8');
+    const result = { routes: 0, problems: [], exemptionsUsed: [] };
+
+    for (const block of text.matchAll(/^[ \t]*```(?:js|javascript)[ \t]*\n([\s\S]*?)^[ \t]*```/gm)) {
+      const code = block[1];
+      const codeStart = block.index + block[0].indexOf('\n') + 1;
+      const at = (offset) => `${doc}:${text.slice(0, codeStart + offset).split('\n').length}`;
+
+      for (const m of code.matchAll(/\bmethod\s*:\s*['"](\w+)['"]/g)) {
+        const object = enclosingObject(code, m.index);
+        const routePath = object.match(/\bpath\s*:\s*['"]([^'"]+)['"]/);
+        if (!routePath) continue; // e.g. the options of a fetch()
+        result.routes++;
+
+        const issues = [];
+        if (!VALID_METHODS.includes(m[1])) issues.push(`method '${m[1]}' non valido (ammessi: ${VALID_METHODS.join(', ')})`);
+        if (!/\baccess\s*:/.test(object)) issues.push('manca `access`');
+        if (!/\bhandler\b/.test(object)) issues.push('manca `handler`');
+        if (issues.length === 0) continue;
+
+        const key = `${doc} :: ${routePath[1]}`;
+        if (EXEMPT_ROUTES[key]) result.exemptionsUsed.push(key);
+        else result.problems.push(`${at(m.index)} rotta ${routePath[1]}: ${issues.join('; ')}`);
+      }
+
+      const wrongForms = [
+        [/\bfunc\s*:/g, '`func:` → nelle rotte è `handler`; un middleware è direttamente la funzione'],
+        [/getRouteArray\(\s*\w/g, 'getRouteArray() è chiamata senza argomenti: riceverebbe undefined'],
+        [/getHooksPage\(\s*\w/g, 'getHooksPage() è chiamata senza argomenti e restituisce una Map'],
+      ];
+      for (const [regex, why] of wrongForms) {
+        for (const m of code.matchAll(regex)) result.problems.push(`${at(m.index)} ${why}`);
+      }
+    }
+    return result;
+  }
+
+  const docs = listDocs();
+  const living = docs.filter((doc) => !Object.keys(EXEMPT_DOCS).some((prefix) => doc.startsWith(prefix)));
+  const reports = living.map((doc) => ({ doc, ...inspectDoc(doc) }));
+
+  test('il censimento ha davvero trovato esempi di rotte (anti-vacuità)', () => {
+    const withRoutes = reports.filter((r) => r.routes > 0).map((r) => r.doc);
+    expect(withRoutes).toEqual(expect.arrayContaining(['CLAUDE.md', 'core/EXPLAIN-pluginsSys.it.md', 'plugins/EXPLAIN.md']));
+  });
+
+  test('nessuna esenzione è diventata inutile', () => {
+    const unusedDocs = Object.keys(EXEMPT_DOCS).filter((prefix) => !docs.some((doc) => doc.startsWith(prefix)));
+    const used = reports.flatMap((r) => r.exemptionsUsed);
+    const unusedRoutes = Object.keys(EXEMPT_ROUTES).filter((key) => !used.includes(key));
+    expect([...unusedDocs, ...unusedRoutes]).toEqual([]);
+  });
+
+  test('ogni esempio segue il contratto reale', () => {
+    const problems = reports.flatMap((r) => r.problems);
+    if (problems.length > 0) {
+      throw new Error(
+        'Esempi che, copiati, non funzionano:\n' +
+        problems.map((p) => `  • ${p}`).join('\n') +
+        '\n\nLa forma giusta è in CLAUDE.md → Rotte API dei plugin.\n' +
+        'Un documento storico va aggiunto a EXEMPT_DOCS, con la sua ragione.'
+      );
+    }
+  });
+});
+
+describe('contratto dei template — i campi di passData esistono davvero', () => {
+  // EJS prints an undefined field as an EMPTY string, with no error: a link like
+  // `/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs` silently became
+  // `//adminUsers/login.ejs`, which browsers read as another host. After changing
+  // username, users landed on http://adminusers/login.ejs.
+  const PROJECT_ROOT = path.join(__dirname, '..', '..');
+  const INDEX_SOURCE = fs.readFileSync(path.join(PROJECT_ROOT, 'index.js'), 'utf8');
+
+  /** Field names of each `const passData = { … }` literal in index.js, by context. */
+  function readProvidedFields() {
+    const contexts = { publicPages: null, adminPages: null };
+    for (const m of INDEX_SOURCE.matchAll(/const passData = \{\n([\s\S]*?)\n\s*\};/g)) {
+      const fields = new Set([...m[1].matchAll(/^\s*([a-zA-Z]+)\s*:/gm)].map((f) => f[1]));
+      fields.add('themeSys'); // assigned right after the literal
+      const context = /isAdminContext:\s*true/.test(m[1]) ? 'adminPages' : 'publicPages';
+      // /www and plugin pages share the public contract: keep what BOTH provide
+      contexts[context] = contexts[context]
+        ? new Set([...contexts[context]].filter((f) => fields.has(f)))
+        : fields;
+    }
+    return contexts;
+  }
+
+  function listTemplates(dir, found = []) {
+    if (!fs.existsSync(dir)) return found;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) listTemplates(full, found);
+      else if (entry.isFile() && entry.name.endsWith('.ejs')) found.push(full);
+    }
+    return found;
+  }
+
+  const subdirs = (root) => fs.readdirSync(path.join(PROJECT_ROOT, root), { withFileTypes: true })
+    .filter((e) => e.isDirectory()).map((e) => path.join(PROJECT_ROOT, root, e.name));
+  const isAdminTheme = (dir) => {
+    const file = path.join(dir, 'themeConfig.default.json5');
+    return fs.existsSync(file) && loadJson5(file).isAdminTheme === true;
+  };
+
+  const templates = {
+    publicPages: [
+      ...subdirs('plugins').flatMap((dir) => listTemplates(path.join(dir, 'webPages'))),
+      ...subdirs('themes').filter((dir) => !isAdminTheme(dir)).flatMap((dir) => listTemplates(dir)),
+    ],
+    adminPages: [
+      ...subdirs('plugins').flatMap((dir) => listTemplates(path.join(dir, 'adminWebSections'))),
+      ...subdirs('themes').filter(isAdminTheme).flatMap((dir) => listTemplates(dir)),
+      ...listTemplates(path.join(PROJECT_ROOT, 'core', 'admin', 'webPages')),
+    ],
+  };
+  const provided = readProvidedFields();
+
+  test('il censimento ha letto campi e template (anti-vacuità)', () => {
+    for (const context of ['publicPages', 'adminPages']) {
+      expect([...provided[context]]).toEqual(expect.arrayContaining(['apiPrefix', 'ctx', 'themeSys']));
+      expect(templates[context].length).toBeGreaterThanOrEqual(5);
+    }
+    // The admin path must not leak into public pages (see the warning in index.js).
+    expect(provided.adminPages.has('adminPrefix')).toBe(true);
+    expect(provided.publicPages.has('adminPrefix')).toBe(false);
+  });
+
+  test.each(['publicPages', 'adminPages'])('%s: nessun template legge un campo inesistente', (context) => {
+    const sources = templates[context].map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }));
+    // A page may set a field for the theme partials it includes (passData.pageTitle = …).
+    const assigned = new Set(sources.flatMap(({ text }) =>
+      [...text.matchAll(/passData\.(\w+)\s*=(?!=)/g)].map((m) => m[1])));
+
+    const problems = [];
+    for (const { file, text } of sources) {
+      for (const m of text.matchAll(/passData\??\.(\w+)/g)) {
+        if (provided[context].has(m[1]) || assigned.has(m[1])) continue;
+        const line = text.slice(0, m.index).split('\n').length;
+        problems.push(`${path.relative(PROJECT_ROOT, file)}:${line} passData.${m[1]}`);
+      }
+    }
+
+    if (problems.length > 0) {
+      throw new Error(
+        `Campi di passData che index.js non fornisce in ${context}:\n` +
+        problems.map((p) => `  • ${p}`).join('\n') +
+        '\n\nEJS li stampa come stringa VUOTA, senza errori: in un link producono « // »,\n' +
+        'cioè un altro sito. Campi disponibili: ' + [...provided[context]].join(', ')
+      );
+    }
+  });
+});
+
+describe('contratto dei template — ogni .ejs si compila', () => {
+  // A syntax error in a template is a 500 on that page and nothing else: the admin
+  // section « Redirect URL » shipped broken because no test ever opened it.
+  test('nessun template ha errori di sintassi', () => {
+    const ejs = require('ejs');
+    const PROJECT_ROOT = path.join(__dirname, '..', '..');
+    const templates = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules') continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile() && entry.name.endsWith('.ejs')) templates.push(full);
+      }
+    };
+    ['core', 'plugins', 'themes', 'docs'].forEach((root) => walk(path.join(PROJECT_ROOT, root)));
+    expect(templates.length).toBeGreaterThanOrEqual(50);
+
+    const broken = [];
+    for (const file of templates) {
+      try {
+        ejs.compile(fs.readFileSync(file, 'utf8'), { filename: file });
+      } catch (error) {
+        broken.push(`${path.relative(PROJECT_ROOT, file)}: ${String(error.message).split('\n')[0]}`);
+      }
+    }
+    expect(broken).toEqual([]);
   });
 });

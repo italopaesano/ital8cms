@@ -483,6 +483,11 @@ async function startApp() {
   pluginPagesSystem.initialize();
   console.log('✓ Plugin Pages System initialized');
 
+  // apiPrefix/adminPrefix as the PAGES see them: globalPrefix included, no leading
+  // slash ("cms/api"). Every template, also in third-party plugins, already writes
+  // `/<%= passData.apiPrefix %>/…`, so the address is right without touching them.
+  const pagePrefix = (prefix) => `${ital8Conf.globalPrefix || ''}/${prefix}`.slice(1);
+
   // Funzione per creare wrapper themeSys con metodi già bound a passData
   function createThemeSysWrapper(themeSys, passData) {
     return {
@@ -557,7 +562,7 @@ async function startApp() {
               // flag un link "Area riservata" cablato in un tema porterebbe a 404.
               reservedClosed: reservedGate ? reservedGate.isClosed() : false,
               globalPrefix: ital8Conf.globalPrefix,// prefisso globale per costruire URL corretti
-              apiPrefix: ital8Conf.apiPrefix,// questo potrà essere usato all'interno della pagine web per poter richiamare in modo corretto e flessibile le api ad esempio dei vari plugin
+              apiPrefix: pagePrefix(ital8Conf.apiPrefix),// questo potrà essere usato all'interno della pagine web per poter richiamare in modo corretto e flessibile le api ad esempio dei vari plugin
               //adminPrefix: ital8Conf.adminPrefix,//ATTENZIONE PER NESSUN MOTIVO DOVRÀ ESSERE PASSATO adminPrefix nelle pagine web non di amministrazione per non svelare ad utenti potenzialmente pericolosi la locazion della sezione di admin
               pluginSys: pluginSys, // sistema dei plugin
               plugin: getObjectsToShareInWebPages,// quicondivo gli ogetti publidi dei plugin
@@ -620,7 +625,7 @@ async function startApp() {
               // flag un link "Area riservata" cablato in un tema porterebbe a 404.
               reservedClosed: reservedGate ? reservedGate.isClosed() : false,
               globalPrefix: ital8Conf.globalPrefix,
-              apiPrefix: ital8Conf.apiPrefix,
+              apiPrefix: pagePrefix(ital8Conf.apiPrefix),
               pluginSys: pluginSys,
               plugin: getObjectsToShareInWebPages,
               adminSystem: adminSystem,
@@ -698,8 +703,8 @@ async function startApp() {
               // flag un link "Area riservata" cablato in un tema porterebbe a 404.
               reservedClosed: reservedGate ? reservedGate.isClosed() : false,
                 globalPrefix: ital8Conf.globalPrefix,// prefisso globale per costruire URL corretti
-                apiPrefix: ital8Conf.apiPrefix,// questo potrà essere usato all'interno della pagine web per poter richiamare in modo corretto e flessibile le api ad esempio dei vari plugin
-                adminPrefix: ital8Conf.adminPrefix,// questo potrà essere usato all'interno della pagine web per poter richiamamare correttamente le pagine di admin con il corretto prefix
+                apiPrefix: pagePrefix(ital8Conf.apiPrefix),// questo potrà essere usato all'interno della pagine web per poter richiamare in modo corretto e flessibile le api ad esempio dei vari plugin
+                adminPrefix: pagePrefix(ital8Conf.adminPrefix),// questo potrà essere usato all'interno della pagine web per poter richiamamare correttamente le pagine di admin con il corretto prefix
                 pluginSys: pluginSys, // sistema dei plugin
                 plugin: getObjectsToShareInWebPages,// quicondivo gli ogetti publidi dei plugin
                 adminSystem: adminSystem, // Admin System con menu dinamico e servizi

@@ -14,6 +14,7 @@
 
 const { safeEqual } = require('./tokenManager');
 const { validateOrigin } = require('./originValidator');
+const { pathWithoutPrefix } = require('../../../core/pathZoneResolver');
 
 const DEFAULT_METHODS = ['POST', 'PUT', 'DELETE', 'PATCH'];
 
@@ -92,9 +93,10 @@ function tokenFromRequest(ctx, headerName, fieldName) {
  * @param {object} custom - blocco `custom` di pluginConfig
  * @param {object} matcher - istanza di core/patternMatcher (per exemptPaths)
  * @param {object} [access] - blocco `access` della rotta (per l'ambito derivato)
+ * @param {string} [globalPrefix] - tolto dal path prima del confronto con exemptPaths
  * @returns {{ ok: boolean, status?: number, error?: string, reason?: string, skipped?: string, scope?: string }}
  */
-function evaluate(ctx, custom, matcher, access) {
+function evaluate(ctx, custom, matcher, access, globalPrefix) {
   // L'ambito accompagna OGNI verdetto, anche quelli positivi: serve all'audit
   // per distinguere un blocco su un varco di autenticazione (qualcuno bussa al
   // login senza token: scanner, o client mal configurato) da un blocco su una
@@ -108,7 +110,7 @@ function evaluate(ctx, custom, matcher, access) {
     return tag({ ok: true, skipped: 'non-mutating' });
   }
 
-  if (isExempt(ctx.path, custom.exemptPaths, matcher)) {
+  if (isExempt(pathWithoutPrefix(ctx.path, globalPrefix), custom.exemptPaths, matcher)) {
     return tag({ ok: true, skipped: 'exempt' });
   }
 

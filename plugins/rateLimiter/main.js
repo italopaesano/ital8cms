@@ -39,7 +39,7 @@ const StateStore = require('./lib/stateStore');
 const AttemptLog = require('./lib/attemptLog');
 const { resolveClientId, normalizeIpForKey } = require('./lib/keyResolver');
 const { validate } = require('./lib/configValidator');
-const { resolvePathZones, resolvePatternList } = require('../../core/pathZoneResolver');
+const { resolvePathZones, resolvePatternList, pathWithoutPrefix, pathWithPrefix } = require('../../core/pathZoneResolver');
 
 const LOG_PREFIX = 'rateLimiter';
 
@@ -325,10 +325,7 @@ module.exports = {
         // su un'istanza con globalPrefix valorizzato NESSUNA esenzione combaciava
         // e l'amministratore poteva farsi limitare sul proprio pannello.
         // Senza globalPrefix è un no-op.
-        let urlPath = ctx.path;
-        if (globalPrefix && urlPath.startsWith(globalPrefix)) {
-          urlPath = urlPath.slice(globalPrefix.length) || '/';
-        }
+        const urlPath = pathWithoutPrefix(ctx.path, globalPrefix);
 
         // Percorsi esenti (admin, risorse tema, ecc.)
         const exemptPaths = Array.isArray(enf.exemptPaths) ? enf.exemptPaths : [];
@@ -371,7 +368,7 @@ module.exports = {
             logger.info(LOG_PREFIX, `enforcement: negato ${clientKey} su ${urlPath} (${verdict.tier}, ${verdict.retryAfterSeconds}s)`);
           }
           if (enf.redirectTo) {
-            ctx.redirect(enf.redirectTo);
+            ctx.redirect(pathWithPrefix(enf.redirectTo, globalPrefix));
             return;
           }
           ctx.status = enf.status || 429;

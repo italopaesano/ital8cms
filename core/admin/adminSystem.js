@@ -2,6 +2,7 @@ const ConfigManager = require('./lib/configManager');
 const AdminServicesManager = require('./lib/adminServicesManager');
 const SymlinkManager = require('./lib/symlinkManager');
 const escapeHtml = require('../escapeHtml');
+const { pathWithPrefix } = require('../pathZoneResolver');
 
 /**
  * AdminSystem - Sistema centrale di gestione admin
@@ -103,6 +104,7 @@ class AdminSystem {
    */
   getMenuSections() {
     const sections = [];
+    const globalPrefix = this.ital8Conf?.globalPrefix;
     const config = this.configManager.getConfig();
 
     for (const sectionId of config.menuOrder) {
@@ -138,7 +140,7 @@ class AdminSystem {
           label: escapeHtml(sectionConfig.label),
           icon: sectionConfig.icon || '', // icon è intenzionalmente HTML (emoji/icone)
           description: escapeHtml(sectionConfig.description || ''),
-          url: `/${config.adminPrefix || 'admin'}/${sectionId}/${this.ital8Conf?.indexFiles?.adminPrefix?.[0] || 'index.ejs'}`,
+          url: pathWithPrefix(`/${config.adminPrefix || 'admin'}/${sectionId}/${this.ital8Conf?.indexFiles?.adminPrefix?.[0] || 'index.ejs'}`, globalPrefix),
           type: 'plugin',
           plugin: escapeHtml(sectionConfig.plugin)
         });
@@ -149,7 +151,7 @@ class AdminSystem {
           id: sectionId,
           label: escapeHtml(sectionConfig.label),
           icon: sectionConfig.icon || '', // icon è intenzionalmente HTML (emoji/icone)
-          url: sectionConfig.url,
+          url: pathWithPrefix(sectionConfig.url, globalPrefix),
           type: 'hardcoded'
         });
       }

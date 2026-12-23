@@ -59,6 +59,8 @@ const LOG_PREFIX = 'csrfProtection';
 const pluginName = path.basename(__dirname);
 
 let custom = null;      // blocco `custom` di pluginConfig.json5
+// exemptPaths are written without it, like every other config path.
+const globalPrefix = loadJson5(path.join(__dirname, '../../ital8Config.json5')).globalPrefix || '';
 let matcher = null;     // istanza PatternMatcher (per exemptPaths)
 let sharedApi = null;   // singleton dell'oggetto condiviso (evita riallocazioni per-richiesta)
 let pluginFolderRef = __dirname; // cartella del plugin (per reloadConfig)
@@ -109,7 +111,7 @@ function rotateToken(ctx) {
  * @returns {{ ok: boolean, status?: number, error?: string, reason?: string, scope?: string }}
  */
 function validateRequest(ctx, access) {
-  const verdict = requestGuard.evaluate(ctx, custom, matcher, access);
+  const verdict = requestGuard.evaluate(ctx, custom, matcher, access, globalPrefix);
   if (!verdict.ok) {
     recordBlock(ctx, verdict);
     if (custom && custom.enableLogging) {
@@ -215,7 +217,7 @@ function simulate(input = {}) {
     request: { body: {} },
     get: (name) => headers[String(name).toLowerCase()],
   };
-  return requestGuard.evaluate(fakeCtx, custom, matcher, ACCESS_BY_SCOPE[input.scope]);
+  return requestGuard.evaluate(fakeCtx, custom, matcher, ACCESS_BY_SCOPE[input.scope], globalPrefix);
 }
 
 // ── Markup helpers per i template ─────────────────────────────────────────

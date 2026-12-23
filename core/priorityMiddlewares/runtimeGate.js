@@ -8,7 +8,7 @@ const ejs = require('ejs');
 // consolidato; fino alla v3.38.0 il confronto per segmenti era REPLICATO dentro
 // `pathZoneResolver` proprio in attesa di questo passaggio.
 // → docs/decisions/path-zones.it.md
-const { resolvePathZones, zoneForPath, pathIsUnderSegment } = require('../pathZoneResolver');
+const { resolvePathZones, zoneForPath, pathIsUnderSegment, pathWithoutPrefix } = require('../pathZoneResolver');
 
 // Percorsi pubblici esenti dal gate quando `maintenance.exemptPaths` è ASSENTE.
 //
@@ -270,11 +270,9 @@ function isReservedPrefixPath(reqPath, zones, globalPrefix) {
   //
   // Il confronto è per SEGMENTO anche qui: con `globalPrefix: "/my"` uno
   // `startsWith` nudo taglierebbe `/mysite/x` in `site/x`. È la stessa famiglia di
-  // B5 (prefisso senza separatore), e le due rimozioni scritte a mano in
-  // `sentinel/lib/ruleMatcher.js` e `rateLimiter/main.js` la hanno — registrato
-  // in TODO.md insieme al consolidamento delle tre copie.
+  // B5 (prefisso senza separatore). La rimozione è in `pathWithoutPrefix`, unica
+  // per tutto il progetto.
   const base = globalPrefix || '';
-  let logicalPath = reqPath;
   if (base) {
     // Un path che NON sta sotto `globalPrefix` è fuori dallo spazio servito da
     // questa istanza: non ha una controparte logica, quindi non appartiene ad
@@ -284,10 +282,9 @@ function isReservedPrefixPath(reqPath, zones, globalPrefix) {
     // confrontando il perimetro nuovo col vecchio caso per caso, non leggendo
     // il codice.
     if (!pathIsUnderSegment(reqPath, base)) return false;
-    logicalPath = reqPath.slice(base.length) || '/';
   }
 
-  const zone = zoneForPath(logicalPath, zones);
+  const zone = zoneForPath(pathWithoutPrefix(reqPath, base), zones);
   return !!(zone && zone.baseline && zone.baseline.requiresAuth === true);
 }
 

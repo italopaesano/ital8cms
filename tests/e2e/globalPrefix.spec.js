@@ -3,6 +3,7 @@ const { test, expect } = require('@playwright/test');
 const loadJson5 = require('../../core/loadJson5');
 const path = require('path');
 const { fetchCsrfToken } = require('./csrfHelper');
+const { TEST_USERS, TEST_PASSWORD } = require('./testConstants');
 
 /**
  * E2E Tests per globalPrefix
@@ -267,6 +268,37 @@ test.describe('GlobalPrefix - Error Handling', () => {
       // Skip se globalPrefix è impostato
       test.skip();
     }
+  });
+});
+
+test.describe('GlobalPrefix - navigazione reale', () => {
+  // The tests above call the endpoints directly, with the right address. This one
+  // uses the pages as a person does: it is what revealed that, with a prefix, the
+  // login form posted outside the instance and nobody could log in.
+  test('login dal browser, dashboard e pagine admin restano sotto il prefisso', async ({ page, baseURL }) => {
+    const origin = new URL(baseURL).origin;
+    const problems = [];
+    page.on('response', (response) => {
+      const url = new URL(response.url());
+      if (url.origin !== origin) return;
+      const inside = globalPrefix === '' || url.pathname === globalPrefix || url.pathname.startsWith(`${globalPrefix}/`);
+      if (!inside || response.status() >= 400) problems.push(`${response.status()} ${response.request().method()} ${url.pathname}`);
+    });
+
+    await page.goto(`${globalPrefix}/pluginPages/adminUsers/login.ejs`);
+    await page.fill('[name=username]', TEST_USERS.root.username);
+    await page.fill('[name=password]', TEST_PASSWORD);
+    await page.click('#loginForm [type=submit]');
+    await page.waitForLoadState('networkidle');
+
+    const adminRoot = `${globalPrefix}/${config.adminPrefix}`;
+    await page.goto(`${adminRoot}/index.ejs`, { waitUntil: 'networkidle' });
+    const links = await page.locator('#menu-container a').evaluateAll((els) => els.map((a) => a.getAttribute('href')));
+    expect(links.length).toBeGreaterThan(5);
+    expect(links.filter((href) => !href.startsWith(adminRoot))).toEqual([]);
+
+    for (const href of links) await page.goto(href, { waitUntil: 'networkidle' });
+    expect(problems).toEqual([]);
   });
 });
 

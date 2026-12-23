@@ -50,26 +50,35 @@
 
         <!-- Azioni -->
         <div class="mt-4">
-          <a href="/" class="btn btn-primary btn-lg me-2">
+          <a href="<%= passData.globalPrefix %>/" class="btn btn-primary btn-lg me-2">
             🏠 Torna alla Homepage
           </a>
 
           <% if (!passData.ctx.session?.authenticated) { %>
-            <a href="/pluginPages/adminUsers/login.ejs" class="btn btn-outline-secondary btn-lg">
+            <a href="../adminUsers/login.ejs" class="btn btn-outline-secondary btn-lg">
               🔐 Accedi
             </a>
           <% } %>
         </div>
 
         <!-- Note per admin (solo se utente è admin) -->
-        <% if (passData.ctx.session?.user?.roleIds?.includes(0) || passData.ctx.session?.user?.roleIds?.includes(1)) { %>
+        <% if (passData.ctx.session?.user?.roleIds?.includes(0) || passData.ctx.session?.user?.roleIds?.includes(1)) {
+          // adminPrefix is deliberately NOT in passData on public pages; the menu
+          // knows the section URL, and it is printed only for admins. No section
+          // (admin disabled) → plain text instead of a dead link.
+          const accessSection = passData.adminSystem?.getMenuSections().find((s) => s.id === 'adminAccessControl');
+        %>
           <div class="mt-5 text-start">
             <div class="alert alert-warning">
               <strong>ℹ️ Nota per Amministratori:</strong><br>
               Se ritieni che questo sia un errore, verifica le regole di accesso in:
-              <a href="/<%= passData.adminPrefix %>/adminAccessControl/">
+              <% if (accessSection) { %>
+                <a href="<%= accessSection.url %>">
+                  Gestione Controllo Accessi
+                </a>
+              <% } else { %>
                 Gestione Controllo Accessi
-              </a>
+              <% } %>
             </div>
           </div>
         <% } %>

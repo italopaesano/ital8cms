@@ -52,16 +52,19 @@ const routeArray = [
   {
     method: 'GET',
     path: '/api/users', // vedi descrizion nota sul path più sotto
+    access: { requiresAuth: false, allowedRoles: [] }, // OBBLIGATORIO: senza, la rotta non viene registrata
     handler: async (ctx) => { .. }
   },
   {
     method: 'GET',
     path: '/api/products', // vedi descrizion nota sul path più sotto
+    access: { requiresAuth: true, allowedRoles: [] }, // chi ha fatto il login
     handler: async (ctx) => { .. }
   },
   {
     method: 'POST',
     path: '/api/users', // vedi descrizion nota sul path più sotto
+    access: { requiresAuth: true, allowedRoles: [0, 1] }, // solo root e admin
     handler: async (ctx) => { .. }
   }
   // Aggiungi altre rotte qui...

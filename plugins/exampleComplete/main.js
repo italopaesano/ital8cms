@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const ejs = require('ejs');
 const loadJson5 = require('../../core/loadJson5');
+const { sessionUser } = require('../../core/isAuthenticated');
 
 // Configurazione del plugin
 const pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
@@ -24,6 +25,7 @@ const pluginName = pluginDescription.name;
 
 // Variabili interne del plugin
 let sharedObjects = {};  // Oggetti ricevuti da altri plugin
+let myPluginSys = null;  // Istanza del sistema plugin, ricevuta in loadPlugin()
 let pluginData = {       // Dati interni del plugin
   initialized: false,
   counter: 0
@@ -47,6 +49,7 @@ let pluginData = {       // Dati interni del plugin
  */
 function loadPlugin(pluginSys, pathPluginFolder) {
   console.log(`[${pluginName}] Plugin caricato da: ${pathPluginFolder}`);
+  myPluginSys = pluginSys;
 
   // Esempio: accedi ad oggetti condivisi da altri plugin.
   //
@@ -175,6 +178,12 @@ function uninstallPlugin(pluginSys, pathPluginFolder) {
  *
  * Ogni route sarà disponibile a: /api/{pluginName}/{path}
  *
+ * The `access` field is MANDATORY: a route without it is not registered at all
+ * (warning at boot). It is enforced by the core before the handler runs:
+ *   { requiresAuth: false, allowedRoles: [] }      → public
+ *   { requiresAuth: true,  allowedRoles: [] }      → any logged-in user
+ *   { requiresAuth: true,  allowedRoles: [0, 1] }  → only these roles
+ *
  * @returns {Array} Array di oggetti route
  */
 function getRouteArray() {
@@ -186,16 +195,25 @@ function getRouteArray() {
   routeArray.push({
     method: 'GET',
     path: '/demo',
+    access: { requiresAuth: false, allowedRoles: [] },
     handler: async (ctx) => {
       // Renderizza una pagina EJS
       const templatePath = path.join(__dirname, 'webPages', 'demo.ejs');
 
       // Use bootstrap URLs from shared objects (received via setSharedObject)
       const bootstrapUrls = sharedObjects.bootstrap || {};
-      const fallbackPrefix = `/${ital8Conf.apiPrefix}/bootstrap`;
+      const apiBase = `${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}`;
+      const fallbackPrefix = `${apiBase}/bootstrap`;
+
+      // Every POST needs a CSRF token. Pages built on the theme partials get it
+      // from the `head` hook; this page is standalone, so it asks for it here.
+      // csrfProtection is optional: if it is off, no token is required.
+      const csrf = myPluginSys && myPluginSys.getSharedObject('csrfProtection', pluginName);
 
       const data = {
         title: 'Demo Plugin',
+        pluginApiUrl: `${apiBase}/${pluginName}`,
+        csrfToken: csrf ? csrf.ensureToken(ctx) : '',
         counter: pluginData.counter,
         loadedAt: pluginData.loadedAt,
         config: pluginConfig.custom,
@@ -214,6 +232,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'GET',
     path: '/info',
+    access: { requiresAuth: false, allowedRoles: [] },
     handler: async (ctx) => {
       ctx.body = {
         name: pluginName,
@@ -232,6 +251,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'GET',
     path: '/search',
+    access: { requiresAuth: false, allowedRoles: [] },
     handler: async (ctx) => {
       // Accedi ai parametri: /api/exampleComplete/search?q=test&limit=10
       const query = ctx.query.q || '';
@@ -252,11 +272,25 @@ function getRouteArray() {
   routeArray.push({
     method: 'POST',
     path: '/increment',
+    access: { requiresAuth: false, allowedRoles: [] },
     handler: async (ctx) => {
       // Accedi al body della richiesta
-      const { amount } = ctx.request.body;
+      const { amount = 1 } = ctx.request.body;
 
-      pluginData.counter += amount || 1;
+      // Never trust the body: this route is public and the counter ends up
+      // unescaped in the `header` hook. Without this check a string would turn
+      // the sum into a concatenation, injecting HTML into every page (XSS).
+      if (!Number.isSafeInteger(amount)) {
+        ctx.status = 400;
+        ctx.body = {
+          success: false,
+          error: 'amount deve essere un numero intero'
+        };
+        ctx.type = 'json';
+        return;
+      }
+
+      pluginData.counter += amount;
 
       ctx.body = {
         success: true,
@@ -272,6 +306,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'POST',
     path: '/create',
+    access: { requiresAuth: false, allowedRoles: [] },
     handler: async (ctx) => {
       const { name, email } = ctx.request.body;
 
@@ -312,21 +347,12 @@ function getRouteArray() {
   routeArray.push({
     method: 'GET',
     path: '/protected',
+    access: { requiresAuth: true, allowedRoles: [] }, // any logged-in user
     handler: async (ctx) => {
-      // Verifica autenticazione
-      if (!ctx.session || !ctx.session.authenticated) {
-        ctx.status = 401;
-        ctx.body = {
-          success: false,
-          error: 'Autenticazione richiesta'
-        };
-        ctx.type = 'json';
-        return;
-      }
-
+      // No manual check here: the core already answered 401 to anonymous users
       ctx.body = {
         success: true,
-        message: `Benvenuto ${ctx.session.user.name}!`,
+        message: `Benvenuto ${sessionUser(ctx).username}!`,
         secretData: 'Questi sono dati riservati'
       };
       ctx.type = 'json';
@@ -339,6 +365,7 @@ function getRouteArray() {
   routeArray.push({
     method: 'GET',
     path: '/style.css',
+    access: { requiresAuth: false, allowedRoles: [] },
     handler: async (ctx) => {
       const cssPath = path.join(__dirname, 'webPages', 'style.css');
       ctx.body = fs.createReadStream(cssPath);
@@ -356,7 +383,7 @@ function getRouteArray() {
 /**
  * Definisce i contenuti da iniettare nelle pagine
  *
- * Sezioni disponibili: head, header, body, footer, script
+ * Sezioni disponibili: head, header, nav, body, main, aside, footer, script
  *
  * @returns {Map} Mappa sezione -> funzione
  */
@@ -408,7 +435,7 @@ function getHooksPage() {
         // Funzione di esempio
         window.examplePlugin = {
           increment: async function(amount) {
-            const response = await fetch('/api/${pluginName}/increment', {
+            const response = await fetch('/${passData.apiPrefix}/${pluginName}/increment', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ amount })
@@ -432,22 +459,21 @@ function getHooksPage() {
  *
  * I middleware vengono eseguiti per ogni richiesta.
  *
- * @returns {Array} Array di oggetti middleware
+ * @returns {Function[]} Array di funzioni middleware Koa: index.js le passa
+ *   direttamente ad app.use(), quindi NON vanno avvolte in un oggetto { func }
  */
 function getMiddlewareToAdd() {
   return [
-    {
-      func: async (ctx, next) => {
-        // Esempio: aggiungi un header personalizzato
-        ctx.set('X-Plugin-Example', 'active');
+    async (ctx, next) => {
+      // Esempio: aggiungi un header personalizzato
+      ctx.set('X-Plugin-Example', 'active');
 
-        // Esempio: logga le richieste al plugin
-        if (ctx.url.includes(`/api/${pluginName}/`)) {
-          console.log(`[${pluginName}] ${ctx.method} ${ctx.url}`);
-        }
-
-        await next();
+      // Esempio: logga le richieste al plugin
+      if (ctx.url.includes(`${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/`)) {
+        console.log(`[${pluginName}] ${ctx.method} ${ctx.url}`);
       }
+
+      await next();
     }
   ];
 }

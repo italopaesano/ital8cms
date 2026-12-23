@@ -29,7 +29,7 @@
 
 <%
 // Costruisci referrerTo da passData (per redirect dopo logout)
-const referrerTo = passData.ctx.headers.referer || '/';
+const referrerTo = passData.ctx.headers.referer || `${passData.globalPrefix}/`;
 %>
 
 <!-- Main plugin content -->

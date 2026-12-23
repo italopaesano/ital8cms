@@ -21,6 +21,7 @@ const {
   resolveRuleset,
   zoneForPath,
   tightenAccess,
+  pathWithoutPrefix,
 } = require('../../../core/pathZoneResolver');
 const {
   checkAccessInvariants,
@@ -468,10 +469,7 @@ class AccessManager {
       // Normalizza il path togliendo il globalPrefix prima del match: i pattern in
       // accessControl.json5 sono logici (senza prefix), così funzionano identici con
       // o senza deploy-prefix. Senza globalPrefix è un no-op.
-      const gp = this.globalPrefix;
-      if (gp && (url === gp || url.startsWith(gp + '/'))) {
-        url = url.slice(gp.length) || '/';
-      }
+      url = pathWithoutPrefix(url, this.globalPrefix);
       // `sessionUser` e non `ctx.session?.user`: quella forma restituisce
       // l'oggetto anche senza il flag `authenticated`, che è la divergenza di
       // REVIEW.md → C5.
@@ -572,7 +570,7 @@ class AccessManager {
     // consentito, e questo controllo può solo aggiungere restrizioni. Resta una
     // trappola: basterebbe usare la guardia su un percorso che il middleware non
     // copre perché applicasse una decisione priva del minimo di zona.
-    const zone = zoneForPath(canonicalizePath(ctx.path || ''), this.pathZones.zones);
+    const zone = zoneForPath(pathWithoutPrefix(canonicalizePath(ctx.path || ''), this.globalPrefix), this.pathZones.zones);
     const effective = tightenAccess(
       {
         requiresAuth: requirements.requiresAuth === true,

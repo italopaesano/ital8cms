@@ -102,7 +102,7 @@ function generateRobotsTxt(config, options = {}) {
   if (config.enableSitemap && config.siteUrl) {
     const baseUrl = config.siteUrl.replace(/\/+$/, '');
     lines.push('');
-    lines.push(`Sitemap: ${baseUrl}/sitemap.xml`);
+    lines.push(`Sitemap: ${baseUrl}${globalPrefix}/sitemap.xml`);
   }
 
   lines.push(''); // Riga finale vuota

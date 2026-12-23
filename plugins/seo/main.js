@@ -22,7 +22,7 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
-const { resolvePathZones } = require('../../core/pathZoneResolver');
+const { resolvePathZones, pathWithoutPrefix } = require('../../core/pathZoneResolver');
 const PatternMatcher = require('../../core/patternMatcher');
 const { generateMetaTags } = require('./lib/metaTagGenerator');
 const { generateStructuredData } = require('./lib/structuredData');
@@ -97,7 +97,7 @@ module.exports = {
 
       // ── CONTESTO PUBBLICO → regole SEO complete ──
       // Trova la regola matchante per la pagina corrente
-      const pageRule = this._findPageRule(ctx.path);
+      const pageRule = this._findPageRule(pathWithoutPrefix(ctx.path, this.ital8Conf?.globalPrefix));
 
       // Genera meta tags (description, keywords, robots, OG, Twitter, canonical)
       const metaHtml = generateMetaTags(pageRule, passData, this.config);
@@ -234,6 +234,7 @@ module.exports = {
         config: this.config,
         seoPages: this.seoPages || {},
         indexFiles: indexFiles,
+        globalPrefix: this.ital8Conf?.globalPrefix || '',
       });
       const sitemapPath = path.join(this.wwwAbsolutePath, 'sitemap.xml');
       report.sitemap = writeSitemapIfChanged(sitemapPath, sitemapXml);

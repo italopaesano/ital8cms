@@ -38,7 +38,7 @@
 
 'use strict';
 
-const { resolvePathZones, zoneForPath } = require('../pathZoneResolver');
+const { resolvePathZones, zoneForPath, pathWithoutPrefix } = require('../pathZoneResolver');
 
 /**
  * Valori di default, usati quando la chiave manca dal config.
@@ -116,6 +116,9 @@ function contextSettings(raw, contesto) {
 function createSecurityHeaders({ ital8Conf }) {
   const conf = ital8Conf.securityHeaders || {};
   const zoneMap = resolvePathZones(ital8Conf);
+  // Zones are declared as LOGICAL paths: comparing the raw ctx.path, a globalPrefix
+  // turned every admin page into a public one and dropped X-Frame-Options.
+  const zoneOf = (reqPath) => zoneForPath(pathWithoutPrefix(reqPath || '', ital8Conf.globalPrefix), zoneMap.zones);
 
   const perContext = Object.freeze(Object.fromEntries(
     CONTEXTS.map((name) => [name, contextSettings(conf[name], name)])
@@ -151,7 +154,7 @@ function createSecurityHeaders({ ital8Conf }) {
     try {
       await next();
     } finally {
-      const zone = zoneForPath(ctx.path || '', zoneMap.zones);
+      const zone = zoneOf(ctx.path);
       const settings = perContext[contextForZone(zone)];
 
       for (const [name, value] of headersFor(settings)) {
@@ -165,8 +168,8 @@ function createSecurityHeaders({ ital8Conf }) {
     middleware,
     /** Esposto per i test e per la diagnostica: quali header riceve un path. */
     settingsFor: (reqPath) => ({
-      context: contextForZone(zoneForPath(reqPath || '', zoneMap.zones)),
-      headers: headersFor(perContext[contextForZone(zoneForPath(reqPath || '', zoneMap.zones))]),
+      context: contextForZone(zoneOf(reqPath)),
+      headers: headersFor(perContext[contextForZone(zoneOf(reqPath))]),
     }),
   };
 }

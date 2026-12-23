@@ -18,6 +18,8 @@ const {
   zoneForPath,
   tightenAccess,
   violatesBaseline,
+  pathWithoutPrefix,
+  pathWithPrefix,
   ZONE_NAMES,
 } = require('../../../core/pathZoneResolver');
 
@@ -1134,5 +1136,38 @@ describe('resolvePatternList', () => {
     const out = resolvePatternList(['regex:^/ip/\\d{1,3}$'], zm);
     expect(out.patterns).toEqual(['regex:^/ip/\\d{1,3}$']);
     expect(out.problems).toEqual([]);
+  });
+});
+
+describe('pathWithoutPrefix / pathWithPrefix — i due soli passaggi fra spazio servito e logico', () => {
+  test.each([
+    ['/cms/private/x', '/cms', '/private/x'],
+    ['/cms', '/cms', '/'],
+    ['/cms/', '/cms', '/'],
+    ['/cmsuite/x', '/cms', '/cmsuite/x'], // per SEGMENTO, non per stringa
+    ['/altro/x', '/cms', '/altro/x'],
+    ['/a/b/x', '/a/b', '/x'],
+    ['/private/x', '', '/private/x'],
+    ['/private/x', undefined, '/private/x'],
+  ])('pathWithoutPrefix(%s, %s) → %s', (served, prefix, logical) => {
+    expect(pathWithoutPrefix(served, prefix)).toBe(logical);
+  });
+
+  test.each([
+    ['/contatti', '/cms', '/cms/contatti'],
+    ['/', '/cms', '/cms/'],
+    ['/a?next=/b#c', '/cms', '/cms/a?next=/b#c'],
+    ['/cms/contatti', '/cms', '/cms/contatti'], // già prefissato
+    ['/cms?x=1', '/cms', '/cms?x=1'],
+    ['/cmsuite', '/cms', '/cms/cmsuite'],
+    ['https://example.com/x', '/cms', 'https://example.com/x'],
+    ['//example.com/x', '/cms', '//example.com/x'],
+    ['/\\example.com', '/cms', '/\\example.com'],
+    ['relativo.ejs', '/cms', 'relativo.ejs'],
+    ['#ancora', '/cms', '#ancora'],
+    [undefined, '/cms', undefined],
+    ['/contatti', '', '/contatti'],
+  ])('pathWithPrefix(%s, %s) → %s', (url, prefix, served) => {
+    expect(pathWithPrefix(url, prefix)).toBe(served);
   });
 });

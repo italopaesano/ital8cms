@@ -44,8 +44,8 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Test Bootstrap Icons</title>
-    <link rel="stylesheet" href="/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap.min.css">
-    <link rel="stylesheet" href="/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap.min.css">
+    <link rel="stylesheet" href="${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap-icons.min.css">
     <style>
         body {
             padding: 2rem;
@@ -111,7 +111,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
         </div>
     </div>
 
-    <script src="/${ital8Conf.apiPrefix}/${pluginName}/js/bootstrap.bundle.min.js" type="text/javascript" ></script>
+    <script src="${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/js/bootstrap.bundle.min.js" type="text/javascript" ></script>
 </body>
 </html>
         `;
@@ -215,11 +215,11 @@ function getHooksPage(){
 
   const HookMap = new Map();
   HookMap.set( 'head', (passData) => `
-    <link rel='stylesheet' href='/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap.min.css' type='text/css'  media='all' />
-    <link rel='stylesheet' href='/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap-icons.min.css' type='text/css'  media='all' />
+    <link rel='stylesheet' href='${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap.min.css' type='text/css'  media='all' />
+    <link rel='stylesheet' href='${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/css/bootstrap-icons.min.css' type='text/css'  media='all' />
     ` );
   HookMap.set('script', (passData) => `
-    <script src="/${ital8Conf.apiPrefix}/${pluginName}/js/bootstrap.bundle.min.js" type="text/javascript" ></script>
+    <script src="${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}/js/bootstrap.bundle.min.js" type="text/javascript" ></script>
     ` );
 
   return HookMap;
@@ -235,7 +235,7 @@ function getHooksPage(){
  * @returns {object} - Object containing Bootstrap resource URLs
  */
 function getObjectToShareToOthersPlugin(forPlugin) {
-  const prefix = `/${ital8Conf.apiPrefix}/${pluginName}`;
+  const prefix = `${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/${pluginName}`;
   return {
     cssUrl: `${prefix}/css/bootstrap.min.css`,
     jsUrl: `${prefix}/js/bootstrap.bundle.min.js`,

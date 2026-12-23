@@ -87,10 +87,9 @@ L'istanza `themeSys` è disponibile:
 
 **Nei plugin:**
 ```javascript
-// Passato come parametro
-getRouteArray(router, pluginSys, pathPluginFolder) {
-  // themeSys accessibile tramite ctx.state o passData
-}
+// Salva pluginSys in loadPlugin(), poi chiedi themeSys DENTRO l'handler:
+// themeSys nasce dopo il caricamento dei plugin, prima è null
+const themeSys = myPluginSys.getThemeSys();
 ```
 
 ---
@@ -730,7 +729,7 @@ resolvePluginTemplatePath(pluginName, endpointName, defaultPath, templateFile = 
 ### 8.3 Flusso di Risoluzione Template
 
 ```
-Plugin carica endpoint (es: /api/adminUsers/login)
+Plugin carica endpoint (es: /api/myPlugin/welcome)
          ↓
 Plugin chiama themeSys.resolvePluginTemplatePath()
          ↓
@@ -749,41 +748,55 @@ Plugin chiama themeSys.resolvePluginTemplatePath()
 ### 8.4 Esempio di Integrazione nel Plugin
 
 ```javascript
-// In plugins/adminUsers/main.js
+// In plugins/myPlugin/main.js
+let myPluginSys = null;
+let pluginFolder = null;
 
-getRouteArray(router, pluginSys, pathPluginFolder) {
-  const themeSys = pluginSys.themeSys; // Riferimento a themeSys
+module.exports = {
+  async loadPlugin(pluginSys, pathPluginFolder) {
+    myPluginSys = pluginSys;
+    pluginFolder = pathPluginFolder;
+  },
 
-  return [
-    {
-      method: 'get',
-      path: '/login',
-      func: async (ctx) => {
-        // Path di default del plugin
-        const defaultTemplatePath = path.join(pathPluginFolder, 'templates/login.ejs');
+  getRouteArray() {
+    return [
+      {
+        method: 'GET',
+        path: '/welcome',
+        access: { requiresAuth: false, allowedRoles: [] },
+        handler: async (ctx) => {
+          const themeSys = myPluginSys.getThemeSys();
 
-        // Risolve: custom o default
-        const templatePath = themeSys.resolvePluginTemplatePath(
-          'adminUsers',   // Nome plugin
-          'login',          // Nome endpoint
-          defaultTemplatePath,
-          'template.ejs',
-          false             // Non admin
-        );
+          // Path di default del plugin
+          const defaultTemplatePath = path.join(pluginFolder, 'templates/welcome.ejs');
 
-        // Carica CSS custom se esiste
-        const customCss = themeSys.getPluginCustomCss('adminUsers', 'login');
+          // Risolve: custom o default
+          const templatePath = themeSys.resolvePluginTemplatePath(
+            'myPlugin',       // Nome plugin
+            'welcome',        // Nome endpoint
+            defaultTemplatePath,
+            'template.ejs',
+            false             // Non admin
+          );
 
-        // Render template
-        ctx.body = await ejs.renderFile(templatePath, {
-          customCss: customCss,
-          // altre variabili...
-        });
+          // Carica CSS custom se esiste
+          const customCss = themeSys.getPluginCustomCss('myPlugin', 'welcome');
+
+          // Render template
+          ctx.type = 'html';
+          ctx.body = await ejs.renderFile(templatePath, {
+            customCss: customCss,
+            // altre variabili...
+          });
+        }
       }
-    }
-  ];
-}
+    ];
+  }
+};
 ```
+
+> Per una semplice pagina pubblica non serve una rotta: basta un file in
+> `webPages/` (vedi [`EXPLAIN-pluginPages.it.md`](./EXPLAIN-pluginPages.it.md)).
 
 ### 8.5 Metodi CSS Custom
 
@@ -902,23 +915,25 @@ constructor(theItal8Conf, thePluginSys = null) {
 
 ### 10.3 Accesso a themeSys dai Plugin
 
-I plugin possono accedere a themeSys tramite `passData` o tramite riferimento diretto:
+Nei template è in `passData.themeSys`. Nel codice del plugin si ottiene da
+`pluginSys.getThemeSys()`, chiamato **dentro l'handler**: themeSys viene creato
+dopo il caricamento dei plugin, quindi in `loadPlugin()` e in `getRouteArray()`
+è ancora `null`.
 
 ```javascript
 // Nei plugin
-getRouteArray(router, pluginSys, pathPluginFolder) {
-  // Opzione 1: Tramite passData nelle route
+let myPluginSys = null; // assegnato in loadPlugin(pluginSys)
+
+function getRouteArray() {
   return [{
-    method: 'get',
+    method: 'GET',
     path: '/example',
-    func: async (ctx) => {
-      const themeSys = ctx.state.passData.themeSys;
+    access: { requiresAuth: false, allowedRoles: [] },
+    handler: async (ctx) => {
+      const themeSys = myPluginSys.getThemeSys();
       // Usa themeSys...
     }
   }];
-
-  // Opzione 2: Referenza diretta (se esposta)
-  const themeSys = pluginSys.themeSys;
 }
 ```
 
@@ -1048,34 +1063,30 @@ Per tornare alla cartella /www/ root, attivare un tema con wwwCustomPath: 0.
 ### 11.3 Personalizzare Endpoint Plugin
 
 ```javascript
-// Nel plugin adminUsers
+// Nel plugin myPlugin (myPluginSys e pluginFolder assegnati in loadPlugin)
 
-getRouteArray(router, pluginSys, pathPluginFolder) {
-  const themeSys = pluginSys.themeSys;
-
+function getRouteArray() {
   return [{
-    method: 'get',
-    path: '/login',
-    func: async (ctx) => {
-      const defaultPath = path.join(pathPluginFolder, 'templates/login.ejs');
+    method: 'GET',
+    path: '/welcome',
+    access: { requiresAuth: false, allowedRoles: [] },
+    handler: async (ctx) => {
+      const themeSys = myPluginSys.getThemeSys();
+      const defaultPath = path.join(pluginFolder, 'templates/welcome.ejs');
 
       // Risolve template (custom o default)
       const templatePath = themeSys.resolvePluginTemplatePath(
-        'adminUsers',
-        'login',
+        'myPlugin',
+        'welcome',
         defaultPath
       );
 
       // Carica CSS custom
-      const customCss = themeSys.getPluginCustomCss('adminUsers', 'login');
+      const customCss = themeSys.getPluginCustomCss('myPlugin', 'welcome');
 
       // Render
-      ctx.body = await ejs.renderFile(templatePath, {
-        bootstrapCss: '<link...>',
-        bootstrapJs: '<script...>',
-        customCss: customCss,
-        referrerTo: ctx.query.referrerTo || '/'
-      });
+      ctx.type = 'html';
+      ctx.body = await ejs.renderFile(templatePath, { customCss });
     }
   }];
 }
@@ -1122,9 +1133,11 @@ getRouteArray(router, pluginSys, pathPluginFolder) {
 // In un endpoint admin
 
 {
-  method: 'get',
+  method: 'GET',
   path: '/themes/list',
-  func: async (ctx) => {
+  access: { requiresAuth: true, allowedRoles: [0, 1] },
+  handler: async (ctx) => {
+    const themeSys = myPluginSys.getThemeSys();
     const themes = themeSys.getAvailableThemes();
 
     /* Ritorna:

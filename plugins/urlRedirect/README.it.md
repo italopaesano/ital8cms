@@ -30,6 +30,11 @@ GUI di gestione: il plugin gemello [`adminUrlRedirect`](../adminUrlRedirect/READ
 }
 ```
 
+> **Con `globalPrefix`** (istanza montata sotto una cartella, es. `/cms`) `from` e `to`
+> si scrivono **senza** il prefisso, come in ogni altro file di configurazione:
+> `/vecchia` → `/nuova` risponde a `/cms/vecchia` e porta a `/cms/nuova`. Le
+> destinazioni esterne restano intatte.
+
 `type` è opzionale e vale **301** se omesso. Sono ammessi solo 301 e 302.
 
 > ⚠️ **L'ordine dell'array è il comportamento del sito.** Vince la **prima** regola che corrisponde, quindi una regola generica messa in alto copre tutte quelle sotto di lei. Per riordinare senza contare le righe a mano, la GUI del twin ha le frecce ↑↓.

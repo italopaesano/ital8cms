@@ -175,6 +175,46 @@ function pathIsUnderSegment(candidate, prefix) {
   return candidate === prefix || candidate.startsWith(`${prefix}/`);
 }
 
+/**
+ * The two path spaces, and the ONLY two functions that cross them.
+ *
+ *   SERVED path  — what the browser sees and `ctx.path` carries: /cms/private/x
+ *   LOGICAL path — what every config file is written in:          /private/x
+ *
+ * Rule: whoever COMPARES removes the prefix, whoever EMITS adds it. Forgetting the
+ * first makes a rule miss its target in silence — with `globalPrefix: "/cms"` the
+ * folders reserved to logged-in users were served to anyone. Forgetting the second
+ * makes links and requests leave the instance.
+ *
+ * Both work by SEGMENT: with "/my", "/mysite/x" is not under the prefix.
+ */
+
+/**
+ * Served path → logical path. A path outside the prefix is returned unchanged.
+ * @param {string} servedPath
+ * @param {string} [globalPrefix]
+ * @returns {string}
+ */
+function pathWithoutPrefix(servedPath, globalPrefix) {
+  if (!globalPrefix || !pathIsUnderSegment(servedPath, globalPrefix)) return servedPath;
+  return servedPath.slice(globalPrefix.length) || '/';
+}
+
+/**
+ * Logical URL → served URL, for links written in config files. Left unchanged:
+ * external URLs (also "//host"), relative links, anchors, and URLs that already
+ * carry the prefix.
+ * @param {string} url
+ * @param {string} [globalPrefix]
+ * @returns {string}
+ */
+function pathWithPrefix(url, globalPrefix) {
+  if (!globalPrefix || typeof url !== 'string') return url;
+  if (!url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\')) return url;
+  if (pathIsUnderSegment(url.split(/[?#]/)[0], globalPrefix)) return url;
+  return globalPrefix + url;
+}
+
 /** Serializzazione stabile (chiavi ordinate) per confrontare due regole. */
 function stableStringify(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -829,6 +869,8 @@ function resolveRuleset(rules, zoneMap) {
 
 module.exports = {
   pathIsUnderSegment,
+  pathWithoutPrefix,
+  pathWithPrefix,
   resolvePathZones,
   resolveRuleset,
   resolvePattern,

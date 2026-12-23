@@ -48,7 +48,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
     <div class="card-body text-center">
       <h5 class="card-title">Accesso richiesto</h5>
       <p class="card-text">Devi effettuare il login per accedere al tuo profilo.</p>
-      <a href="/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs" class="btn btn-primary">Vai al Login</a>
+      <a href="./login.ejs" class="btn btn-primary">Vai al Login</a>
     </div>
   </div>
 </main>
@@ -65,7 +65,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
   <div class="d-flex justify-content-between align-items-center mb-3">
     <h2 class="mb-0">Profilo Utente</h2>
     <div class="d-flex gap-2">
-      <a href="/" class="btn btn-outline-secondary btn-sm">Home</a>
+      <a href="<%= passData.globalPrefix %>/" class="btn btn-outline-secondary btn-sm">Home</a>
       <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.history.back()">Indietro</button>
     </div>
   </div>
@@ -189,7 +189,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
 
   <!-- Navigazione inferiore -->
   <div class="d-flex justify-content-end gap-2 mt-3">
-    <a href="/" class="btn btn-outline-secondary btn-sm">Home</a>
+    <a href="<%= passData.globalPrefix %>/" class="btn btn-outline-secondary btn-sm">Home</a>
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.history.back()">Indietro</button>
   </div>
 
@@ -206,7 +206,9 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
 <% if (isAuthenticated) { %>
 <script>
   const apiPrefix = '<%= passData.apiPrefix %>';
-  const loginUrl = '/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs';
+  // Relative on purpose: login.ejs sits next to this page, so the link holds
+  // whatever pluginPagesPrefix and globalPrefix are configured.
+  const loginUrl = './login.ejs';
   let currentUserData = {};
   let emailVisible = false;
 

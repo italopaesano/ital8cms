@@ -119,7 +119,7 @@ Una rotta che non lo dichiara — campo assente, `null`, una stringa, un array �
 > Fino alla v3.13.0 questa documentazione parlava di « errore fatale al boot ». Quel gate non è mai esistito nel codice: la rotta veniva **registrata senza il controllo di autenticazione**, cioè funzionante e aperta. Il gate è stato implementato in v3.14.0, nella forma *salta + avvisa*.
 
 ```javascript
-getRouteArray(router, pluginSys, pathPluginFolder) {
+getRouteArray() {
   return [
     { method: 'GET', path: '/public-page',
       access: { requiresAuth: false, allowedRoles: [] },          // pubblica

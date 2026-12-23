@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const PatternMatcher = require('../../../core/patternMatcher');
+const { pathWithPrefix } = require('../../../core/pathZoneResolver');
 
 const matcher = new PatternMatcher();
 
@@ -173,7 +174,7 @@ function generateSitemapXml(options) {
   xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
 
   for (const entry of urls) {
-    const loc = baseUrl + entry.url;
+    const loc = baseUrl + pathWithPrefix(entry.url, options.globalPrefix);
     xml += '  <url>\n';
     xml += `    <loc>${escapeXml(loc)}</loc>\n`;
     if (entry.changefreq) {

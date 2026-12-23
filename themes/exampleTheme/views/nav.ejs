@@ -12,7 +12,7 @@ NOTA: Se non usi questo partial, rimuovilo da header.ejs
 <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
     <div class="container-fluid">
         <!-- Brand/Logo -->
-        <a class="navbar-brand" href="/">
+        <a class="navbar-brand" href="<%= passData.globalPrefix %>/">
             <strong>ital8cms</strong> - Example Theme
         </a>
 
@@ -27,10 +27,10 @@ NOTA: Se non usi questo partial, rimuovilo da header.ejs
         <div class="collapse navbar-collapse" id="navbarNav">
             <ul class="navbar-nav me-auto">
                 <li class="nav-item">
-                    <a class="nav-link" href="/">Home</a>
+                    <a class="nav-link" href="<%= passData.globalPrefix %>/">Home</a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" href="/admin">Admin</a>
+                    <a class="nav-link" href="<%= passData.globalPrefix %>/admin">Admin</a>
                 </li>
             </ul>
 

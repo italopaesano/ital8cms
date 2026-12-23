@@ -172,6 +172,9 @@ NOTE TECNICHE:
 <script>
     const apiPrefix = '<%= passData.apiPrefix %>';
     const adminPrefix = '<%= passData.adminPrefix %>';
+    // These API routes contain the admin segment alone: /api/admin/{admin}/pages.
+    // adminPrefix instead is an address, so it also carries the globalPrefix.
+    const adminRouteSegment = '<%= passData.adminSystem.ital8Conf.adminPrefix %>';
 </script>
 
 <%
@@ -422,7 +425,7 @@ document.addEventListener('DOMContentLoaded', function() {
  */
 async function loadThemeInfo() {
     try {
-        const response = await fetch(`/${apiPrefix}/${adminPrefix}/pages/info`);
+        const response = await fetch(`/${apiPrefix}/${adminRouteSegment}/pages/info`);
         const data = await response.json();
 
         if (data.success) {
@@ -523,7 +526,7 @@ function renderTemplates(data) {
  */
 async function loadPagesTree() {
     try {
-        const response = await fetch(`/${apiPrefix}/${adminPrefix}/pages`);
+        const response = await fetch(`/${apiPrefix}/${adminRouteSegment}/pages`);
         const data = await response.json();
 
         if (data.success) {
@@ -884,7 +887,7 @@ async function createFolder() {
     messageDiv.style.display = 'block';
 
     try {
-        const response = await fetch(`/${apiPrefix}/${adminPrefix}/pages/createFolder`, {
+        const response = await fetch(`/${apiPrefix}/${adminRouteSegment}/pages/createFolder`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -955,7 +958,7 @@ async function deleteFolder(folderPath) {
     }
 
     try {
-        const response = await fetch(`/${apiPrefix}/${adminPrefix}/pages/deleteFolder`, {
+        const response = await fetch(`/${apiPrefix}/${adminRouteSegment}/pages/deleteFolder`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -1072,7 +1075,7 @@ async function loadTemplateFields(template, theme) {
 
     try {
         const response = await fetch(
-            `/${apiPrefix}/${adminPrefix}/pages/parseTemplate?template=${encodeURIComponent(template)}&theme=${encodeURIComponent(theme)}`
+            `/${apiPrefix}/${adminRouteSegment}/pages/parseTemplate?template=${encodeURIComponent(template)}&theme=${encodeURIComponent(theme)}`
         );
 
         const result = await response.json();
@@ -1107,7 +1110,7 @@ async function loadPageForEdit(pagePath) {
 
     try {
         const response = await fetch(
-            `/${apiPrefix}/${adminPrefix}/pages/parsePage?path=${encodeURIComponent(pagePath)}`
+            `/${apiPrefix}/${adminRouteSegment}/pages/parsePage?path=${encodeURIComponent(pagePath)}`
         );
 
         const result = await response.json();
@@ -1293,7 +1296,7 @@ async function savePageEditor() {
             const template = document.getElementById('templateSelect').value;
             const pagePath = document.getElementById('pagePath').value;
 
-            endpoint = `/${apiPrefix}/${adminPrefix}/pages/createFromTemplate`;
+            endpoint = `/${apiPrefix}/${adminRouteSegment}/pages/createFromTemplate`;
             bodyData = {
                 theme: window.themeInfoData.theme.name,
                 template: template,
@@ -1303,7 +1306,7 @@ async function savePageEditor() {
 
         } else {
             // Modalità modifica
-            endpoint = `/${apiPrefix}/${adminPrefix}/pages/updateWithPlaceholders`;
+            endpoint = `/${apiPrefix}/${adminRouteSegment}/pages/updateWithPlaceholders`;
             bodyData = {
                 pagePath: currentEditPath,
                 placeholderValues: placeholderValues

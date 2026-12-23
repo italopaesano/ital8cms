@@ -587,8 +587,8 @@ If the current directory does not look like an ital8cms project, still scaffold 
 - Don't `require()` a plugin-local dependency from a `core/*` file, don't bundle the framework (`koa`, `@koa/router`), and don't enable npm `workspaces` — all three break Node's plugin-local resolution.
 - Don't add tests unless the user asks (the project has a `plugins/<name>/tests/` convention, but generating empty test scaffolding is out of scope here).
 - Don't add a `webPages/` directory to the minimal/admin/globalFunctions variants.
-- Don't omit the `access` field from any route — the ital8cms boot validation will fail.
-- Don't use lowercase HTTP methods or `func` instead of `handler` — routes will be silently ignored.
+- Don't omit the `access` field from any route — the boot goes on, but that route is not registered: it does not exist, and the only trace is a warning in the boot log.
+- Don't use lowercase HTTP methods or `func` instead of `handler` — same outcome: route not registered, warning in the boot log.
 - Don't scaffold a `migrations/` folder for a brand-new plugin (nothing to migrate from at `schemaVersion: 1`) — but don't stay silent about it either: the summary must tell the user what to do at the first structural change.
 - Don't add `getWritablePaths()` to a plugin that doesn't write its own data to disk (API-only, pure middleware) — it's only for plugins with a runtime data directory.
 - Don't make `getWritablePaths()` depend on state set inside `loadPlugin()` — it runs *before* `loadPlugin` and offline in the wizard; resolve paths from `custom.dataPath` in the config.

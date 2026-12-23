@@ -32,6 +32,7 @@
 
 const { anonymizeIp, getHashedSessionId } = require('./privacyFilter');
 const { detectBot } = require('../../../core/botDetector');
+const { pathIsUnderSegment, pathWithoutPrefix } = require('../../../core/pathZoneResolver');
 
 /**
  * Estensioni di file statici da escludere dal tracking.
@@ -105,12 +106,14 @@ function shouldTrack(urlPath, excludedPrefixes) {
  * @param {object}   pluginConfig     — Blocco custom da pluginConfig.json5
  * @param {string[]} excludedPrefixes — Prefissi URL da escludere (da ital8Config)
  * @param {string}   adminPrefix      — Prefisso admin (da ital8Config.adminPrefix)
+ * @param {string}   [globalPrefix]   — Prefisso globale (da ital8Config.globalPrefix)
  * @returns {object|null} Oggetto evento, o null se il path non deve essere tracciato
  */
-function buildEvent(ctx, startTime, pluginConfig, excludedPrefixes, adminPrefix) {
-  const urlPath = ctx.path;
+function buildEvent(ctx, startTime, pluginConfig, excludedPrefixes, adminPrefix, globalPrefix = '') {
+  const urlPath = ctx.path; // recorded as served; classified by its logical form
+  const logicalPath = pathWithoutPrefix(urlPath, globalPrefix);
 
-  if (!shouldTrack(urlPath, excludedPrefixes)) return null;
+  if (!shouldTrack(logicalPath, excludedPrefixes)) return null;
 
   const durationMs = Date.now() - startTime;
   const userAgent = ctx.get('User-Agent') || null;
@@ -141,8 +144,7 @@ function buildEvent(ctx, startTime, pluginConfig, excludedPrefixes, adminPrefix)
 
   // ── Contesto admin ──
   const adminPathPrefix = adminPrefix ? `/${adminPrefix}` : '/admin';
-  const isAdmin = urlPath === adminPathPrefix
-    || urlPath.startsWith(adminPathPrefix + '/');
+  const isAdmin = pathIsUnderSegment(logicalPath, adminPathPrefix);
 
   return {
     timestamp:       new Date().toISOString(),
