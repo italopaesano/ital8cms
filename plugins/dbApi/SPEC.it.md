@@ -258,6 +258,11 @@ che questo renda lo spazio una finzione.
 
 ### Dove stanno i file, su SQLite
 
+> ⚠️ **Destinato a cambiare — decisione del maintainer, 23/12/2026.** Lo standard
+> [`plugin-data-folder.it.md`](../../docs/decisions/plugin-data-folder.it.md) sposta
+> i database in `/data/<plugin>/dbApi/` ed elimina `SQLitePath`. Ciò che segue
+> descrive il codice **di oggi**, e vale finché lo standard non è implementato.
+
 **Fuori dalla cartella del plugin**, sotto una `/data/` nella radice del progetto:
 
 ```

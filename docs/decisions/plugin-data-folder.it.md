@@ -1,0 +1,218 @@
+<!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
+# Decisione: la cartella dati dei plugin (`/data/<plugin>/`)
+
+> **Stato: APPROVATO, NON IMPLEMENTATO** — standard discusso e approvato dal
+> maintainer il 2026-12-23. Nessuna riga di codice lo realizza ancora: oggi i
+> plugin scrivono nella propria cartella, come descritto in *Contesto*.
+
+**Il principio in una riga:** in `plugins/<nome>/` c'è solo codice, identico al
+repository; tutto ciò che nasce o cambia sul posto sta in `/data/<nome>/`.
+
+---
+
+## Contesto
+
+Ogni plugin decide da sé dove scrivere, e nessuno lo controlla. Misurato il
+2026-12-23 su un'installazione avviata da zero:
+
+- con `dbApi` spento (il default), **nessuna** scrittura finisce in `/data`: vanno
+  tutte in `plugins/`, `themes/`, `core/` e `www/`;
+- la regola che già esiste — dichiarare le cartelle dati con `getWritablePaths()` —
+  è rispettata da **5** plugin; `rateLimiter`, `mailer`, `urlRedirect` e altri
+  scrivono senza dichiararlo;
+- il `.gitignore` va aggiornato a mano per ogni plugin, e **ne mancano già**: la
+  coda, il log e la posta di prova di `mailer`, e i `backups/` di `adminSeo`,
+  `adminAnalytics`, `adminRateLimiter` e `adminCsrfProtection` non sono ignorati;
+- otto plugin raggiungono i file di un altro plugin. Uno di essi,
+  `adminBootstrapNavbar`, legge `userRole.json5` di `adminUsers` con il percorso
+  scritto a mano e un `catch` che restituisce `null`: se il file si sposta, il
+  controllo dei ruoli sparisce **senza alcun errore**.
+
+---
+
+## Decisione
+
+```
+/data/
+  seo/
+    pluginConfig.json5      configurazione
+    seoPages.json5          configurazione
+    backups/                dati di seo
+    dbApi/seo.db            scritto da dbApi per seo
+  adminSeo/
+    pluginConfig.json5
+```
+
+### Struttura
+
+1. **Una cartella per plugin.** Ogni plugin, admin compresi, ha `/data/<nome>/`,
+   con lo stesso nome della sua cartella in `plugins/`. In `plugins/<nome>/` resta
+   solo codice, `.default.json5` compresi.
+2. **Le configurazioni stanno al primo livello**, col nome del loro originale senza
+   `.default`: `plugins/seo/seoPages.default.json5` → `/data/seo/seoPages.json5`.
+   È così che il CMS sa quali file sono configurazioni: esiste il loro `.default`.
+3. **Il resto è libero.** Il plugin organizza i propri dati come vuole, con due
+   divieti: un file di dati non può avere il nome di una configurazione, e una
+   sottocartella propria non può avere il nome di un altro plugin.
+4. **I nomi che iniziano con `_` sono riservati al CMS.** Il nome di un plugin
+   installato da Git deve iniziare con una lettera (`plugins/admin/pluginsInstall.js`),
+   quindi non può collidere. I temi restano dove sono e non usano questo spazio.
+
+### Accesso
+
+5. **Un plugin non legge né scrive i dati di un altro.** Usa una funzione offerta
+   dal proprietario, che valida, salva e ricarica. Vale anche per i plugin admin e
+   anche per la sola lettura. La configurazione del CMS (`ital8Config.json5`) non è
+   il dato di un plugin: leggerla resta lecito.
+6. **Un plugin può scrivere per un altro solo in una sottocartella col proprio
+   nome.** Oggi è il solo caso di `dbApi`: `/data/seo/dbApi/`. I dati restano del
+   plugin che **ospita** la sottocartella, non di chi la scrive: rimuovere `dbApi`
+   non cancella i database degli altri.
+7. **Il percorso lo fornisce il core.** Nessun plugin lo costruisce a mano.
+   Spariscono le impostazioni `SQLitePath` (`dbApi`) e `dataPath` (`analytics`,
+   `sentinel`, `exampleComplete`).
+8. **`/data` è privata:** mai servita via web, ignorata da git, leggibile solo
+   dall'utente che esegue il CMS. Contiene hash di password.
+
+### Passaggio allo standard
+
+9. **Un flag dichiara che il plugin segue lo standard:** `usesDataFolder: true` in
+   `pluginDescription.json5`. Se manca, il plugin funziona nel vecchio modo, con un
+   avviso al boot.
+10. **I vecchi file vengono SPOSTATI, mai persi.** La migrazione è **centralizzata
+    nel core**, vale per tutti i plugin e riguarda tutto: configurazioni, dati e
+    copie di backup. In ogni momento ogni file esiste in almeno uno dei due posti.
+11. **Il CMS non ricrea mai un file dal `.default` se ne esiste già uno nell'altro
+    posto.** Vale nei due sensi, quindi anche tornando a una versione precedente. Se
+    il file esiste in entrambi i posti, il CMS non sceglie: ferma quel plugin e
+    avvisa.
+12. **I plugin che condividono file si migrano nello stesso aggiornamento.**
+13. **La transizione finisce con la 1.0.** Da lì un plugin senza flag non viene
+    caricato.
+
+### Vita dei dati
+
+14. **Un aggiornamento non sposta né cancella nulla**, una volta avvenuto il
+    passaggio. Il `reset` riguarda solo le configurazioni.
+15. **Rimuovere un plugin ha due nomi, perché sono due cose diverse:**
+
+    | | Codice in `plugins/<nome>/` | `/data/<nome>/` | `/www` |
+    |---|---|---|---|
+    | `uninstall` | rimosso | **resta** | non toccato |
+    | `purge` | rimosso | rimosso, dopo elenco e conferma | non toccato |
+
+    Entrambi si fermano se un altro plugin attivo dipende da quello, e funzionano
+    solo sui plugin già passati allo standard: prima, i dati stanno ancora nella
+    cartella del codice e `uninstall` li cancellerebbe. Con PostgreSQL e MariaDB i
+    dati stanno sul server: `purge` deve chiederne la cancellazione a `dbApi`.
+16. **I dati rimasti senza plugin vengono segnalati, mai cancellati da soli.** Se si
+    installa un plugin con il nome di uno che ha lasciato dati, il CMS chiede se
+    riusarli o ripartire da zero: potrebbe essere di un altro autore.
+
+### Eccezioni approvate
+
+| Chi | Dove scrive | Perché |
+|---|---|---|
+| `seo`, `media`, `adminMedia`, `adminBootstrapNavbar` | `/www` | contenuti del sito |
+| `admin` | `/www`, `plugins/`, `themes/`, `ital8Config.json5`, `backups/` | pagine, installazioni, impostazioni di sistema |
+
+Ogni eccezione nuova va dichiarata con la sua ragione.
+
+### Come si fa rispettare
+
+Un **censimento** (vedi `CLAUDE.md` → *Metodo dei presidi*) elenca chi scrive e
+dove, e fallisce su ogni caso non dichiarato, nominandolo. Copre i plugin del
+progetto, non quelli di terzi.
+
+> ⚠️ **Lo standard non è una barriera di sicurezza.** I plugin condividono un solo
+> processo, e lì un blocco si aggira: di 6 modi provati per leggere i dati di un
+> altro plugin, un accesso ai file recintato ne ha fermato 1. Un plugin malevolo può
+> ignorare queste regole. La difesa è a monte: solo root installa e attiva plugin.
+
+---
+
+## Come avviene lo spostamento
+
+1. **Prima controlla tutto.** Se anche un solo spostamento non è possibile, non
+   sposta nulla e dice quale e perché.
+2. **Copia di sicurezza** delle sole configurazioni, che sono piccole. I dati no: un
+   log può crescere molto.
+3. **Sposta.** Sullo stesso disco è una rinomina. Se `/data` è su un altro disco la
+   rinomina fallisce (`EXDEV`, misurato): allora copia, verifica e solo dopo cancella
+   l'originale.
+4. **Se si interrompe a metà**, al boot successivo completa ciò che manca.
+5. **Lascia un registro** di cosa è andato dove, sotto un nome riservato (regola 4).
+
+Deve avvenire **prima** che il boot crei i file mancanti dai `.default`: altrimenti
+`userAccount.json5` rinascerebbe vuoto e nessuno potrebbe più entrare nel pannello.
+
+**I gruppi della regola 12**, ricavati da chi tocca i file di chi:
+
+| Gruppo | Plugin |
+|---|---|
+| Utenti e navbar | `adminUsers`, `adminAccessControl`, `adminBootstrapNavbar`, `bootstrapNavbar` |
+| Sei coppie | `analytics`, `csrfProtection`, `rateLimiter`, `sentinel`, `seo`, `urlRedirect`, ciascuno col suo admin |
+| Liberi | gli altri 11 |
+
+`admin` e `dbApi` leggono la configurazione di qualsiasi plugin: devono chiedere il
+percorso al core **prima** che il primo gruppo si sposti.
+
+---
+
+## Alternative scartate
+
+- **Migrazione affidata a ogni plugin.** Il codice sarebbe ripetuto in 27 posti e
+  nessuno potrebbe garantire « o tutto o niente » fra plugin intrecciati.
+  Centralizzata è un modulo solo, provato una volta e rimovibile in blocco. Il
+  prezzo è che il core conosce per nome i dati dei plugin del progetto: accettato
+  perché temporaneo.
+- **Un sistema di permessi fra plugin.** Nello stesso processo non fermerebbe un
+  plugin malevolo, e a uno corretto non serve. Le relazioni sono già dichiarate in
+  `dependency`.
+- **`/data/settings/<plugin>/` e `/data/dbApi/<plugin>/`**, la forma precedente:
+  divideva i dati di un plugin in più posti.
+- **Una sottocartella `config/`.** Superflua: il `.default` dice già quali file sono
+  configurazioni.
+- **Il flag in `pluginConfig`.** Finirebbe nella copia che l'utente modifica, mentre
+  descrive com'è scritto il codice. Inoltre una chiave nuova in un `.default` non
+  raggiunge le copie vive senza alzare `schemaVersion` (misurato).
+
+---
+
+## Conseguenze
+
+- Backup, spostamento e cancellazione dei dati di un plugin riguardano una cartella
+  sola, e il `.gitignore` una riga sola.
+- Quattro moduli del core cercano il file vivo accanto al suo `.default` e vanno
+  adattati: `materializeDirDefaults`, `reconcileSchemaVersions`, `migrationRunner`,
+  `resetConfigsToDefault`. Le fasi sono in
+  [`plugin-data-folder-implementation.it.md`](./plugin-data-folder-implementation.it.md).
+- La specifica di `dbApi` cambia: i database passano da `/data/dbApi/<plugin>/` a
+  `/data/<plugin>/dbApi/`. È spento di default e nessun plugin del progetto lo usa.
+- `exampleComplete` insegna oggi il contrario della regola 15: il suo
+  `uninstallPlugin` cancella i propri dati.
+
+---
+
+## Punti rimandati
+
+- **Plugin rischiosi in un processo separato.** Solo un appunto: nulla da fare ora.
+  È l'unico modo che nelle prove ha fermato ogni accesso (0 letture riuscite su 6,
+  con i permessi di Node). Richiederebbe messaggi al posto delle chiamate dirette,
+  le pagine EJS del plugin eseguite nel suo processo, il divieto di symlink verso i
+  dati altrui, e circa 52 MB di memoria per plugin.
+- **Temi e file del core** (`ital8Config.json5`, citato in 46 file di produzione;
+  `adminConfig.json5`; `koaSession.json5`) restano dove sono.
+- **Permessi di `koaSession.json5`:** oggi è leggibile da ogni utente della macchina
+  (644) e contiene le chiavi di sessione. È un file del core: va corretto a parte.
+- **Backup a sito acceso con un database aperto.** I dati appena scritti stanno nel
+  file `-wal`: copiare i file uno a uno può produrre una copia incompleta (dedotto).
+  Da risolvere prima che un plugin usi davvero `dbApi`.
+
+---
+
+## Storia
+
+- **2026-12-14** — Direzione fissata durante la riscrittura di `dbApi`: i dati vivi
+  escono dalle cartelle dei plugin.
+- **2026-12-23** — Standard discusso e approvato in cinque bozze.

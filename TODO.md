@@ -200,22 +200,12 @@ Fonte: [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecyc
       *Fonte: incontrato durante il Passo 4 di `sentinel`. Chiuso come R3 del
       «Piano di rifinitura».*
 
-- [ ] **Cartella `/data/` nella radice — spostare fuori dai plugin tutto ciò che è
-      « vivo ».** Decisione di direzione del maintainer (14/12/2026): i dati e le
-      impostazioni che il codice scrive a runtime non stanno dentro la cartella del
-      plugin, ma sotto una `/data/` nella radice, divisa per **sottosistema** e poi
-      per **plugin proprietario**:
-
-      ```
-      /data/dbApi/<plugin>/<file>.db        ← prima tappa, arriva con la riscrittura di dbApi
-      /data/settings/<plugin>/<file>.json5  ← questa voce: da fare separatamente
-      ```
-
-      Il primo livello (`dbApi`, `settings`, …) nomina il **sottosistema**, così due
-      sottosistemi non si contendono lo stesso nome; il secondo nomina il **plugin**,
-      così due plugin non si sovrappongono. *(Fonte: sessione del 14/12/2026 sulla
-      riscrittura di `dbApi`, dove la prima tappa è stata approvata e specificata in
-      [`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md).)*
+- [ ] **Cartella `/data/<plugin>/` — spostare fuori dai plugin tutto ciò che è
+      « vivo ».** Standard **approvato** il 23/12/2026, da implementare:
+      [`docs/decisions/plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md).
+      Configurazioni e dati di un plugin stanno nella **stessa** cartella, e i
+      database di `dbApi` in `/data/<plugin>/dbApi/`. Sostituisce la forma del
+      14/12/2026 (`/data/dbApi/<plugin>/` e `/data/settings/<plugin>/`).
 
       **Il movente, misurato.** Il `.gitignore` porta oggi **una ventina di righe
       dedicate a singoli plugin** — `plugins/analytics/data/`,
@@ -256,15 +246,16 @@ Fonte: [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecyc
       ripetute riguardano i file con **nome proprio**. Va tenuto presente nel
       dimensionare l'intervento.
 
-      **Da decidere quando ci si lavorerà:**
-      1. se `/data/settings/` ospiti **tutti** i vivi (descrittori compresi) o i soli
-         file con nome proprio;
-      2. come la coppia default↔vivo viene **dichiarata** una volta che non è più
-         deducibile dal nome del file (una mappa? una convenzione di percorso?);
-      3. cosa succede alle installazioni **esistenti**: serve una migrazione che
-         sposti i vivi, e va scritta con gli strumenti del progetto;
-      4. se `/data/` debba essere **una sola** data dir sondata al boot
-         (`getWritablePaths`) invece di una per plugin.
+      **Deciso il 23/12/2026** (erano le quattro domande aperte di questa voce):
+      si spostano **tutti** i vivi, descrittori compresi; la coppia default↔vivo si
+      riconosce dal nome, con le due cartelle calcolate dal core; le installazioni
+      esistenti passano con una migrazione **centralizzata** che sposta i file senza
+      perderli; la cartella di ogni plugin è una sola.
+
+- [ ] **Plugin rischiosi in un processo separato — solo annotato, nulla da fare
+      ora.** È l'unico modo misurato per impedire a un plugin di leggere i dati di un
+      altro. *(Fonte: [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md)
+      → *Punti rimandati*.)*
 
 ## 3. Installazione di pacchetti da repo Git
 
