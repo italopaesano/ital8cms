@@ -88,7 +88,7 @@ Lo stack è deliberatamente corto. Nessun transpiler, nessun bundler, nessun bui
 | **Node.js** | 24 (dalla 24.15) o 26 | runtime; moduli **CommonJS** |
 | **Koa** | 3.x | framework HTTP; middleware a cascata (modello "a cipolla") |
 | **koa-classic-server** | 5.x | file server "stile Apache" con render EJS integrato |
-| **@koa/router** | 15.x | rotte API dei plugin |
+| **@koa/router** | 16.x | rotte API dei plugin |
 | **EJS** | 6.x | motore dei template (pagine, temi, admin) |
 | **JSON5** | 2.x | formato di tutti i file di configurazione |
 | **koa-session** + **bcryptjs** | — | sessioni e hash delle password |

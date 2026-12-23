@@ -1096,11 +1096,6 @@ sempre il default branch.
       `require('inquirer').default` e continuano a chiamare `inquirer.prompt([...])`,
       cioè l'interop CommonJS del pacchetto ESM. Voce rimasta indietro rispetto al
       codice.
-- [ ] **`inquirer` 14 → 16.** Non più bloccato: esige `^22.22.2 || ^24.15.0 || >=26.0.0`,
-      e dalla v3.80.0 il progetto chiede `^24.15.0 || >=26.0.0`. È usato solo dai
-      comandi interattivi (`npm run start-configure`, `backup-manager`). Le due rotture
-      di inquirer 15 che riguardano le API non ci toccano (verificato nel 2026-12);
-      quelle della 16 sono da leggere.
 - [ ] **`better-sqlite3`** (plugin `dbApi`, oggi `active: 0`): alla riattivazione,
       valutare la versione corrente (range del plugin `^9.2.2`, latest 12.x con
       cambi di ABI) con install e test mirati.

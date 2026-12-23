@@ -178,7 +178,7 @@ ital8cms/
 Versioni esatte in `package.json`; qui solo le major, che cambiano le API.
 
 - **Framework:** Koa 3 (web framework basato su async/await)
-- **Routing:** @koa/router 15
+- **Routing:** @koa/router 16
 - **Middleware:** koa-bodyparser, koa-session 7, koa-classic-server 5
 - **Archiviazione dati:** file JSON (nessun database richiesto) — **una sola istanza per cartella**: nessun lock fra processi, e il boot lo rileva con `ital8cms.lock` (`REVIEW.md` → B7, [`docs/deployment.it.md`](./docs/deployment.it.md))
 - **Autenticazione:** bcryptjs 3 (hashing delle password)

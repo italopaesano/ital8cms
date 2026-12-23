@@ -14,6 +14,12 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.80.1 (2026-12-23): **deps: koa-classic-server 5.3.3, inquirer 16, @koa/router 16, nodemailer 11** - Tutte le dipendenze dirette sono all'ultima versione.
+  - **`koa-classic-server` 5.3.1 → 5.3.3** (produzione): aggiornamento di sicurezza del modulo, **consigliato a tutte le installazioni**.
+  - **`inquirer` 14.3.2 → 16.0.2** (produzione, solo comandi interattivi): reso possibile da Node 24.15. Le funzioni rimosse non sono usate dal progetto.
+  - **`@koa/router` 15.7.2 → 16.0.0** (produzione): nessuna modifica al codice del CMS.
+  - **`nodemailer` 10.6.11 → 11.1.0** (produzione): ⚠️ un indirizzo email malformato, che prima veniva aggiustato, ora è rifiutato. Controlla `defaultFrom` nella configurazione del plugin `mailer`.
+
 - v3.80.0 (2026-12-23): **Node 24 o 26: Node 22 non è più supportato** - ⚠️ **BREAKING**: prima di aggiornare il CMS, porta Node almeno alla **24.15**.
   - `engines.node` passa da `>=22.13.0` a `^24.15.0 || >=26.0.0`: le due linee LTS. Restano fuori la 22, la 23, la 25 e le prime 24 (fino alla 24.14). È il range che alcune dipendenze aggiornate pretendono, a partire da `inquirer`.
   - **Con un Node più vecchio il CMS parte lo stesso**, con il box `[NODE]` nel log: non è bloccato, ma non è più provato.
