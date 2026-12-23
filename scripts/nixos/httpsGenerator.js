@@ -65,7 +65,7 @@ function validateOpts(o) {
 }
 
 // ── Templates (pure) ────────────────────────────────────────────────────────
-// NB: `\${pkgs.nodejs_22}` resta un'interpolazione Nix nel file generato;
+// NB: `\${pkgs.nodejs_24}` resta un'interpolazione Nix nel file generato;
 // tutti gli altri `${...}` sono interpolazioni JavaScript (valori utente).
 
 function renderWebServiceNix(o) {
@@ -82,7 +82,7 @@ function renderWebServiceNix(o) {
       Type = "simple";
       User = "${o.user}";
       WorkingDirectory = "${o.projectRoot}";
-      ExecStart = "\${pkgs.nodejs_22}/bin/node ${o.projectRoot}/index.js";
+      ExecStart = "\${pkgs.nodejs_24}/bin/node ${o.projectRoot}/index.js";
       AmbientCapabilities   = [ "CAP_NET_BIND_SERVICE" ];  # bind su 80/443 da non-root
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
       SupplementaryGroups   = [ "acme" ];                  # per leggere /var/lib/acme/${o.domain}/key.pem
@@ -170,7 +170,7 @@ function renderHttpsNix(o) {
     parts.push('      User = "ital8cms";');
     parts.push('      Group = "ital8cms";');
     parts.push(`      WorkingDirectory = "${o.projectRoot}";`);
-    parts.push('      ExecStart = "\${pkgs.nodejs_22}/bin/node index.js";');
+    parts.push('      ExecStart = "\${pkgs.nodejs_24}/bin/node index.js";');
     parts.push('      Restart = "on-failure";');
     parts.push('      AmbientCapabilities   = [ "CAP_NET_BIND_SERVICE" ];');
     parts.push('      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];');

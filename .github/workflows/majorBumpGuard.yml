@@ -72,7 +72,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
 
       # --ignore-scripts: serve solo `semver` per il confronto degli engines,
@@ -193,7 +193,7 @@ jobs:
               + `**Floor dichiarato dal progetto:** \`${floor}\` (da \`package.json → engines.node: "${rangeNostro}"\`).\n`;
             if (violazioni.length) {
               md += `\n> 🔴 **Questo check FALLISCE.** ${violazioni.length} pacchetto/i esige/esigono un Node più recente del floor che il progetto promette agli utenti.\n`
-                + `> Sulle versioni della matrice principale il problema **non si vede**, perché \`actions/setup-node\` risolve \`22.x\`/\`24.x\` all'ultima della linea.\n`
+                + `> Sulle versioni della matrice principale il problema **non si vede**, perché \`actions/setup-node\` risolve \`24.x\`/\`26.x\` all'ultima della linea.\n`
                 + `> Due uscite, entrambe deliberate: **alzare \`engines.node\`** (restrizione visibile all'utente, quindi decisione di progetto) oppure **non adottare questa versione** e registrarne la ragione in \`TODO.md\`.\n`;
             }
           }

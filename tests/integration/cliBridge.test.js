@@ -99,6 +99,25 @@ function waitForSocket(timeoutMs = 25000) {
   });
 }
 
+/**
+ * The control socket opens early in the boot, the HTTP port at the very end: with
+ * only the wait above, a slow boot made the first HTTP test fail (ECONNREFUSED).
+ */
+async function waitForHttp(timeoutMs = 25000) {
+  const startedAt = Date.now();
+  for (;;) {
+    const refused = await new Promise((resolve) => {
+      http.get({ host: '127.0.0.1', port: TEST_HTTP_PORT, path: '/' }, (res) => { res.resume(); resolve(null); })
+        .on('error', resolve);
+    });
+    if (!refused) return;
+    if (Date.now() - startedAt > timeoutMs) {
+      throw new Error(`HTTP port ${TEST_HTTP_PORT} not open after ${timeoutMs}ms (${refused.message})\n--- server output ---\n${serverOutput}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 function runClient(args) {
   return new Promise((resolve) => {
     const proc = spawn('node', [CLIENT_PATH, ...args], {
@@ -233,6 +252,7 @@ beforeAll(async () => {
   serverProc.stdout.on('data', (c) => { serverOutput += c.toString(); });
   serverProc.stderr.on('data', (c) => { serverOutput += c.toString(); });
   await waitForSocket();
+  await waitForHttp();
 });
 
 afterAll(async () => {

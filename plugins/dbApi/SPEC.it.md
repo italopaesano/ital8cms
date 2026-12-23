@@ -125,13 +125,13 @@ definite dall'utente che `node:sqlite` non ha.
    all'installazione.
 
 **È per il punto 2 che esiste il ripiego.** `node:sqlite` è dentro il binario di
-Node, non installa nulla, e il floor del progetto (`engines.node: ">=22.13.0"`) è
-**esattamente** la versione da cui gira senza flag: c'è **sempre**. Il ripiego
+Node, non installa nulla, e ogni versione di Node
+supportata dal progetto (`engines.node`) lo esegue senza flag: c'è **sempre**. Il ripiego
 copre così, senza che l'utente ne sappia nulla, sia la piattaforma scoperta sia
 l'installazione che per qualunque ragione non ha i 27 MB.
 
 Due avvertenze da isolare **dentro il driver di ripiego**, non da propagare ai
-plugin: su Node 22 `node:sqlite` emette un `ExperimentalWarning`, e la
+plugin: `node:sqlite` può emettere un `ExperimentalWarning`, e la
 documentazione ufficiale lo marca *release candidate*; su Node 26.11 la classe
 `DatabaseSync` è stata **rinominata `Database`** *(dedotto, da ricerca)*.
 

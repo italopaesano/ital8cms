@@ -3,7 +3,7 @@
 (pkgs.buildFHSEnv {
   name = "playwright-env";
   targetPkgs = pkgs: with pkgs; [
-    nodejs_22
+    nodejs_24
 
     # Playwright browser dependencies
     glib

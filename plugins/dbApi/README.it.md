@@ -359,7 +359,7 @@ cartella non girerebbero mai.
 | `better-sqlite3` | npm, **opzionale** | driver SQLite predefinito. Senza, si ripiega su `node:sqlite` |
 | `pg` | npm, **opzionale** | serve solo con `selectedEngine: "postgresql"` |
 | `mysql2` | npm, **opzionale** | serve solo con `selectedEngine: "mariadb"` |
-| `node:sqlite` | built-in | dentro Node ≥ 22.13: nessuna installazione |
+| `node:sqlite` | built-in | dentro ogni Node supportato dal progetto: nessuna installazione |
 | ital8cms | host | `core/loadJson5`, `core/logger` |
 
 > ⚠️ **Nessuno dei tre driver è in `nodeModuleDependency`, ed è deliberato.** Un

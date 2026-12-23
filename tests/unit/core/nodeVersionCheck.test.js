@@ -68,8 +68,8 @@ describe('classifyNodeVersion', () => {
 
   test('coglie le finestre scoperte di un range a più clausole (il caso inquirer 15)', () => {
     // `^22.22.2 || ^24.15.0 || >=26.0.0` lascia fuori 22.13–22.22.1, la 23.x,
-    // 24.0–24.14 e la 25.x: è esattamente la forma che il CI non vedeva, perché
-    // setup-node risolve `22.x`/`24.x` all'ultima della linea.
+    // 24.0–24.14 e la 25.x: è la forma che il CI non vedeva, perché setup-node
+    // risolve `24.x` all'ultima della linea.
     const dir = radiceCon('^22.22.2 || ^24.15.0 || >=26.0.0');
     const fuori = ['22.13.0', '22.22.1', '23.11.0', '24.0.0', '24.14.0', '25.0.0'];
     const dentro = ['22.22.2', '22.24.0', '24.15.0', '24.24.0', '26.0.0'];
@@ -110,9 +110,9 @@ describe('classifyNodeVersion', () => {
   test('il package.json REALE del progetto è classificabile (non unknown)', () => {
     // Senza questo, un `engines.node` rotto nel manifest vero renderebbe il
     // controllo inerte in produzione mentre tutti i test sopra restano verdi.
-    const v = classifyNodeVersion({ projectRoot: RADICE, running: '22.13.0' });
-    expect(v.tier).not.toBe('unknown');
-    expect(v.floor).toBeTruthy();
+    const tierOf = (running) => classifyNodeVersion({ projectRoot: RADICE, running }).tier;
+    expect(['24.15.0', '24.24.0', '26.0.0', '26.15.1'].map(tierOf)).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(['22.24.0', '24.14.0', '25.9.0'].map(tierOf)).toEqual(['unsupported', 'unsupported', 'unsupported']);
   });
 });
 

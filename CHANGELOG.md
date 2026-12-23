@@ -14,6 +14,14 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.80.0 (2026-12-23): **Node 24 o 26: Node 22 non è più supportato** - ⚠️ **BREAKING**: prima di aggiornare il CMS, porta Node almeno alla **24.15**.
+  - `engines.node` passa da `>=22.13.0` a `^24.15.0 || >=26.0.0`: le due linee LTS. Restano fuori la 22, la 23, la 25 e le prime 24 (fino alla 24.14). È il range che alcune dipendenze aggiornate pretendono, a partire da `inquirer`.
+  - **Con un Node più vecchio il CMS parte lo stesso**, con il box `[NODE]` nel log: non è bloccato, ma non è più provato.
+  - **CI:** i test girano su Node 24 e 26 (prima 22 e 24), più la 24.15.0 esatta.
+  - **NixOS:** `shell.nix`, il generatore HTTPS e gli esempi usano `nodejs_24`. Se il tuo canale ne ha una precedente alla 24.15, il box `[NODE]` lo dice.
+  - **Test:** il censimento delle dipendenze controlla ora **tutte** le versioni promesse, non solo la minima.
+  - **Test:** `cliBridge.test.js` attendeva solo il socket di controllo, che si apre molto prima della porta HTTP: su un avvio lento falliva con `ECONNREFUSED`. Ora attende entrambi.
+
 - v3.79.0 (2026-12-23): **🔒 Togliere un ruolo a chi era già collegato non aveva effetto fino a 24 ore** - ⚠️ Al primo avvio dopo l'aggiornamento **tutti devono rifare il login**, una volta.
   - **Il difetto (misurato):** i ruoli erano copiati nella sessione al login e mai riletti. Un root degradato conservava ogni potere, compreso quello di ridarsi il ruolo; un utente cancellato o con la password cambiata restava collegato.
   - **Ora:** a ogni richiesta la sessione è confrontata con `userAccount.json5`. Un cambio di ruolo vale subito; un account cancellato o con una password nuova viene scollegato. Il file si rilegge solo quando cambia.

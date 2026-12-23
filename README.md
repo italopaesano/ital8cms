@@ -19,7 +19,7 @@
 - **File-based storage** - no database installation required
 - **JSON5 configuration** with comments and trailing commas support
 - **Modular theme system** with EJS templates and automatic customization injection
-- **Modern stack** - Koa 3, Node.js >=22.13
+- **Modern stack** - Koa 3, Node.js 24 (from 24.15) or 26
 - **Session-based authentication** with RBAC
 - **Bootstrap 5.3** integration
 

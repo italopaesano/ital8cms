@@ -85,7 +85,7 @@ Lo stack è deliberatamente corto. Nessun transpiler, nessun bundler, nessun bui
 
 | Componente | Versione | Ruolo |
 |---|---|---|
-| **Node.js** | ≥ 22.13 | runtime; moduli **CommonJS** |
+| **Node.js** | 24 (dalla 24.15) o 26 | runtime; moduli **CommonJS** |
 | **Koa** | 3.x | framework HTTP; middleware a cascata (modello "a cipolla") |
 | **koa-classic-server** | 5.x | file server "stile Apache" con render EJS integrato |
 | **@koa/router** | 15.x | rotte API dei plugin |

@@ -415,7 +415,7 @@ Il bilancio onesto richiede anche questa lista, perché sono le cose da **non** 
 2. **Il CHANGELOG forense con mutazioni verificate** — "rimetto il difetto, N test falliscono" è un livello di igiene raro anche in progetti grandi.
 3. **La coerenza fail-closed** — rotta non dichiarata = non registrata; baseline in codice; 404 anti-enumerazione. Una filosofia, non una collezione di fix.
 4. **Il boot graceful col confine esplicito** (`essentialPlugins`): degradare con grazia *e* sapere dove la grazia finisce.
-5. **La CI reale**: matrice Node 22/24, suite completa + E2E, audit settimanale, ratchet di coverage.
+5. **La CI reale**: matrice Node 24/26, suite completa + E2E, audit settimanale, ratchet di coverage.
 6. **Il metodo stesso**: un progetto personale che mantiene `REVIEW.md` contro sé stesso ha il segnale di maturità più raro che esista.
 
 ### Se dovessi scegliere io: l'ordine d'attacco

@@ -260,7 +260,7 @@ La via più rapida per mettere online un sito: il servizio gira come un **utente
       User = "web";                                   # ⚠ il tuo utente di login
       # Group omesso → usa il gruppo primario dell'utente
       WorkingDirectory = "/home/web/example.com";     # ⚠ /home/<utente>/<sito>
-      ExecStart = "${pkgs.nodejs_22}/bin/node /home/web/example.com/index.js";
+      ExecStart = "${pkgs.nodejs_24}/bin/node /home/web/example.com/index.js";
 
       AmbientCapabilities   = [ "CAP_NET_BIND_SERVICE" ];  # bind su 80/443 da non-root
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
@@ -389,7 +389,7 @@ in {
       User = "ital8cms";
       Group = "ital8cms";
       WorkingDirectory = projectRoot;
-      ExecStart = "${pkgs.nodejs_22}/bin/node index.js";
+      ExecStart = "${pkgs.nodejs_24}/bin/node index.js";
       Restart = "on-failure";
       AmbientCapabilities   = [ "CAP_NET_BIND_SERVICE" ];
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
@@ -521,7 +521,7 @@ in {
       User = "ital8cms";
       Group = "ital8cms";
       WorkingDirectory = projectRoot;
-      ExecStart = "${pkgs.nodejs_22}/bin/node index.js";
+      ExecStart = "${pkgs.nodejs_24}/bin/node index.js";
       Restart = "on-failure";
       ProtectSystem = "strict";
       ReadWritePaths = [ projectRoot ];
