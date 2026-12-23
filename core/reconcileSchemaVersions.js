@@ -46,10 +46,12 @@
 const fs = require('fs');
 const path = require('path');
 const reconcileSchemaVersion = require('./reconcileSchemaVersion');
+const getPluginDataFolder = require('./pluginDataFolder');
 
 const DEFAULT_SUFFIX = '.default.json5';
 
-// Scansiona i figli diretti di un contenitore → coppie default/vivo.
+// Scansiona i figli diretti di un contenitore → coppie default/vivo. Il default sta
+// nella cartella del pacchetto, il vivo dove dice core/pluginDataFolder.js.
 function scanContainer(containerDir) {
   const pairs = [];
   let entries;
@@ -62,14 +64,16 @@ function scanContainer(containerDir) {
     if (!entry.isDirectory()) continue;
     const sub = path.join(containerDir, entry.name);
     let files;
-    try { files = fs.readdirSync(sub); } catch (_) { continue; }
+    let liveDir;
+    // Una cartella illeggibile si salta: a segnalarla, con la causa, è pluginSys.
+    try { files = fs.readdirSync(sub); liveDir = getPluginDataFolder(sub); } catch (_) { continue; }
     for (const f of files) {
       if (!f.endsWith(DEFAULT_SUFFIX)) continue;
       const liveName = f.slice(0, -DEFAULT_SUFFIX.length) + '.json5';
       pairs.push({
         label: `${entry.name}/${liveName}`,
         defaultPath: path.join(sub, f),
-        livePath: path.join(sub, liveName),
+        livePath: path.join(liveDir, liveName),
       });
     }
   }

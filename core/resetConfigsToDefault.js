@@ -17,13 +17,19 @@
  *   - NON tocca i `*.default.json5` (sono la fonte di verità).
  *   - NON tocca file senza default (codice, log runtime, ecc.).
  *
+ * DOVE STANNO I VIVI: i `.default` si leggono in `dir` (il codice), i vivi si
+ * cercano dove dice core/pluginDataFolder.js — per un plugin che dichiara
+ * `usesDataFolder` è `/data/<nome>/`. `liveDir` lo forza: serve a chi vuole agire
+ * proprio sulla cartella del pacchetto, come l'installazione da Git che scarta i
+ * vivi pubblicati per errore dall'autore e non deve MAI toccare `/data`.
+ *
  * Sicurezza: `dryRun` per ispezionare cosa verrebbe rimosso senza toccare il
  * disco. Il flag `userDataFiles` nel risultato segnala i reset che azzerano dati
  * utente (es. `userAccount.json5`) — il chiamante (CLI) lo usa per un avviso
  * rafforzato.
  *
  * API:
- *   resetConfigsToDefault(dir, { dryRun=false }) → Promise<{ removed, absent, userDataFiles, errors }>
+ *   resetConfigsToDefault(dir, { dryRun=false, liveDir }) → Promise<{ removed, absent, userDataFiles, errors }>
  *     - removed:       string[]  vivi rimossi (o che verrebbero rimossi se dryRun)
  *     - absent:        string[]  default senza vivo (niente da fare)
  *     - userDataFiles: string[]  sottoinsieme di removed che è dato utente
@@ -37,6 +43,8 @@
 const fs = require('fs').promises;
 const path = require('path');
 
+const getPluginDataFolder = require('./pluginDataFolder');
+
 const DEFAULT_SUFFIX = '.default.json5';
 
 // File i cui reset azzerano DATI UTENTE (non semplice configurazione): meritano
@@ -49,6 +57,7 @@ const USER_DATA_LIVE_FILES = new Set(['userAccount.json5', 'userRole.json5']);
  * @param {string} dir - Cartella di un plugin/tema.
  * @param {object} [options]
  * @param {boolean} [options.dryRun=false] - Se true, non cancella nulla (solo report).
+ * @param {string} [options.liveDir] - Cartella dei vivi, se diversa da quella in uso.
  * @returns {Promise<{removed: string[], absent: string[], userDataFiles: string[], errors: Array<{file: string, message: string}>}>}
  * @throws {Error} Se `dir` non è valido, non esiste, o non è una directory.
  */
@@ -69,6 +78,7 @@ async function resetConfigsToDefault(dir, options = {}) {
     throw new Error(`resetConfigsToDefault: il path non è una directory: ${dir}`);
   }
 
+  const liveDir = options.liveDir || getPluginDataFolder(dir);
   const entries = await fs.readdir(dir);
   const defaults = entries.filter((name) => name.endsWith(DEFAULT_SUFFIX)).sort();
 
@@ -79,7 +89,7 @@ async function resetConfigsToDefault(dir, options = {}) {
 
   for (const defaultName of defaults) {
     const liveName = defaultName.slice(0, -DEFAULT_SUFFIX.length) + '.json5';
-    const livePath = path.join(dir, liveName);
+    const livePath = path.join(liveDir, liveName);
 
     let liveExists = false;
     try {

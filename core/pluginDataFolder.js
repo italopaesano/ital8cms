@@ -1,0 +1,149 @@
+/**
+ * pluginDataFolder — where the live files of a plugin are.
+ *
+ * A plugin's folder (`plugins/<name>/`) holds only code. Everything that is born
+ * or changes on the spot — live configs, logs, counters, databases — belongs to
+ * `/data/<name>/`. This module is the ONLY place that knows how to go from one to
+ * the other: nobody builds that path by hand.
+ * → docs/decisions/plugin-data-folder.it.md
+ *
+ * ─── WHERE THE FILES SHOULD BE vs WHERE THEY ARE ────────────────────────────
+ * `usesDataFolder: true` in `pluginDescription.json5` says where the files SHOULD
+ * be. It is not enough: right after an update the flag is already there while the
+ * files are still in the old place, and they stay there if moving them fails.
+ * Answering `/data` in that window would make the CMS regenerate an EMPTY
+ * `userAccount.json5` there, and nobody could log in any more.
+ *
+ * So the answer follows the live descriptor (`pluginConfig.json5`), which
+ * `core/relocatePluginData.js` moves LAST:
+ *
+ *   flag      live descriptor             answer
+ *   -------   -------------------------   -------------------------------------
+ *   missing   anywhere                    plugins/<name>/
+ *   true      only in the old place       plugins/<name>/   not moved yet
+ *   true      in the new place            /data/<name>/
+ *   true      in neither, but other live  plugins/<name>/   not moved yet
+ *             configs in the old place
+ *   true      in neither, nothing old     /data/<name>/     fresh installation
+ *
+ * A standalone module, not a `pluginSys` method: 14 plugins read their own config
+ * at `require` time, before `pluginSys` can hand them anything; the wizard and the
+ * CLI have no `pluginSys` at all.
+ *
+ * Nothing is cached: the position of the descriptor changes during the boot.
+ *
+ * API:
+ *   getPluginDataFolder(pathPluginFolder)              → where the live files ARE
+ *   getPluginDataFolder.usesDataFolder(pathPluginFolder) → does it follow the standard?
+ *   getPluginDataFolder.dataFolderOf(pathPluginFolder)   → where they SHOULD be
+ *   getPluginDataFolder.otherFolderOf(pathPluginFolder)  → the place NOT in use, or null
+ *   getPluginDataFolder.ensure(pathPluginFolder)         → same as the first, creating it
+ *
+ * Themes use the same config modules and have no `pluginDescription.json5`: for
+ * them every answer is their own folder.
+ */
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const loadJson5 = require('./loadJson5');
+
+const DATA_ROOT_NAME = 'data';
+const DESCRIPTION_FILE = 'pluginDescription.json5';
+const LIVE_DESCRIPTOR = 'pluginConfig.json5';
+const DEFAULT_SUFFIX = '.default.json5';
+
+/**
+ * Whether the plugin declares that it follows the standard.
+ *
+ * Only a literal `true` counts. A MISSING description means "no" (a theme, or a
+ * folder that is not a plugin); an UNREADABLE one throws: falling back to the old
+ * place would look for the files where they no longer are.
+ *
+ * @param {string} pathPluginFolder
+ * @returns {boolean}
+ * @throws {Error} if `pluginDescription.json5` exists but cannot be parsed.
+ */
+function usesDataFolder(pathPluginFolder) {
+  const descriptionPath = path.join(pathPluginFolder, DESCRIPTION_FILE);
+  if (!fs.existsSync(descriptionPath)) return false;
+  const description = loadJson5(descriptionPath);
+  return !!description && description.usesDataFolder === true;
+}
+
+/**
+ * The folder the standard assigns to a plugin, whether or not it is in use yet.
+ * The project root is two levels above the plugin folder.
+ *
+ * @param {string} pathPluginFolder
+ * @returns {string} absolute path of `<root>/data/<name>`
+ */
+function dataFolderOf(pathPluginFolder) {
+  const folder = path.resolve(pathPluginFolder);
+  return path.join(folder, '..', '..', DATA_ROOT_NAME, path.basename(folder));
+}
+
+// Live configs still in the old place: files that have their `.default` beside.
+function hasLiveConfigs(pathPluginFolder) {
+  let names;
+  try { names = fs.readdirSync(pathPluginFolder); } catch (_) { return false; }
+  const present = new Set(names);
+  return names.some((name) => name.endsWith(DEFAULT_SUFFIX)
+    && present.has(name.slice(0, -DEFAULT_SUFFIX.length) + '.json5'));
+}
+
+/**
+ * Where the live files of a plugin are right now (see the table above).
+ *
+ * @param {string} pathPluginFolder - The plugin's CODE folder, `plugins/<name>`.
+ * @returns {string} The folder to read and write live files in. An argument that
+ *   is not a string is returned as it is: callers that receive no folder keep
+ *   failing — or falling back — exactly where they did.
+ */
+function getPluginDataFolder(pathPluginFolder) {
+  if (typeof pathPluginFolder !== 'string' || pathPluginFolder === '') return pathPluginFolder;
+  if (!usesDataFolder(pathPluginFolder)) return pathPluginFolder;
+
+  const dataFolder = dataFolderOf(pathPluginFolder);
+  if (fs.existsSync(path.join(dataFolder, LIVE_DESCRIPTOR))) return dataFolder;
+  return hasLiveConfigs(pathPluginFolder) ? pathPluginFolder : dataFolder;
+}
+
+/**
+ * The place a plugin is NOT using: the data folder while it still lives in the old
+ * place (or has no flag), its code folder once it has moved.
+ *
+ * It exists for one rule: a live config is never regenerated from its `.default`
+ * while a copy of it exists in the other place. It holds in both directions, so
+ * also when a plugin goes back to a version without the flag.
+ *
+ * @param {string} pathPluginFolder
+ * @returns {string|null} `null` for a folder that is not a plugin (a theme).
+ */
+function otherFolderOf(pathPluginFolder) {
+  if (!fs.existsSync(path.join(pathPluginFolder, DESCRIPTION_FILE))) return null;
+  const dataFolder = dataFolderOf(pathPluginFolder);
+  return getPluginDataFolder(pathPluginFolder) === dataFolder ? pathPluginFolder : dataFolder;
+}
+
+/**
+ * Like `getPluginDataFolder`, and the folder exists when it returns.
+ *
+ * Created with mode 700: it holds password hashes and private configuration. An
+ * existing folder is left as it is.
+ *
+ * @param {string} pathPluginFolder
+ * @returns {string}
+ */
+function ensure(pathPluginFolder) {
+  const folder = getPluginDataFolder(pathPluginFolder);
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  return folder;
+}
+
+module.exports = getPluginDataFolder;
+module.exports.usesDataFolder = usesDataFolder;
+module.exports.dataFolderOf = dataFolderOf;
+module.exports.otherFolderOf = otherFolderOf;
+module.exports.ensure = ensure;

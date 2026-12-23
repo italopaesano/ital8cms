@@ -1,9 +1,9 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Decisione: la cartella dati dei plugin (`/data/<plugin>/`)
 
-> **Stato: APPROVATO, NON IMPLEMENTATO** — standard discusso e approvato dal
-> maintainer il 2026-12-23. Nessuna riga di codice lo realizza ancora: oggi i
-> plugin scrivono nella propria cartella, come descritto in *Contesto*.
+> **Stato: APPROVATO, IN IMPLEMENTAZIONE** — standard discusso e approvato dal
+> maintainer il 2026-12-23. Fasi e avanzamento in
+> [`plugin-data-folder-implementation.it.md`](./plugin-data-folder-implementation.it.md).
 
 **Il principio in una riga:** in `plugins/<nome>/` c'è solo codice, identico al
 repository; tutto ciò che nasce o cambia sul posto sta in `/data/<nome>/`.
@@ -115,6 +115,7 @@ Ogni plugin decide da sé dove scrivere, e nessuno lo controlla. Misurato il
 |---|---|---|
 | `seo`, `media`, `adminMedia`, `adminBootstrapNavbar` | `/www` | contenuti del sito |
 | `admin` | `/www`, `plugins/`, `themes/`, `ital8Config.json5`, `backups/` | pagine, installazioni, impostazioni di sistema |
+| `admin` | il `pluginConfig.json5` di qualsiasi plugin | è il suo mestiere: attivare e configurare plugin |
 
 Ogni eccezione nuova va dichiarata con la sua ragione.
 

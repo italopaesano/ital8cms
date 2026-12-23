@@ -12,6 +12,16 @@
  *   (es. `pluginConfig.default.json5` → `pluginConfig.json5`,
  *        `seoPages.default.json5`     → `seoPages.json5`).
  *
+ * DOVE NASCE IL VIVO: per un plugin che dichiara `usesDataFolder` il default sta
+ * nella cartella del codice e il vivo in `/data/<nome>/`; lo decide
+ * core/pluginDataFolder.js. Per tutti gli altri, temi compresi, le due cartelle
+ * coincidono.
+ *
+ * MAI DUE COPIE: se il vivo manca dal posto in uso ma esiste nell'ALTRO, non viene
+ * rigenerato — finisce in `errors`. Rigenerarlo significherebbe, per esempio,
+ * servire un `userAccount.json5` vuoto mentre gli utenti veri sono altrove
+ * (docs/decisions/plugin-data-folder.it.md, regola 11).
+ *
  * Non ricorsiva: opera solo sui file diretti della directory indicata (i config
  * di un plugin/tema vivono nella sua radice). I file che non terminano in
  * `.default.json5` sono ignorati.
@@ -37,8 +47,13 @@
 const fs = require('fs').promises;
 const path = require('path');
 const materializeFromDefault = require('./materializeFromDefault');
+const getPluginDataFolder = require('./pluginDataFolder');
 
 const DEFAULT_SUFFIX = '.default.json5';
+
+async function exists(filePath) {
+  try { await fs.access(filePath); return true; } catch (_) { return false; }
+}
 
 /**
  * Materializza i config vivi mancanti di una directory dai loro `.default`.
@@ -70,11 +85,19 @@ async function materializeDirDefaults(dir) {
   const skipped = [];
   const errors = [];
 
+  if (defaults.length === 0) return { created, skipped, errors };
+
+  const liveDir = getPluginDataFolder.ensure(dir);
+  const otherDir = getPluginDataFolder.otherFolderOf(dir);
+
   for (const defaultName of defaults) {
     const liveName = defaultName.slice(0, -DEFAULT_SUFFIX.length) + '.json5';
     const defaultPath = path.join(dir, defaultName);
-    const livePath = path.join(dir, liveName);
+    const livePath = path.join(liveDir, liveName);
     try {
+      if (otherDir && !(await exists(livePath)) && await exists(path.join(otherDir, liveName))) {
+        throw new Error(`non rigenerato dal .default: esiste già in ${otherDir}`);
+      }
       const result = await materializeFromDefault(defaultPath, livePath);
       if (result.created) created.push(liveName);
       else skipped.push(liveName);

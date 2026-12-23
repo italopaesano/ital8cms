@@ -56,6 +56,7 @@ const loadJson5 = require('./loadJson5');
 const setJson5Key = require('./setJson5Key');
 const saveJson5 = require('./saveJson5');
 const logger = require('./logger');
+const getPluginDataFolder = require('./pluginDataFolder');
 
 const MIGRATIONS_DIR = 'migrations';
 const MIGRATIONS_INDEX = 'migrations.json5';
@@ -72,17 +73,23 @@ const CORE_CONFIGS = [
 
 // ── Costruzione dei target ───────────────────────────────────────────────────
 
+// `packageDir` è la cartella dei VIVI: è l'unica cosa per cui gli script di
+// migrazione la usano. Il codice del pacchetto — i `.default` e `migrations/` —
+// sta in `defaultsDir`. Coincidono per i temi e per i plugin senza
+// `usesDataFolder` (core/pluginDataFolder.js).
 function makePackageTarget(projectRoot, container, name) {
   const descriptor = container === 'themes' ? 'themeConfig' : 'pluginConfig';
-  const packageDir = path.join(projectRoot, container, name);
+  const defaultsDir = path.join(projectRoot, container, name);
+  const packageDir = getPluginDataFolder(defaultsDir);
   return {
     label: `${container}/${name}`,
     kind: container === 'themes' ? 'theme' : 'plugin',
     name,
     packageDir,
+    defaultsDir,
     livePath: path.join(packageDir, `${descriptor}.json5`),
-    defaultPath: path.join(packageDir, `${descriptor}.default.json5`),
-    migrationsDir: path.join(packageDir, MIGRATIONS_DIR),
+    defaultPath: path.join(defaultsDir, `${descriptor}.default.json5`),
+    migrationsDir: path.join(defaultsDir, MIGRATIONS_DIR),
   };
 }
 
@@ -94,6 +101,7 @@ function makeCoreTarget(projectRoot, entry) {
     // Per i core il "pacchetto" è la cartella che ospita il config: è lì che uno
     // script può scrivere.
     packageDir: path.dirname(path.join(projectRoot, entry.live)),
+    defaultsDir: path.dirname(path.join(projectRoot, entry.default)),
     livePath: path.join(projectRoot, entry.live),
     defaultPath: path.join(projectRoot, entry.default),
     migrationsDir: path.join(projectRoot, 'core', MIGRATIONS_DIR, entry.name),
@@ -114,7 +122,9 @@ function collectTargets(projectRoot) {
     try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch (_) { continue; }
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      targets.push(makePackageTarget(projectRoot, container, entry.name));
+      // Un pluginDescription.json5 illeggibile riguarda quel plugin: lo segnala
+      // pluginSys, e qui non deve fermare il rilevamento per tutti gli altri.
+      try { targets.push(makePackageTarget(projectRoot, container, entry.name)); } catch (_) { continue; }
     }
   }
   for (const entry of CORE_CONFIGS) targets.push(makeCoreTarget(projectRoot, entry));
@@ -441,7 +451,7 @@ async function alignTouchedSchemaVersions(targetObj, step) {
   for (const relative of step.touches) {
     const livePath = path.join(targetObj.packageDir, relative);
     if (livePath === targetObj.livePath) continue; // già allineato dal chiamante
-    const defaultPath = livePath.replace(/\.json5$/, '.default.json5');
+    const defaultPath = path.join(targetObj.defaultsDir, relative.replace(/\.json5$/, '.default.json5'));
     if (!fs.existsSync(livePath) || !fs.existsSync(defaultPath)) continue;
     const defaultVersion = readClock(defaultPath);
     if (defaultVersion === null) continue;

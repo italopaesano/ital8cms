@@ -2,6 +2,7 @@
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { TEST_PASSWORD, TEST_USERS, URLS } = require('./testConstants');
 const { postWithCsrf } = require('./csrfHelper');
 
@@ -300,7 +301,7 @@ test.describe('Role separation: root vs admin', () => {
 // Open sessions follow the account
 // ========================================================================
 test.describe('Open sessions follow the account', () => {
-  const ACCOUNTS = path.join(__dirname, '../../plugins/adminUsers/userAccount.json5');
+  const ACCOUNTS = path.join(getPluginDataFolder(path.join(__dirname, '../../plugins/adminUsers')), 'userAccount.json5');
   const USER = { username: '__testRevoked', email: 'revoked@test.ital8cms.dev' };
   const status = async (page, url) => (await page.request.get(url, { maxRedirects: 0 })).status();
 

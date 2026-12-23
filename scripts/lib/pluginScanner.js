@@ -2,6 +2,7 @@
 const fs = require('fs')
 const path = require('path')
 const loadJson5 = require('../../core/loadJson5')
+const getPluginDataFolder = require('../../core/pluginDataFolder')
 
 /**
  * Scansione plugin con script di inizializzazione
@@ -52,10 +53,10 @@ class PluginScanner {
 
       if (fs.existsSync(initScriptPath)) {
         // Leggi pluginConfig.json5 per metadati
-        const pluginConfigPath = path.join(pluginPath, 'pluginConfig.json5')
         let pluginConfig = {}
 
         try {
+          const pluginConfigPath = path.join(getPluginDataFolder(pluginPath), 'pluginConfig.json5')
           if (fs.existsSync(pluginConfigPath)) {
             pluginConfig = loadJson5(pluginConfigPath)
           }

@@ -2,11 +2,13 @@
 const fs = require('fs')
 const path = require('path')
 const loadJson5 = require('../../core/loadJson5')
+const getPluginDataFolder = require('../../core/pluginDataFolder')
 
 /**
  * Gestione stato inizializzazione
  * - Stato globale: /scripts/initState.json5
- * - Stato plugin: /plugins/{pluginName}/scripts/initState.json5
+ * - Stato plugin: /data/{pluginName}/initState.json5 per i plugin che dichiarano
+ *   `usesDataFolder`, /plugins/{pluginName}/scripts/initState.json5 per gli altri
  */
 class StateManager {
   /**
@@ -145,7 +147,10 @@ ${JSON.stringify(stateWithComment, null, 2)}`
    * @returns {String}
    */
   getPluginStatePath(pluginPath) {
-    return path.join(pluginPath, 'scripts', 'initState.json5')
+    const dataFolder = getPluginDataFolder(pluginPath)
+    return dataFolder === pluginPath
+      ? path.join(pluginPath, 'scripts', 'initState.json5')
+      : path.join(dataFolder, 'initState.json5')
   }
 
   /**
@@ -184,11 +189,9 @@ ${JSON.stringify(stateWithComment, null, 2)}`
   writePluginState(pluginPath, state) {
     const statePath = this.getPluginStatePath(pluginPath)
 
-    // Crea directory scripts se non esiste
-    const scriptsDir = path.dirname(statePath)
-    if (!fs.existsSync(scriptsDir)) {
-      fs.mkdirSync(scriptsDir, { recursive: true })
-    }
+    // Crea la cartella che lo ospita se non esiste
+    getPluginDataFolder.ensure(pluginPath)
+    fs.mkdirSync(path.dirname(statePath), { recursive: true })
 
     const pluginName = path.basename(pluginPath)
     const stateWithComment = {

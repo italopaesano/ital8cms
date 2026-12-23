@@ -21,6 +21,7 @@
 
 const path = require('path');
 const materializeFromDefault = require('../../core/materializeFromDefault');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -33,7 +34,7 @@ async function main() {
   );
   await materializeFromDefault(
     path.join(ROOT, 'plugins/adminUsers/userAccount.default.json5'),
-    path.join(ROOT, 'plugins/adminUsers/userAccount.json5'),
+    path.join(getPluginDataFolder.ensure(path.join(ROOT, 'plugins/adminUsers')), 'userAccount.json5'),
   );
 
   // Applica la config di test (porta, temi, wwwPath, https off, utenti) PRIMA del boot.

@@ -45,6 +45,7 @@ const loadJson5 = require('../../core/loadJson5');
 const setJson5Key = require('../../core/setJson5Key');
 const materializeDirDefaults = require('../../core/materializeDirDefaults');
 const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 // ----- COSTANTI / PATH -------------------------------------------------------
 
@@ -233,7 +234,17 @@ function pluginDirExists(pluginName) {
     return fs.existsSync(targetPluginDir(pluginName));
 }
 
+// I dati lasciati da un plugin con lo stesso nome, che può essere di un altro
+// autore: installarci sopra glieli consegnerebbe (regola 16 dello standard).
+function leftoverDataDir(pluginName) {
+    const dir = getPluginDataFolder.dataFolderOf(targetPluginDir(pluginName));
+    return fs.existsSync(dir) ? dir : null;
+}
+
+// Annulla un'installazione fallita: il codice clonato e la cartella dei dati. La
+// seconda è per forza nata qui, perché con dati già presenti non si parte nemmeno.
 function rollbackPluginDir(pluginName) {
+    fs.rmSync(getPluginDataFolder.dataFolderOf(targetPluginDir(pluginName)), { recursive: true, force: true });
     const dir = targetPluginDir(pluginName);
     if (fs.existsSync(dir)) {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -406,7 +417,9 @@ async function materializeConfigFile(packageDir, descriptorName) {
     }
 
     // I vivi committati nel repo violano il ciclo di vita: via, si riparte dai default.
-    const discarded = await resetConfigsToDefault(packageDir);
+    // `liveDir` esplicito: si scarta SOLO ciò che è arrivato col clone. Senza,
+    // per un plugin con `usesDataFolder` si cancellerebbero i vivi in `/data`.
+    const discarded = await resetConfigsToDefault(packageDir, { liveDir: packageDir });
     if (discarded.removed.length > 0) {
         warnings.push(
             `Il repo pubblica ${discarded.removed.length} file di config vivo/i (${discarded.removed.join(', ')}) che duplicano un ".default": scartati e rigenerati dai rispettivi default.`,
@@ -434,7 +447,6 @@ function validateClonedPlugin(pluginDir, expectedPluginName) {
     const warnings = [];
 
     const mainPath = path.join(pluginDir, 'main.js');
-    const configPath = path.join(pluginDir, 'pluginConfig.json5');
     const configDefaultPath = path.join(pluginDir, 'pluginConfig.default.json5');
     const descriptionPath = path.join(pluginDir, 'pluginDescription.json5');
 
@@ -450,6 +462,12 @@ function validateClonedPlugin(pluginDir, expectedPluginName) {
         };
     }
 
+    let configPath;
+    try {
+        configPath = path.join(getPluginDataFolder(pluginDir), 'pluginConfig.json5');
+    } catch (e) {
+        return { ok: false, error: `pluginDescription.json5 non parsificabile: ${e.message}` };
+    }
     if (!fs.existsSync(configPath)) {
         return {
             ok: false,
@@ -606,6 +624,10 @@ async function runInstall(job, installConfig) {
         // FASE 2 - check destinazione
         if (pluginDirExists(job.pluginName)) {
             throw new Error(`La cartella plugins/${job.pluginName} esiste già. Rimuoverla o disinstallare il plugin esistente prima di reinstallare.`);
+        }
+        const leftover = leftoverDataDir(job.pluginName);
+        if (leftover) {
+            throw new Error(`Esistono già dati per un plugin di nome "${job.pluginName}" in ${leftover}. Potrebbero essere di un altro autore: spostali o rimuovili prima di installare.`);
         }
         pushPhase(job, 'checkDestination', true);
 

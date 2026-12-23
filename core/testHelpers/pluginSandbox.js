@@ -64,7 +64,9 @@ function createPluginSandbox(pluginName, options = {}) {
   }
 
   const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), `ital8-sandbox-${pluginName}-`));
-  const pluginPath = path.join(sandboxRoot, pluginName);
+  // `<root>/plugins/<name>`, as in a real project: core/pluginDataFolder.js puts the
+  // data two levels above, and must stay inside the sandbox.
+  const pluginPath = path.join(sandboxRoot, 'plugins', pluginName);
   fs.mkdirSync(pluginPath, { recursive: true });
 
   const pluginConfig = { ...DEFAULT_PLUGIN_CONFIG, ...(options.pluginConfig || {}) };

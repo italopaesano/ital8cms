@@ -1,11 +1,9 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Implementazione: la cartella dati dei plugin
 
-> **Stato: PRONTO, IN ATTESA DEL VIA** (seconda stesura, 2026-12-23). Realizza lo
+> **Stato: IN ESECUZIONE** (via del maintainer il 2026-12-23; avanzamento in §9). Realizza lo
 > standard [`plugin-data-folder.it.md`](./plugin-data-folder.it.md), citato qui come
-> « regola N ». Le decisioni D1-D8 (§3) si considerano confermate con il via.
-> **L'esecuzione parte solo quando il maintainer lo dice.** Nessuna riga di codice è
-> stata scritta.
+> « regola N ». Le decisioni D1-D8 (§3) e il nome N10 sono confermati con il via.
 
 Il documento è pensato per essere eseguito **senza nessuno presente**, anche da una
 sessione che non ha visto la discussione: tutto ciò che serve è qui o nello standard.
@@ -118,8 +116,7 @@ cancellata.
 
 ## 4. Nomi
 
-**N1-N9 approvati dal maintainer il 2026-12-23.** N10 è emerso dopo, nella rilettura:
-scelto da chi scrive e da confermare con il via.
+**Approvati dal maintainer il 2026-12-23.**
 
 | # | Serve per | Nome |
 |---|---|---|
@@ -400,7 +397,9 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 
 | Fase | Stato | Commit | Note |
 |---|---|---|---|
-| 0-10 | non iniziata | — | in attesa del via |
+| 0 | chiusa | — | partenza: jest 6384 superati e 7 saltati, Playwright 101 e 18 (1 saltato ciascuno) |
+| 1 | chiusa | `il core chiede dove sono i file di un plugin` | nessuna verifica esistente modificata |
+| 2-10 | non iniziata | — | |
 
 ---
 

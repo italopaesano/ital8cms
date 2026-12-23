@@ -50,6 +50,7 @@
 const fs   = require('fs');
 const path = require('path');
 const loadJson5 = require('./loadJson5');
+const getPluginDataFolder = require('./pluginDataFolder');
 
 const LOG_PREFIX = '[STORAGE]';
 const TAG_LINE   = LOG_PREFIX + ' ' + '═'.repeat(58);
@@ -307,7 +308,7 @@ function adviseWritabilityForPluginsDir(pluginsDir, options = {}) {
 
     // Solo plugin ATTIVI (active:1), come al boot; salta disabilitati/non installati.
     try {
-      const cfg = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
+      const cfg = loadJson5(path.join(getPluginDataFolder(pluginFolder), 'pluginConfig.json5'));
       if (!cfg || cfg.active !== 1) continue;
     } catch (_) {
       continue; // config vivo assente → plugin non ancora installato: salta

@@ -101,11 +101,17 @@ function warnSentinelEngineMissing(pluginState) {
     '[SENTINEL]  Lo slot pre-router è vuoto: nessuna richiesta viene filtrata',
     '[SENTINEL]  né osservata. Il sito funziona normalmente.',
     '[SENTINEL]',
-    '[SENTINEL]  Controlla plugins/sentinel/pluginConfig.json5 (active: 1) e i',
+    `[SENTINEL]  Controlla ${sentinelConfigPath()} (active: 1) e i`,
     '[SENTINEL]  messaggi [PLUGINS] più sopra.',
     line,
     '',
   ].join('\n'));
+}
+
+// Dove sta il descrittore vivo di sentinel, per il messaggio qui sopra.
+function sentinelConfigPath() {
+  const folder = require('./core/pluginDataFolder')(path.join(__dirname, 'plugins', 'sentinel'));
+  return path.relative(__dirname, path.join(folder, 'pluginConfig.json5'));
 }
 
 const materializeFromDefault = require('./core/materializeFromDefault');

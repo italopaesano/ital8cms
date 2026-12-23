@@ -1,6 +1,7 @@
 // Questo file segue lo standard del progetto ital8cms
 const fs = require('fs')
 const path = require('path')
+const getPluginDataFolder = require('../../core/pluginDataFolder')
 
 /**
  * Gestione backup compartimentato per inizializzazione
@@ -14,7 +15,8 @@ class BackupManager {
    *        quella del progetto; il parametro esiste perché i test possano scrivere
    *        in una tmpdir invece che dentro il repository.
    * @param {string} [pluginsRootPath] - Cartella che contiene i plugin. Serve solo a
-   *        calcolare il path relativo di un file dentro il suo plugin, ma va
+   *        trovare la cartella dei file vivi di un plugin, da cui si calcola il
+   *        path relativo di ciascun file (core/pluginDataFolder.js), ma va
    *        spostata insieme a `backupRoot`: lasciarla cablata farebbe calcolare quel
    *        relativo rispetto al repo reale, e il backup finirebbe in un ramo di
    *        cartelle `../../` fuori dallo snapshot.
@@ -111,8 +113,8 @@ class BackupManager {
       fs.mkdirSync(pluginBackupDir, { recursive: true })
     }
 
-    // Mantieni struttura relativa dentro plugin
-    const pluginRoot = path.join(this.pluginsRootPath, pluginName)
+    // Mantieni struttura relativa dentro la cartella dei file vivi del plugin
+    const pluginRoot = getPluginDataFolder(path.join(this.pluginsRootPath, pluginName))
     const relativePath = path.relative(pluginRoot, filePath)
     const backupPath = path.join(pluginBackupDir, relativePath)
 
@@ -185,7 +187,7 @@ class BackupManager {
 
     this.logger.info(`Ripristino plugin da backup: ${pluginName}`)
 
-    const pluginRoot = path.join(this.pluginsRootPath, pluginName)
+    const pluginRoot = getPluginDataFolder(path.join(this.pluginsRootPath, pluginName))
 
     // Funzione ricorsiva per ripristinare tutti i file
     const restoreDirectory = (backupDir, targetDir) => {

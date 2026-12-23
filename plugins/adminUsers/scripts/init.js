@@ -9,6 +9,7 @@ const fs = require('fs')
 const path = require('path')
 const bcrypt = require('bcryptjs')
 const loadJson5 = require('../../../core/loadJson5')
+const getPluginDataFolder = require('../../../core/pluginDataFolder')
 
 /**
  * Validatori specifici per adminUsers
@@ -115,9 +116,10 @@ Informazioni richieste:
  * File da backuppare prima dell'init
  */
 function getFilesToBackup(pathPluginFolder) {
+  const dataFolder = getPluginDataFolder(pathPluginFolder)
   return [
-    path.join(pathPluginFolder, 'userAccount.json5'),
-    path.join(pathPluginFolder, 'userRole.json5')
+    path.join(dataFolder, 'userAccount.json5'),
+    path.join(dataFolder, 'userRole.json5')
   ]
 }
 
@@ -131,8 +133,9 @@ async function run(answers, context) {
     logger.info(`Creazione utente root: ${answers.username}`)
 
     // Path file
-    const userAccountPath = path.join(pathPluginFolder, 'userAccount.json5')
-    const userRolePath = path.join(pathPluginFolder, 'userRole.json5')
+    const dataFolder = getPluginDataFolder.ensure(pathPluginFolder)
+    const userAccountPath = path.join(dataFolder, 'userAccount.json5')
+    const userRolePath = path.join(dataFolder, 'userRole.json5')
 
     // Leggi file esistenti o crea struttura vuota
     let userAccounts = { users: {} }

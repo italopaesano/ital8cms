@@ -23,7 +23,9 @@ const json5 = require('json5');
 const editJson5 = require('../../core/editJson5');
 const { TEST_PASSWORD, TEST_USERS, TEST_WWW_PATH, E2E_TEST_HTTP_PORT } = require('./testConstants');
 
-const USER_ACCOUNT_PATH = path.join(__dirname, '../../plugins/adminUsers/userAccount.json5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+
+const USER_ACCOUNT_PATH = path.join(getPluginDataFolder(path.join(__dirname, '../../plugins/adminUsers')), 'userAccount.json5');
 const CONFIG_PATH = path.join(__dirname, '../../ital8Config.json5');
 
 module.exports = async function globalSetup() {

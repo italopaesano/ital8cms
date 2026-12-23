@@ -1,0 +1,192 @@
+/**
+ * core/pluginDataFolder — where the live files of a plugin are.
+ *
+ * The table in the module header is the contract: every row is a test. The rows
+ * that matter most are the ones where the flag and the real position disagree,
+ * because answering `/data` too early makes the CMS regenerate empty accounts.
+ */
+
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const getPluginDataFolder = require('../../../core/pluginDataFolder');
+const materializeDirDefaults = require('../../../core/materializeDirDefaults');
+const materializeMissingConfigs = require('../../../core/materializeMissingConfigs');
+const resetConfigsToDefault = require('../../../core/resetConfigsToDefault');
+const reconcileSchemaVersions = require('../../../core/reconcileSchemaVersions');
+const { resolveTarget, collectTargets, runMigrations } = require('../../../core/migrationRunner');
+
+let root;
+let pluginFolder;
+let dataFolder;
+
+const write = (file, content) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+};
+const describePlugin = (extra = {}) => write(path.join(pluginFolder, 'pluginDescription.json5'), { name: 'demo', version: '1.0.0', ...extra });
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'ital8-dataFolder-'));
+  pluginFolder = path.join(root, 'plugins', 'demo');
+  dataFolder = path.join(root, 'data', 'demo');
+  write(path.join(pluginFolder, 'pluginConfig.default.json5'), { schemaVersion: 1, active: 1 });
+  write(path.join(pluginFolder, 'accounts.default.json5'), { schemaVersion: 1, users: {} });
+});
+
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe('getPluginDataFolder — the table', () => {
+  test('no flag → the plugin folder, wherever the files are', () => {
+    describePlugin();
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+    write(path.join(dataFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+  });
+
+  test('flag, descriptor only in the old place → still the plugin folder', () => {
+    describePlugin({ usesDataFolder: true });
+    write(path.join(pluginFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+  });
+
+  test('flag, descriptor in the new place → /data, even if an old copy is left', () => {
+    describePlugin({ usesDataFolder: true });
+    write(path.join(dataFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder(pluginFolder)).toBe(dataFolder);
+    write(path.join(pluginFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder(pluginFolder)).toBe(dataFolder);
+  });
+
+  test('flag, no descriptor anywhere but other live configs in the old place → not moved yet', () => {
+    describePlugin({ usesDataFolder: true });
+    write(path.join(pluginFolder, 'accounts.json5'), { users: { real: {} } });
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+  });
+
+  test('flag, fresh installation → /data', () => {
+    describePlugin({ usesDataFolder: true });
+    expect(getPluginDataFolder(pluginFolder)).toBe(dataFolder);
+  });
+});
+
+describe('getPluginDataFolder — the contract', () => {
+  test.each([['1', 1], ['"true"', 'true'], ['false', false], ['null', null]])('usesDataFolder: %s is not the flag', (_label, value) => {
+    describePlugin({ usesDataFolder: value });
+    expect(getPluginDataFolder.usesDataFolder(pluginFolder)).toBe(false);
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+  });
+
+  test('missing description → no flag', () => {
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+    expect(getPluginDataFolder.otherFolderOf(pluginFolder)).toBeNull();
+  });
+
+  test('unreadable description → throws, never falls back', () => {
+    write(path.join(pluginFolder, 'pluginDescription.json5'), '{ "name": ');
+    expect(() => getPluginDataFolder(pluginFolder)).toThrow(/pluginDescription\.json5/);
+  });
+
+  test.each([[undefined], [null], ['']])('%p is returned as it is', (value) => {
+    expect(getPluginDataFolder(value)).toBe(value);
+  });
+
+  test('otherFolderOf is the place not in use', () => {
+    describePlugin({ usesDataFolder: true });
+    expect(getPluginDataFolder.otherFolderOf(pluginFolder)).toBe(pluginFolder);
+    write(path.join(pluginFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder.otherFolderOf(pluginFolder)).toBe(dataFolder);
+  });
+
+  test('ensure creates the folder readable only by its owner', () => {
+    describePlugin({ usesDataFolder: true });
+    expect(getPluginDataFolder.ensure(pluginFolder)).toBe(dataFolder);
+    expect((fs.statSync(dataFolder).mode & 0o777).toString(8)).toBe('700');
+  });
+});
+
+describe('the config lifecycle follows the flag', () => {
+  beforeEach(() => describePlugin({ usesDataFolder: true }));
+
+  test('materialize writes in /data and leaves the code folder alone', async () => {
+    const before = fs.readdirSync(pluginFolder).sort();
+    const res = await materializeMissingConfigs(path.join(root, 'plugins'));
+    expect(res.errors).toEqual([]);
+    expect(res.created).toEqual(['demo/accounts.json5', 'demo/pluginConfig.json5']);
+    expect(fs.readdirSync(pluginFolder).sort()).toEqual(before);
+    expect(fs.readdirSync(dataFolder).sort()).toEqual(['accounts.json5', 'pluginConfig.json5']);
+  });
+
+  test('materialize never regenerates a config that exists in the other place', async () => {
+    // Descriptor already moved, accounts left behind: what an interruption leaves.
+    write(path.join(dataFolder, 'pluginConfig.json5'), { schemaVersion: 1 });
+    write(path.join(pluginFolder, 'accounts.json5'), { users: { real: {} } });
+    const res = await materializeDirDefaults(pluginFolder);
+    expect(res.created).toEqual([]);
+    expect(res.errors).toEqual([{ file: 'accounts.json5', message: expect.stringContaining(pluginFolder) }]);
+    expect(fs.existsSync(path.join(dataFolder, 'accounts.json5'))).toBe(false);
+  });
+
+  test('the same holds going back to a version without the flag', async () => {
+    write(path.join(dataFolder, 'accounts.json5'), { users: { real: {} } });
+    describePlugin();
+    const res = await materializeDirDefaults(pluginFolder);
+    expect(res.errors.map((e) => e.file)).toEqual(['accounts.json5']);
+    expect(fs.existsSync(path.join(pluginFolder, 'accounts.json5'))).toBe(false);
+  });
+
+  test('reset removes the live files in /data only, liveDir overrides it', async () => {
+    await materializeDirDefaults(pluginFolder);
+    write(path.join(dataFolder, 'events.jsonl'), '{}\n');
+    write(path.join(pluginFolder, 'accounts.json5'), { published: 'by mistake' });
+
+    const onlyPackage = await resetConfigsToDefault(pluginFolder, { liveDir: pluginFolder });
+    expect(onlyPackage.removed).toEqual(['accounts.json5']);
+    expect(fs.existsSync(path.join(dataFolder, 'accounts.json5'))).toBe(true);
+
+    const res = await resetConfigsToDefault(pluginFolder);
+    expect(res.removed).toEqual(['accounts.json5', 'pluginConfig.json5']);
+    expect(fs.readdirSync(dataFolder)).toEqual(['events.jsonl']);
+  });
+
+  test('schemaVersion drift is reconciled on the file in /data', async () => {
+    await materializeDirDefaults(pluginFolder);
+    write(path.join(pluginFolder, 'accounts.default.json5'), { schemaVersion: 2, users: {}, added: true });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await reconcileSchemaVersions({ containers: [path.join(root, 'plugins')] });
+    warn.mockRestore();
+    expect(res.drifted).toEqual([{ label: 'demo/accounts.json5', from: 1, to: 2, added: ['added'] }]);
+    expect(fs.readFileSync(path.join(dataFolder, 'accounts.json5'), 'utf8')).toContain('added');
+  });
+
+  test('migrations: scripts get the live folder, defaults come from the code', async () => {
+    await materializeDirDefaults(pluginFolder);
+    write(path.join(pluginFolder, 'pluginConfig.default.json5'), { schemaVersion: 2, active: 1 });
+    write(path.join(pluginFolder, 'accounts.default.json5'), { schemaVersion: 2, users: {} });
+    write(path.join(pluginFolder, 'migrations', 'migrations.json5'), {
+      steps: [{ from: 1, to: 2, title: 't', reason: 'r', doc: 'from-v1-to-v2.md', automatic: true, script: 'from-v1-to-v2.js', touches: ['pluginConfig.json5', 'accounts.json5'] }],
+    });
+    write(path.join(pluginFolder, 'migrations', 'from-v1-to-v2.md'), '# step');
+    write(path.join(pluginFolder, 'migrations', 'from-v1-to-v2.js'),
+      "module.exports.migrate = async (ctx) => { require('fs').writeFileSync(require('path').join(ctx.packageDir, 'seen.txt'), ctx.configPath) }");
+
+    const target = resolveTarget(root, 'demo');
+    expect(target.packageDir).toBe(dataFolder);
+    expect(target.defaultsDir).toBe(pluginFolder);
+
+    const res = await runMigrations(target);
+    expect(res.errors).toEqual([]);
+    expect(fs.readFileSync(path.join(dataFolder, 'seen.txt'), 'utf8')).toBe(path.join(dataFolder, 'pluginConfig.json5'));
+    // The secondary file is aligned too: its default is NOT beside it any more.
+    expect(JSON.parse(fs.readFileSync(path.join(dataFolder, 'accounts.json5'), 'utf8')).schemaVersion).toBe(2);
+    expect(fs.readdirSync(pluginFolder).filter((f) => f.includes('backup-v'))).toEqual([]);
+  });
+
+  test('a broken description does not stop the detection for the others', () => {
+    write(path.join(root, 'plugins', 'broken', 'pluginDescription.json5'), '{ nope');
+    expect(collectTargets(root).map((t) => t.label)).toEqual(expect.arrayContaining(['plugins/demo']));
+  });
+});

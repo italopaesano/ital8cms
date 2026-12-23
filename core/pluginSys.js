@@ -8,6 +8,7 @@ const loadJson5 = require('./loadJson5');
 const saveJson5 = require('./saveJson5');
 const editJson5 = require('./editJson5');
 const setJson5Key = require('./setJson5Key');
+const getPluginDataFolder = require('./pluginDataFolder');
 const installPluginNpmDeps = require('./installPluginNpmDeps');
 const { checkNpmDeps, resolvePluginStates } = require('./pluginStateResolver');
 const resolveLoadOrder = require('./pluginLoadOrder');
@@ -146,7 +147,10 @@ class pluginSys{
 
       try {
         //console.log(pluginConfig);
-        const pluginConfig = loadJson5(path.join(this.#pluginsRootPath, pluginName, 'pluginConfig.json5'));
+        // Il codice sta in pathPluginFolder; il descrittore vivo dove dice
+        // core/pluginDataFolder.js (`/data/<nome>/` per chi dichiara usesDataFolder).
+        const livePluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
+        const pluginConfig = loadJson5(livePluginConfigPath);
 
         // TRANSIZIONE D'INSTALLAZIONE: il plugin diventa "installed" la prima volta
         // quando isInstalled non era già 1 (clone fresco: il campo può mancare →
@@ -259,7 +263,6 @@ class pluginSys{
         const pluginDescription = loadJson5(path.join(this.#pluginsRootPath, pluginName, 'pluginDescription.json5'));
         const newVersion = pluginDescription.version;
         const oldVersion = pluginConfig.version || '0.0.0'; // mai eseguito prima → 0.0.0
-        const livePluginConfigPath = path.join(pathPluginFolder, 'pluginConfig.json5');
 
         if (!wasInstalled) {
           // Installazione fresca: allinea il segnaposto senza eseguire l'upgrade.
@@ -344,7 +347,7 @@ class pluginSys{
         // altrimenti lo aggiorna — preservando i commenti.
         if( !wasInstalled ){
           try {
-            await setJson5Key(path.join(pathPluginFolder, 'pluginConfig.json5'), 'isInstalled', 1, { afterKey: 'schemaVersion' });
+            await setJson5Key(livePluginConfigPath, 'isInstalled', 1, { afterKey: 'schemaVersion' });
           } catch (writeErr) {
             logger.warn('pluginSys', `isInstalled non persistito per ${pluginName}: ${writeErr.message}`);
           }
@@ -412,13 +415,15 @@ class pluginSys{
       }
     };
 
+    const liveDescriptorOf = (name) => path.join(getPluginDataFolder(path.join(baseDir, name)), 'pluginConfig.json5');
+
     const candidates = [];                 // plugin active:1 da valutare
     const candidateConfigs = new Map();    // nome → pluginConfig (vivo)
 
     for( const nameFile of Afiles ){
       let pluginConfig;
       try {
-        pluginConfig = loadJson5(path.join(baseDir, nameFile, 'pluginConfig.json5'));
+        pluginConfig = loadJson5(liveDescriptorOf(nameFile));
       } catch (e) {
         // pluginConfig.json5 assente → 'available' (codice presente, mai preso in
         // carico); illeggibile → segnalato, comunque non bloccante.
@@ -467,7 +472,7 @@ class pluginSys{
         const cfg = candidateConfigs.get(c.name);
         if (cfg.isInstalled !== 0) {
           try {
-            await setJson5Key(path.join(baseDir, c.name, 'pluginConfig.json5'), 'isInstalled', 0, { afterKey: 'schemaVersion' });
+            await setJson5Key(liveDescriptorOf(c.name), 'isInstalled', 0, { afterKey: 'schemaVersion' });
           } catch (e) { logger.warn('pluginSys', `isInstalled non persistito per ${c.name}: ${e.message}`); }
         }
       }
@@ -504,7 +509,7 @@ class pluginSys{
       const cfg = candidateConfigs.get(name);
       if (cfg && cfg.isInstalled !== 0) {
         try {
-          await setJson5Key(path.join(baseDir, name, 'pluginConfig.json5'), 'isInstalled', 0, { afterKey: 'schemaVersion' });
+          await setJson5Key(liveDescriptorOf(name), 'isInstalled', 0, { afterKey: 'schemaVersion' });
         } catch (e) { logger.warn('pluginSys', `isInstalled non persistito per ${name}: ${e.message}`); }
       }
     };
@@ -761,6 +766,8 @@ class pluginSys{
       if (!this.#activePlugins.has(pluginName)) {
         if (isRequired) {
           // REQUIRED: Plugin mancante → CRASH STARTUP (fail-fast)
+          const descriptorPath = path.relative(path.join(__dirname, '..'),
+            path.join(getPluginDataFolder(path.join(this.#pluginsRootPath, pluginName)), 'pluginConfig.json5'));
           const errorMsg =
             `\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
             `🚨 FATAL: REQUIRED GLOBAL FUNCTION NOT AVAILABLE\n` +
@@ -770,7 +777,7 @@ class pluginSys{
             `  Status: Plugin NOT active\n\n` +
             `Description: ${config.description || 'N/A'}\n\n` +
             `Fix options:\n` +
-            `  1. Activate plugin "${pluginName}" in plugins/${pluginName}/pluginConfig.json5\n` +
+            `  1. Activate plugin "${pluginName}" in ${descriptorPath}\n` +
             `  2. Set "required": false in ital8Config.json5 (uses fallback)\n` +
             `  3. Remove "${functionName}" from globalFunctionsWhitelist\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
