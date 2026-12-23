@@ -14,6 +14,8 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.76.1 (2026-12-23): **La skill `ital8cms-plugin-creator` descriveva male gli errori di rotta** - Diceva che senza `access` il boot fallisce e che `method` minuscolo o `func` sono ignorati in silenzio. In tutti e tre i casi il boot prosegue, la rotta non viene registrata e un warning lo segnala.
+
 - v3.76.0 (2026-12-23): **Chi cambiava il proprio username finiva su un sito inesistente** - Riprodotto nel browser: dopo il cambio, il profilo portava a `http://adminusers/login.ejs`.
   - **🐞 La causa unica:** i template leggevano campi di `passData` che `index.js` non fornisce, ed EJS li stampa come stringa **vuota**, senza errori. `/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs` diventava `//adminUsers/login.ejs`, che per il browser è un altro host.
   - **`userProfile.ejs`:** il link al login è ora relativo (`./login.ejs`), quindi regge qualunque prefisso configurato.
