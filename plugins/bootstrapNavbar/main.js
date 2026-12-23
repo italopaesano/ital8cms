@@ -1,10 +1,11 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const navbarRenderer = require('./lib/navbarRenderer');
 
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
-let pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+let pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const pluginName = path.basename(__dirname);
 
 // Cache for parsed navbar configurations (used in production mode)

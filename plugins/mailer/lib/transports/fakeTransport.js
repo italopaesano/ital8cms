@@ -23,12 +23,12 @@ class FakeTransport extends BaseTransport {
    * @param {object} fakeConfig                  - Config da pluginConfig.custom.fake
    * @param {boolean} fakeConfig.saveToFile
    * @param {number}  fakeConfig.maxOutboxEntries
-   * @param {string}  pluginFolder               - Path root del plugin
+   * @param {string}  dataFolder                 - Cartella dei file vivi del plugin
    */
-  constructor(fakeConfig, pluginFolder) {
+  constructor(fakeConfig, dataFolder) {
     super();
     this._config = fakeConfig;
-    this._outboxPath = path.join(pluginFolder, 'mailerFakeOutbox.json5');
+    this._outboxPath = path.join(dataFolder, 'mailerFakeOutbox.json5');
   }
 
   getName() {

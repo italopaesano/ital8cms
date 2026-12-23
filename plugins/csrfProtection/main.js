@@ -46,6 +46,7 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const logger = require('../../core/logger');
 const escapeHtml = require('../../core/escapeHtml');
 const PatternMatcher = require('../../core/patternMatcher');
@@ -167,7 +168,7 @@ function getRecentBlocks(limit) {
 /** Re-legge pluginConfig.json5 e aggiorna `custom` a caldo (hot-reload). */
 function reloadConfig() {
   try {
-    const cfg = loadJson5(path.join(pluginFolderRef, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(getPluginDataFolder(pluginFolderRef), 'pluginConfig.json5'));
     custom = cfg.custom || {};
     matcher = new PatternMatcher();
   } catch (err) {
@@ -264,7 +265,7 @@ module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
     pluginFolderRef = pathPluginFolder;
-    const cfg = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     custom = cfg.custom || {};
     matcher = new PatternMatcher();
 

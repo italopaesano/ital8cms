@@ -31,6 +31,7 @@
 
 const path = require('path');
 const loadJson5   = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { buildEvent } = require('./lib/eventCollector');
 const BufferManager  = require('./lib/bufferManager');
 const { cleanOldFiles, readEventsFromFile, listDataFiles } = require('./lib/fileManager');
@@ -61,6 +62,21 @@ let adminPrefix = 'admin';
 /** @type {string} Prefisso globale (da ital8Config.globalPrefix), tolto dai path prima di classificarli */
 let globalPrefix = '';
 
+/**
+ * Where the event files are: the first level of `/data/analytics/`, or — until the
+ * plugin has been moved there — `dataPath` inside its own folder.
+ *
+ * @param {string} pathPluginFolder
+ * @param {object} custom
+ * @returns {string}
+ */
+function resolveDataDir(pathPluginFolder, custom) {
+  const dataFolder = getPluginDataFolder(pathPluginFolder);
+  return dataFolder === pathPluginFolder
+    ? path.resolve(pathPluginFolder, (custom && custom.dataPath) || './data')
+    : dataFolder;
+}
+
 module.exports = {
 
   /**
@@ -72,7 +88,7 @@ module.exports = {
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
     // ── Carica configurazione plugin ──
-    const pluginConfigPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const pluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     const pluginConf = loadJson5(pluginConfigPath);
     config = pluginConf.custom;
 
@@ -102,7 +118,7 @@ module.exports = {
     globalPrefix = ital8Conf.globalPrefix || '';
 
     // ── Risolvi path assoluto della directory dati ──
-    dataDir = path.resolve(pathPluginFolder, config.dataPath || './data');
+    dataDir = resolveDataDir(pathPluginFolder, config);
 
     // ── Inizializza buffer ──
     bufferManager = new BufferManager(dataDir, config);
@@ -175,8 +191,8 @@ module.exports = {
     if (!dir) {
       const folder = pathPluginFolder || __dirname;
       try {
-        const custom = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
-        dir = path.resolve(folder, custom.dataPath || './data');
+        const custom = loadJson5(path.join(getPluginDataFolder(folder), 'pluginConfig.json5')).custom || {};
+        dir = resolveDataDir(folder, custom);
       } catch (_) {
         return [];
       }

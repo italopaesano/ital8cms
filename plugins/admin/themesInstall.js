@@ -64,6 +64,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const setJson5Key = require('../../core/setJson5Key');
 const materializeDirDefaults = require('../../core/materializeDirDefaults');
 const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
@@ -72,7 +73,7 @@ const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
 
 const ADMIN_PLUGIN_DIR = __dirname;
 const THEMES_PATH = path.join(ADMIN_PLUGIN_DIR, '../../themes');
-const AUDIT_LOG_PATH = path.join(ADMIN_PLUGIN_DIR, 'themeInstallLog.json5');
+const AUDIT_LOG_PATH = path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'themeInstallLog.json5');
 
 const JOB_STATUS = Object.freeze({
     PENDING: 'pending',
@@ -87,7 +88,7 @@ const installJobs = new Map();
 let isInstallingTheme = false;
 
 function loadInstallConfig() {
-    const adminConfig = loadJson5(path.join(ADMIN_PLUGIN_DIR, 'pluginConfig.json5'));
+    const adminConfig = loadJson5(path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'pluginConfig.json5'));
     return (adminConfig.custom && adminConfig.custom.themesInstall) || {};
 }
 

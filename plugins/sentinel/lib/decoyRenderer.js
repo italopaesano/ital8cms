@@ -33,6 +33,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const getPluginDataFolder = require('../../../core/pluginDataFolder');
 
 const DECOY_DIR = 'decoys';
 const USER_SUBDIR = 'data';
@@ -164,7 +165,11 @@ function resolveDecoyPath(pluginFolder, fileName) {
   const safe = path.basename(fileName);
   if (safe !== fileName) return null;
 
-  const userPath = path.join(pluginFolder, DECOY_DIR, USER_SUBDIR, safe);
+  // `/data/sentinel/decoys/`, o `decoys/data/` finché il plugin non è stato spostato.
+  const dataFolder = getPluginDataFolder(pluginFolder);
+  const userPath = dataFolder === pluginFolder
+    ? path.join(pluginFolder, DECOY_DIR, USER_SUBDIR, safe)
+    : path.join(dataFolder, DECOY_DIR, safe);
   if (fs.existsSync(userPath)) return userPath;
 
   const shippedPath = path.join(pluginFolder, DECOY_DIR, SHIPPED_SUBDIR, safe);

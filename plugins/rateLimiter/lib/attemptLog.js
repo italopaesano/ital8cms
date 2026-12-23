@@ -23,8 +23,8 @@ class AttemptLog {
    * @param {string} pluginFolder - Path assoluto della cartella del plugin
    * @param {object} config - custom.log: { enabled, rotateWhenBytes, retentionDays }
    */
-  constructor(pluginFolder, config = {}) {
-    this.logDir = path.join(pluginFolder, 'logs');
+  constructor(dataFolder, config = {}) {
+    this.logDir = path.join(dataFolder, 'logs');
     this.archiveDir = path.join(this.logDir, 'archive');
     this.filePath = path.join(this.logDir, 'attempts.jsonl');
     this.rotateWhenBytes = typeof config.rotateWhenBytes === 'number' ? config.rotateWhenBytes : 1048576;

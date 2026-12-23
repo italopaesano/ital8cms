@@ -2,6 +2,7 @@
 
 const path             = require('path');
 const loadJson5        = require('../../../core/loadJson5');
+const getPluginDataFolder = require('../../../core/pluginDataFolder');
 const { createTransport } = require('./transportFactory');
 const MailQueue        = require('./mailQueue');
 const MailLogger       = require('./mailLogger');
@@ -28,7 +29,9 @@ class MailerService {
    * @param {number} debugMode    - Valore di ital8Config.debugMode
    */
   constructor(pluginFolder, debugMode) {
+    // Two folders: `templates/` is code, config + queue + log + outbox are data.
     this._pluginFolder      = pluginFolder;
+    this._dataFolder        = getPluginDataFolder(pluginFolder);
     this._debugMode         = debugMode;
     this._config            = null;
     this._transport         = null;
@@ -47,25 +50,25 @@ class MailerService {
    * Chiamato da loadPlugin() in main.js.
    */
   initialize() {
-    this._config = loadJson5(path.join(this._pluginFolder, 'pluginConfig.json5'));
+    this._config = loadJson5(path.join(this._dataFolder, 'pluginConfig.json5'));
     const custom = this._config.custom;
 
     // 1. Event bus (primo: tutti gli altri lo usano)
     this._eventBus = new MailEventBus();
 
     // 2. Logger
-    this._logger = new MailLogger(this._pluginFolder, custom.log);
+    this._logger = new MailLogger(this._dataFolder, custom.log);
 
     // 3. Template renderer
     this._templateRenderer = new TemplateRenderer(this._pluginFolder);
 
     // 4. Transport
-    this._transport = createTransport(custom, this._debugMode, this._pluginFolder);
+    this._transport = createTransport(custom, this._debugMode, this._dataFolder);
     this._checkConfiguration(custom);
 
     // 5. Coda (usa transport, logger, eventBus già creati)
     this._queue = new MailQueue({
-      pluginFolder: this._pluginFolder,
+      pluginFolder: this._dataFolder,
       queueConfig:  custom.queue,
       transport:    this._transport,
       logger:       this._logger,
@@ -230,10 +233,10 @@ class MailerService {
 
     this._queue.stopWorker();
 
-    this._config    = loadJson5(path.join(this._pluginFolder, 'pluginConfig.json5'));
+    this._config    = loadJson5(path.join(this._dataFolder, 'pluginConfig.json5'));
     const custom    = this._config.custom;
 
-    this._transport = createTransport(custom, this._debugMode, this._pluginFolder);
+    this._transport = createTransport(custom, this._debugMode, this._dataFolder);
     this._checkConfiguration(custom);
 
     this._queue.setTransport(this._transport);

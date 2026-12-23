@@ -22,6 +22,7 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { resolvePathZones, pathWithoutPrefix } = require('../../core/pathZoneResolver');
 const PatternMatcher = require('../../core/patternMatcher');
 const { generateMetaTags } = require('./lib/metaTagGenerator');
@@ -48,11 +49,11 @@ module.exports = {
     this.pathPluginFolder = pathPluginFolder;
 
     // Carica configurazione plugin
-    const pluginConfigPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const pluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     this.config = loadJson5(pluginConfigPath).custom;
 
     // Carica regole SEO per pagina
-    this.seoPagesPath = path.join(pathPluginFolder, 'seoPages.json5');
+    this.seoPagesPath = path.join(getPluginDataFolder(pathPluginFolder), 'seoPages.json5');
     this.seoPages = this._loadSeoPages();
 
     // Carica configurazione globale ital8cms (per indexFiles, hideExtension, wwwPath, debugMode)
@@ -127,7 +128,7 @@ module.exports = {
         },
         handler: async (ctx) => {
           // Rileggi configurazione e regole
-          const pluginConfigPath = path.join(this.pathPluginFolder, 'pluginConfig.json5');
+          const pluginConfigPath = path.join(getPluginDataFolder(this.pathPluginFolder), 'pluginConfig.json5');
           this.config = loadJson5(pluginConfigPath).custom;
           this.seoPages = this._loadSeoPages();
 

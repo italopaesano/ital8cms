@@ -154,7 +154,7 @@ function derivaFunzioniAsincrone(mainFiles) {
  * ESENZIONI DICHIARATE, con la loro ragione.
  */
 const ESENZIONI = Object.freeze({
-  'plugins/adminCsrfProtection/main.js:226': {
+  'plugins/adminCsrfProtection/main.js:227': {
     fornitore: 'csrfProtection',
     funzione: 'reloadConfig',
     ragione: 'il fornitore di QUESTA chiamata è `csrfProtection`, la cui '
@@ -162,7 +162,7 @@ const ESENZIONI = Object.freeze({
       + 'sospetti solo perché `urlRedirect` ne ha una omonima asincrona, e una '
       + 'chiamata `x.reloadConfig(` non dice quale fornitore sia `x`.',
   },
-  'plugins/adminRateLimiter/main.js:361': {
+  'plugins/adminRateLimiter/main.js:362': {
     fornitore: 'rateLimiter',
     funzione: 'reloadConfig',
     ragione: 'stesso caso: la `reloadConfig()` di `rateLimiter` è SINCRONA, e '

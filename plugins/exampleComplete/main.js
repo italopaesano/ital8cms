@@ -13,10 +13,11 @@ const fs = require('fs');
 const path = require('path');
 const ejs = require('ejs');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { sessionUser } = require('../../core/isAuthenticated');
 
 // Configurazione del plugin
-const pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const pluginDescription = loadJson5(path.join(__dirname, 'pluginDescription.json5'));
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
 
@@ -89,12 +90,10 @@ function loadPlugin(pluginSys, pathPluginFolder) {
 function installPlugin(pluginSys, pathPluginFolder) {
   console.log(`[${pluginName}] Installazione plugin...`);
 
-  // Esempio: crea una cartella per i dati
-  const dataFolder = path.join(pathPluginFolder, 'data');
-  if (!fs.existsSync(dataFolder)) {
-    fs.mkdirSync(dataFolder, { recursive: true });
-    console.log(`[${pluginName}] Cartella data creata`);
-  }
+  // Esempio: la cartella dei dati. Il percorso lo dà il core, non si scrive a mano:
+  // vedi docs/decisions/plugin-data-folder.it.md
+  const dataFolder = resolveDataDir(pathPluginFolder);
+  fs.mkdirSync(dataFolder, { recursive: true });
 
   // Esempio: crea un file di configurazione iniziale
   const initialData = {
@@ -160,7 +159,7 @@ function uninstallPlugin(pluginSys, pathPluginFolder) {
   console.log(`[${pluginName}] Disinstallazione plugin...`);
 
   // Esempio: rimuovi la cartella data
-  const dataFolder = path.join(pathPluginFolder, 'data');
+  const dataFolder = resolveDataDir(pathPluginFolder);
   if (fs.existsSync(dataFolder)) {
     fs.rmSync(dataFolder, { recursive: true });
     console.log(`[${pluginName}] Cartella data rimossa`);
@@ -611,15 +610,22 @@ function getGlobalFunctionsForTemplates() {
  * @returns {Array<{path: string, purpose: string}>}
  */
 function getWritablePaths(pluginSys, pathPluginFolder) {
-  const folder = pathPluginFolder || __dirname;
-  let dataPath;
   try {
-    const custom = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
-    dataPath = custom.dataPath || './data';
+    return [{ path: resolveDataDir(pathPluginFolder || __dirname), purpose: 'exampleComplete data storage' }];
   } catch (_) {
     return [];
   }
-  return [{ path: path.resolve(folder, dataPath), purpose: 'exampleComplete data storage' }];
+}
+
+/**
+ * Where this plugin keeps its data: the folder the core assigns to it, or — until
+ * the plugin has been moved there — `dataPath` inside its own folder.
+ */
+function resolveDataDir(pathPluginFolder) {
+  const dataFolder = getPluginDataFolder(pathPluginFolder);
+  if (dataFolder !== pathPluginFolder) return dataFolder;
+  const custom = loadJson5(path.join(dataFolder, 'pluginConfig.json5')).custom || {};
+  return path.resolve(pathPluginFolder, custom.dataPath || './data');
 }
 
 // ============================================================================

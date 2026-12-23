@@ -30,6 +30,7 @@
 const path = require('path');
 const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const reader = require('./lib/sentinelDataReader');
 const aggregator = require('./lib/aggregator');
 const rulesFile = require('./lib/rulesFileManager');
@@ -38,7 +39,7 @@ const pluginName = path.basename(__dirname);
 
 // Caricata a livello di modulo: serve già pronta in getObjectToShareToWebPages(),
 // che pluginSys invoca PRIMA di loadPlugin().
-const ownConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const ownConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const custom = ownConfig.custom || {};
 
 let myPluginSys = null;
@@ -114,6 +115,8 @@ function sentinelDataDir() {
   const plugin = myPluginSys && myPluginSys.getPlugin('sentinel');
   const folder = plugin && plugin.pathPluginFolder;
   if (!folder) return null;
+  const live = getPluginDataFolder(folder);
+  if (live !== folder) return live;
   try {
     const conf = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
     return path.resolve(folder, conf.dataPath || './data');
@@ -335,7 +338,7 @@ module.exports = {
    */
   getWritablePaths(pluginSys, pathPluginFolder) {
     return [{
-      path: path.join(pathPluginFolder || __dirname, rulesFile.BACKUP_DIR_NAME),
+      path: path.join(getPluginDataFolder(pathPluginFolder || __dirname), rulesFile.BACKUP_DIR_NAME),
       purpose: 'backups of sentinelRules.json5 before raw edits',
     }];
   },
@@ -713,7 +716,7 @@ module.exports = {
             return;
           }
           const result = rulesFile.readRaw(sentinel.getRulesFilePath());
-          ctx.body = { enabled: true, ...result, backups: rulesFile.listBackups(ownFolder || __dirname) };
+          ctx.body = { enabled: true, ...result, backups: rulesFile.listBackups(getPluginDataFolder(ownFolder || __dirname)) };
         },
       },
 
@@ -776,7 +779,7 @@ module.exports = {
             return;
           }
 
-          const backup = rulesFile.createBackup(filePath, ownFolder || __dirname, custom.maxBackupsPerFile);
+          const backup = rulesFile.createBackup(filePath, getPluginDataFolder(ownFolder || __dirname), custom.maxBackupsPerFile);
           const written = rulesFile.writeRaw(filePath, content);
 
           if (!written.ok) {

@@ -9,6 +9,7 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const {
   validate,
   validateConfig,
@@ -33,7 +34,7 @@ let cachedRules = null;
 let pluginConfig = null;
 
 /** @type {string} Path to the plugin folder */
-let pluginFolder = null;
+let dataFolder = null;   // where the live files are (core/pluginDataFolder.js)
 
 /** @type {HitCounter|null} */
 let hitCounter = null;
@@ -50,7 +51,7 @@ function loadRules() {
     return cachedRules;
   }
 
-  const mapPath = path.join(pluginFolder, 'redirectMap.json5');
+  const mapPath = path.join(dataFolder, 'redirectMap.json5');
   let redirectData;
 
   try {
@@ -98,9 +99,9 @@ function countRuleTypes(rules) {
 module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
-    pluginFolder = pathPluginFolder;
+    dataFolder = getPluginDataFolder(pathPluginFolder);
 
-    const config = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const config = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     pluginConfig = config.custom;
 
     // Load and validate rules
@@ -111,7 +112,7 @@ module.exports = {
 
     // Initialize hit counter
     if (pluginConfig.enableHitCounter) {
-      hitCounter = new HitCounter(pathPluginFolder, pluginConfig);
+      hitCounter = new HitCounter(dataFolder, pluginConfig);
       hitCounter.init();
       const flushMsg = pluginConfig.hitCounterFlushInterval === 0
         ? 'immediate write'
@@ -317,7 +318,7 @@ module.exports = {
       // da una coda di scrittura e va atteso. Chi la chiama deve usare `await`
       // — `adminUrlRedirect` lo fa (routes /settings).
       reloadConfig: async () => {
-        const fresh = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
+        const fresh = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
         pluginConfig = fresh.custom;
         cachedRules = null;
 
@@ -339,7 +340,7 @@ module.exports = {
           hitCounter = null;
         }
         if (pluginConfig.enableHitCounter) {
-          hitCounter = new HitCounter(pluginFolder, pluginConfig);
+          hitCounter = new HitCounter(dataFolder, pluginConfig);
           hitCounter.init();
         }
 

@@ -28,11 +28,11 @@ const JSON5_HEADER = '// This file follows the JSON5 standard - comments and tra
  */
 class MailLogger {
   /**
-   * @param {string} pluginFolder - Path root del plugin
+   * @param {string} dataFolder - Cartella dei file vivi del plugin
    * @param {object} logConfig    - { enabled: boolean, maxEntries: number }
    */
-  constructor(pluginFolder, logConfig) {
-    this._logPath = path.join(pluginFolder, 'mailerLog.json5');
+  constructor(dataFolder, logConfig) {
+    this._logPath = path.join(dataFolder, 'mailerLog.json5');
     this._config  = logConfig;
     this._entries = [];
     this._load();

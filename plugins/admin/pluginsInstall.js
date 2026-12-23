@@ -51,7 +51,7 @@ const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const ADMIN_PLUGIN_DIR = __dirname;
 const PLUGINS_PATH = path.join(ADMIN_PLUGIN_DIR, '../../plugins');
-const AUDIT_LOG_PATH = path.join(ADMIN_PLUGIN_DIR, 'pluginInstallLog.json5');
+const AUDIT_LOG_PATH = path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'pluginInstallLog.json5');
 
 const JOB_STATUS = Object.freeze({
     PENDING: 'pending',
@@ -66,7 +66,7 @@ const installJobs = new Map();
 let isInstalling = false;
 
 function loadInstallConfig() {
-    const adminConfig = loadJson5(path.join(ADMIN_PLUGIN_DIR, 'pluginConfig.json5'));
+    const adminConfig = loadJson5(path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'pluginConfig.json5'));
     return (adminConfig.custom && adminConfig.custom.install) || {};
 }
 

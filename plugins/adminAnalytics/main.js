@@ -30,6 +30,7 @@ const path = require('path');
 const fs   = require('fs');
 const json5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const analyticsFileManager   = require('./lib/analyticsFileManager');
 const analyticsConfigValidator = require('./lib/analyticsConfigValidator');
 
@@ -164,12 +165,12 @@ module.exports = {
    * @param {string} pathPluginFolder
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
-    const configPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const configPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     const pluginConf = loadJson5(configPath);
     config = pluginConf.custom;
 
-    analyticsPluginPath = path.join(pathPluginFolder, '..', 'analytics');
-    backupDir           = path.join(pathPluginFolder, 'backups');
+    analyticsPluginPath = getPluginDataFolder(path.join(pathPluginFolder, '..', 'analytics'));
+    backupDir           = path.join(getPluginDataFolder(pathPluginFolder), 'backups');
     maxBackups          = config.maxBackupsPerFile || 10;
 
     console.log(

@@ -34,6 +34,7 @@
 const path = require('path');
 const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const editJson5 = require('../../core/editJson5');
 const safeConfigWrite = require('../../core/safeConfigWrite');
 
@@ -41,7 +42,7 @@ const pluginName = path.basename(__dirname);
 
 // Config caricata a livello di modulo: serve già pronta in
 // getObjectToShareToWebPages(), che pluginSys invoca PRIMA di loadPlugin().
-const ownConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const ownConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const custom = ownConfig.custom || {};
 const maxBackups = custom.maxBackupsPerFile || 10;
 const maxChainHops = custom.maxChainHops || 10;
@@ -64,12 +65,12 @@ function getUrlRedirect() {
 /** Cartella del plugin di servizio urlRedirect (per leggere/scrivere i suoi .json5). */
 function urlRedirectFolder() {
   const p = myPluginSys && myPluginSys.getPlugin('urlRedirect');
-  return (p && p.pathPluginFolder) ? p.pathPluginFolder : null;
+  return (p && p.pathPluginFolder) ? getPluginDataFolder(p.pathPluginFolder) : null;
 }
 
 /** Cartella backup di questo plugin admin. */
 function backupDir() {
-  return path.join(ownFolder || __dirname, 'backups');
+  return path.join(getPluginDataFolder(ownFolder || __dirname), 'backups');
 }
 
 /** Path del file delle regole del servizio. */

@@ -13,6 +13,7 @@ const path = require('path');
 const fs = require('fs');
 const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const seoFileManager = require('./lib/seoFileManager');
 const seoConfigValidator = require('./lib/seoConfigValidator');
 
@@ -34,11 +35,11 @@ module.exports = {
     myPluginSys = pluginSys;
 
     // Resolve path to the seo plugin directory
-    seoPluginPath = path.join(pathPluginFolder, '..', 'seo');
-    backupDir = path.join(pathPluginFolder, 'backups');
+    seoPluginPath = getPluginDataFolder(path.join(pathPluginFolder, '..', 'seo'));
+    backupDir = path.join(getPluginDataFolder(pathPluginFolder), 'backups');
 
     // Load our own config for maxBackups
-    const ownConfig = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const ownConfig = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     maxBackups = ownConfig.custom?.maxBackupsPerFile || 10;
 
     console.log(`[${pluginName}] Plugin loaded — managing SEO config at ${seoPluginPath}`);

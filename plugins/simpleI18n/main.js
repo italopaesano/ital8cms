@@ -1,5 +1,6 @@
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const Handlebars = require('handlebars');
 
 module.exports = {
@@ -11,7 +12,7 @@ module.exports = {
     this.pluginSys = pluginSys;
     this.pathPluginFolder = pathPluginFolder;
 
-    const configPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const configPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     this.config = loadJson5(configPath).custom;
 
     console.log('[simpleI18n] Plugin loaded - Default language: ' + this.config.defaultLang);

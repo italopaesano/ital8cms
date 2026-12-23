@@ -156,11 +156,12 @@ class RuleValidator {
 
     // Carica ruoli da adminUsers
     const loadJson5 = require('../../../core/loadJson5');
+    const getPluginDataFolder = require('../../../core/pluginDataFolder');
     const path = require('path');
     let allRoles;
 
     try {
-      const userRolePath = path.join(adminUsers.pathPluginFolder, 'userRole.json5');
+      const userRolePath = path.join(getPluginDataFolder(adminUsers.pathPluginFolder), 'userRole.json5');
       const roleData = loadJson5(userRolePath);
       allRoles = roleData.roles || {};
     } catch (err) {

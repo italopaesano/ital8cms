@@ -4,10 +4,11 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../../core/loadJson5');
+const getPluginDataFolder = require('../../../core/pluginDataFolder');
 const { isAuthenticated } = require('../../../core/isAuthenticated');
 const bcrypt = require('bcryptjs');// serve per calcolare l' hash della passord
 
-const userAccountPath = path.join(__dirname, '../userAccount.json5');
+const userAccountPath = path.join(getPluginDataFolder(path.join(__dirname, '..')), 'userAccount.json5');
 
 /**
  * Hash valido ma di una password che nessuno conosce.

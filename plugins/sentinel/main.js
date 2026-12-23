@@ -43,6 +43,7 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { resolvePathZones, resolvePatternList } = require('../../core/pathZoneResolver');
 const logger = require('../../core/logger');
 const PatternMatcher = require('../../core/patternMatcher');
@@ -67,7 +68,8 @@ const { normalizeIp } = require('./lib/ipMatcher');
 const LOG_PREFIX = 'sentinel';
 
 // ── Stato del modulo ─────────────────────────────────────────────────────────
-let pluginFolder = null;
+let pluginFolder = null;   // the code: shipped decoys
+let dataFolder = null;     // the live files (core/pluginDataFolder.js)
 let custom = null;
 let ital8Conf = {};
 let isDebugMode = false;
@@ -195,7 +197,7 @@ function resolveMatchPaths(rulesData, zoneMap) {
  * @returns {Array<object>} regole compilate
  */
 function loadRules() {
-  const rulesPath = path.join(pluginFolder, 'sentinelRules.json5');
+  const rulesPath = path.join(dataFolder, 'sentinelRules.json5');
 
   // Timbro PRIMA della lettura, non dopo. Se il file cambia nell'istante fra le
   // due operazioni, con questo ordine si legge il contenuto nuovo e si registra
@@ -317,7 +319,7 @@ function currentRules() {
   if (!isDebugMode) return compiledRules;
 
   try {
-    const mtimeMs = fs.statSync(path.join(pluginFolder, 'sentinelRules.json5')).mtimeMs;
+    const mtimeMs = fs.statSync(path.join(dataFolder, 'sentinelRules.json5')).mtimeMs;
     if (mtimeMs !== rulesFileMtimeMs) {
       compiledRules = loadRules();
       decoyCache.clear();
@@ -344,7 +346,7 @@ function reloadRules() {
 
 function reloadConfig() {
   try {
-    const cfg = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     custom = cfg.custom || {};
     compiledRules = loadRules();
     decoyCache.clear();
@@ -1142,9 +1144,10 @@ module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
     pluginFolder = pathPluginFolder;
+    dataFolder = getPluginDataFolder(pathPluginFolder);
     pluginSysRef = pluginSys;
 
-    const cfg = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     custom = cfg.custom || {};
 
     try {
@@ -1279,7 +1282,7 @@ module.exports = {
     let conf = custom;
     if (!conf) {
       try {
-        conf = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
+        conf = loadJson5(path.join(getPluginDataFolder(folder), 'pluginConfig.json5')).custom || {};
       } catch (_err) {
         return [];
       }
@@ -1376,7 +1379,7 @@ module.exports = {
        * versione compilata riscriverebbe `["php"]` dove c'era `"php"`.
        */
       getRulesSource: () => {
-        const rulesData = loadJson5(path.join(pluginFolder, 'sentinelRules.json5'));
+        const rulesData = loadJson5(path.join(dataFolder, 'sentinelRules.json5'));
         return Array.isArray(rulesData.rules) ? rulesData.rules : [];
       },
 
@@ -1421,7 +1424,7 @@ module.exports = {
       // l'obbligo di ricaricare dopo ogni scrittura appartengono al service:
       // se stessero di là, prima o poi qualcuno scriverebbe senza ricaricare e
       // la GUI direbbe "salvato" mentre il filtro continua col vecchio.
-      getRulesFilePath: () => path.join(pluginFolder, 'sentinelRules.json5'),
+      getRulesFilePath: () => path.join(dataFolder, 'sentinelRules.json5'),
 
       /**
        * Promuove o retrocede una regola.
@@ -1431,7 +1434,7 @@ module.exports = {
        * JSON5 alle tre di notte, nessuno promuoverebbe niente.
        */
       setRuleAction: (ruleName, action) => {
-        const filePath = path.join(pluginFolder, 'sentinelRules.json5');
+        const filePath = path.join(dataFolder, 'sentinelRules.json5');
         const result = editRuleAction(filePath, ruleName, action);
         if (result.changed) {
           reloadRules();
@@ -1459,7 +1462,7 @@ module.exports = {
        * dichiara prima del salvataggio invece di lasciarlo scoprire dopo.
        */
       setRuleFields: (ruleName, fields) => {
-        const filePath = path.join(pluginFolder, 'sentinelRules.json5');
+        const filePath = path.join(dataFolder, 'sentinelRules.json5');
         const rulesData = loadJson5(filePath);
         const rules = Array.isArray(rulesData.rules) ? rulesData.rules : [];
         const index = rules.findIndex((r) => r && r.name === ruleName);
@@ -1498,7 +1501,7 @@ module.exports = {
         const previous = custom.mode;
         if (previous === mode) return { changed: false, previous };
 
-        await setJson5Key(path.join(pluginFolder, 'pluginConfig.json5'), ['custom', 'mode'], mode);
+        await setJson5Key(path.join(dataFolder, 'pluginConfig.json5'), ['custom', 'mode'], mode);
         custom.mode = mode; // effetto immediato, senza attendere un reload completo
         log('info', `modalità globale: ${previous} → ${mode}`);
         return { changed: true, previous };
@@ -1526,7 +1529,9 @@ module.exports = {
  * getWritablePaths, che gira prima di loadPlugin.
  */
 function resolveDataDir(folder, conf) {
-  return path.resolve(folder, (conf && conf.dataPath) || './data');
+  const live = getPluginDataFolder(folder);
+  // Finché il plugin non è stato spostato in /data, i dati stanno in `dataPath`.
+  return live === folder ? path.resolve(folder, (conf && conf.dataPath) || './data') : live;
 }
 
 /**

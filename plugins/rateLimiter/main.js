@@ -31,6 +31,7 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const logger = require('../../core/logger');
 const PatternMatcher = require('../../core/patternMatcher');
 
@@ -54,7 +55,7 @@ const globalPrefix = ital8Conf.globalPrefix || '';
 // e non cambiano a caldo (cambiarli richiede un riavvio comunque).
 const zoneMap = resolvePathZones(ital8Conf);
 
-let pluginFolder = null;
+let dataFolder = null;   // where the live files are (core/pluginDataFolder.js)
 let custom = null; // pluginConfig.custom
 let cachedRules = null; // Map<string, object> ruleName → override
 let engine = null;
@@ -72,7 +73,7 @@ function loadRules() {
   }
   const map = new Map();
   try {
-    const data = loadJson5(path.join(pluginFolder, 'protectedRoutes.json5'));
+    const data = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
     const rules = Array.isArray(data.rules) ? data.rules : [];
     for (const rule of rules) {
       if (rule && typeof rule.name === 'string' && !map.has(rule.name)) {
@@ -164,7 +165,7 @@ function resolveExemptPaths(customConfig) {
  */
 function reloadConfig() {
   try {
-    const cfg = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     custom = cfg.custom || {};
     resolveExemptPaths(custom);
     cachedRules = null; // le policy effettive dipendono anche dai defaults
@@ -177,9 +178,9 @@ function reloadConfig() {
 module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
-    pluginFolder = pathPluginFolder;
+    dataFolder = getPluginDataFolder(pathPluginFolder);
 
-    const cfg = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     custom = cfg.custom || {};
     resolveExemptPaths(custom);
 
@@ -191,7 +192,7 @@ module.exports = {
     // Validazione configurazione + regole
     let rulesData = {};
     try {
-      rulesData = loadJson5(path.join(pathPluginFolder, 'protectedRoutes.json5'));
+      rulesData = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
     } catch (err) {
       logger.warn(LOG_PREFIX, `protectedRoutes.json5 non leggibile: ${err.message}`);
     }
@@ -207,7 +208,7 @@ module.exports = {
 
     // Audit log (opzionale)
     if (custom.log && custom.log.enabled) {
-      attemptLog = new AttemptLog(pathPluginFolder, custom.log);
+      attemptLog = new AttemptLog(dataFolder, custom.log);
       attemptLog.init();
     }
 
@@ -232,7 +233,7 @@ module.exports = {
     // Persistenza stato
     // `normalizeClientId` è iniettata qui e non vive nello store: la semantica
     // degli IP appartiene al plugin, lo store sa solo di file.
-    stateStore = new StateStore(pathPluginFolder, engine, {
+    stateStore = new StateStore(dataFolder, engine, {
       ...(custom.state || {}),
       normalizeClientId: normalizeIpForKey,
     });
@@ -463,7 +464,7 @@ module.exports = {
       validateConfig: (newCustom) => {
         let rulesData = {};
         try {
-          rulesData = loadJson5(path.join(pluginFolder, 'protectedRoutes.json5'));
+          rulesData = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
         } catch (e) { /* file assente: validazione solo del custom */ }
         return validate(newCustom, rulesData);
       },

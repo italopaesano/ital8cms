@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const pluginsManagment = require('./pluginsManagment');
 const pluginsInstall = require('./pluginsInstall');
 const themesManagment = require('./themesManagment');
@@ -12,7 +13,7 @@ const { detectSupervisor } = require('../../core/cliBridge/respawn');
 const { sessionUser } = require('../../core/isAuthenticated');
 const { pathWithoutPrefix } = require('../../core/pathZoneResolver');
 
-let pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));// let perchè questa varibile può cambiare di valore
+let pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));// let perchè questa varibile può cambiare di valore
 const pluginName = path.basename(  __dirname );// restituisce il nome della directory che contiene il file corrente e che è anche il nome del plugin
 const sharedObject = {};// ogetto che avrà gliogetti condiviso con gli altri plugin ES {dbApi: newdbApi}
 

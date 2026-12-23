@@ -36,8 +36,8 @@ class HitCounter {
    * @param {string} pluginFolder - Absolute path to the plugin folder
    * @param {object} config - Plugin custom config
    */
-  constructor(pluginFolder, config) {
-    this.filePath = path.join(pluginFolder, 'redirectHitCount.json5');
+  constructor(dataFolder, config) {
+    this.filePath = path.join(dataFolder, 'redirectHitCount.json5');
     this.flushInterval = config.hitCounterFlushInterval;
     this.enableLogging = config.enableLogging;
 

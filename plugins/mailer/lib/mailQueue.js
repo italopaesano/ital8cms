@@ -25,7 +25,7 @@ const JSON5_HEADER = '// This file follows the JSON5 standard - comments and tra
 class MailQueue {
   /**
    * @param {object} options
-   * @param {string}         options.pluginFolder  - Path root del plugin
+   * @param {string}         options.pluginFolder  - Cartella dei file vivi del plugin
    * @param {object}         options.queueConfig   - { pollingIntervalSeconds, maxRetries, retryIntervals, warningThreshold }
    * @param {BaseTransport}  options.transport     - Istanza transport attiva
    * @param {MailLogger}     options.logger        - Istanza logger
