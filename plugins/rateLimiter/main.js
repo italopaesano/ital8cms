@@ -32,6 +32,7 @@
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
 const logger = require('../../core/logger');
 const PatternMatcher = require('../../core/patternMatcher');
 
@@ -174,6 +175,28 @@ function reloadConfig() {
   }
   return JSON.parse(JSON.stringify(custom));
 }
+
+/** Validates a candidate `custom` block together with the rules in force. */
+function validateCustom(newCustom) {
+  let rulesData = {};
+  try {
+    rulesData = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
+  } catch (e) { /* file assente: validazione solo del custom */ }
+  return validate(newCustom, rulesData);
+}
+
+/**
+ * The configurations of this plugin, for adminRateLimiter: it never opens our files.
+ *   rules   protectedRoutes.json5, the whole file as text
+ *   config  the `custom` block of pluginConfig.json5
+ */
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    rules: { file: 'protectedRoutes.json5', validate: (rulesData) => validate(custom, rulesData), afterSave: reloadRules },
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateCustom, afterSave: reloadConfig },
+  },
+});
 
 module.exports = {
 
@@ -390,7 +413,9 @@ module.exports = {
    * grazie al fallback `if (rl)`.
    */
   getObjectToShareToOthersPlugin(forPlugin) {
-    if (!engine) return null;
+    // Spento: per tutti è come se non ci fosse. La sola GUI riceve le configurazioni,
+    // altrimenti non potrebbe nemmeno mostrarle.
+    if (!engine) return forPlugin === 'adminRateLimiter' ? { configStore } : null;
 
     const trustProxy = custom.trustProxy === true;
     // Restituisce una CHIAVE già normalizzata, non un indirizzo: vedi la nota
@@ -461,13 +486,10 @@ module.exports = {
 
       // Validazione (riuso del validator del plugin) — usata prima del salvataggio
       validateRules: (rulesData) => validate(custom, rulesData),
-      validateConfig: (newCustom) => {
-        let rulesData = {};
-        try {
-          rulesData = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
-        } catch (e) { /* file assente: validazione solo del custom */ }
-        return validate(newCustom, rulesData);
-      },
+      validateConfig: validateCustom,
+
+      // Lettura e salvataggio delle configurazioni (core/configStore.js)
+      configStore,
 
       // Hot-reload (dopo che adminRateLimiter ha scritto i file .json5)
       reloadRules,

@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const { createPluginSysMock, createCtxMock, runRoute, validateRoute } = require('../../../../core/testHelpers');
 const loadJson5 = require('../../../../core/loadJson5');
+const createConfigStore = require('../../../../core/configStore');
 const plugin = require('../../main.js');
 
 const mockRl = {
@@ -40,6 +41,17 @@ const mockRl = {
   },
   reloadConfig: jest.fn(() => ({ enabled: true })),
 };
+
+// The service writes its own files: the mock offers the same configStore the real one
+// does, on a temporary folder.
+let serviceFolder = null;
+mockRl.configStore = createConfigStore({
+  getFolder: () => serviceFolder,
+  entries: {
+    rules: { file: 'protectedRoutes.json5', validate: (v) => mockRl.validateRules(v), afterSave: () => mockRl.reloadRules() },
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: (v) => mockRl.validateConfig(v), afterSave: () => mockRl.reloadConfig() },
+  },
+});
 
 const routeOf = (routes, method, path) => routes.find((r) => r.method === method && r.path === path);
 
@@ -186,6 +198,7 @@ describe('adminRateLimiter — Regole (editor JSON5, Step 4)', () => {
     rlFolder = path.join(base, 'rateLimiter');
     ownFolder = path.join(base, 'adminRateLimiter');
     fs.mkdirSync(rlFolder, { recursive: true });
+    serviceFolder = rlFolder;
     fs.mkdirSync(ownFolder, { recursive: true });
     fs.writeFileSync(path.join(rlFolder, 'protectedRoutes.json5'), INITIAL);
 
@@ -234,7 +247,7 @@ describe('adminRateLimiter — Regole (editor JSON5, Step 4)', () => {
       createCtxMock({ method: 'POST', path: '/rules', body: { content: newContent } }));
     expect(ctx.body.success).toBe(true);
     expect(fs.readFileSync(path.join(rlFolder, 'protectedRoutes.json5'), 'utf8')).toBe(newContent);
-    const baks = fs.readdirSync(path.join(ownFolder, 'backups')).filter((f) => f.endsWith('.bak'));
+    const baks = fs.readdirSync(path.join(rlFolder, 'backups')).filter((f) => f.endsWith('.bak'));
     expect(baks.length).toBeGreaterThanOrEqual(1);
     expect(mockRl.reloadRules.mock.calls.length).toBeGreaterThan(before);
   });
@@ -266,6 +279,7 @@ describe('adminRateLimiter — Impostazioni (editor JSON5, Step 5)', () => {
     rlFolder = path.join(base, 'rateLimiter');
     ownFolder = path.join(base, 'adminRateLimiter');
     fs.mkdirSync(rlFolder, { recursive: true });
+    serviceFolder = rlFolder;
     fs.mkdirSync(ownFolder, { recursive: true });
     fs.writeFileSync(path.join(rlFolder, 'pluginConfig.json5'), PLUGIN_CONFIG);
 
@@ -310,7 +324,7 @@ describe('adminRateLimiter — Impostazioni (editor JSON5, Step 5)', () => {
     expect(after.active).toBe(1);                       // resto del file preservato
     expect(after.isInstalled).toBe(1);
 
-    const baks = fs.readdirSync(path.join(ownFolder, 'backups')).filter((f) => f.endsWith('.bak'));
+    const baks = fs.readdirSync(path.join(rlFolder, 'backups')).filter((f) => f.endsWith('.bak'));
     expect(baks.length).toBeGreaterThanOrEqual(1);
     expect(mockRl.reloadConfig.mock.calls.length).toBeGreaterThan(before);
   });

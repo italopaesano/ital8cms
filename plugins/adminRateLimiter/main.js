@@ -15,11 +15,9 @@
 'use strict';
 
 const path = require('path');
-const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
-const editJson5 = require('../../core/editJson5');
-const safeConfigWrite = require('../../core/safeConfigWrite');
+const { sendSaveResult } = require('../../core/configStore');
 
 const pluginName = path.basename(__dirname);
 
@@ -30,7 +28,6 @@ const custom = ownConfig.custom || {};
 const maxBackups = custom.maxBackupsPerFile || 10;
 
 let myPluginSys = null;
-let ownFolder = null; // cartella di questo plugin (per i backup)
 
 // Il rate limiter è sensibile: accesso riservato a root (0) e admin (1).
 const pluginAccess = {
@@ -38,26 +35,38 @@ const pluginAccess = {
   allowedRoles: [0, 1],
 };
 
-/** Tira l'oggetto condiviso di rateLimiter (null se servizio assente/disattivo). */
+/**
+ * Ciò che rateLimiter condivide con questo plugin. Spento dalla propria configurazione
+ * espone solo `configStore`; assente, è `null`.
+ */
+function sharedByService() {
+  return myPluginSys ? myPluginSys.getSharedObject('rateLimiter', pluginName) : null;
+}
+
+/** L'API di rateLimiter (null se il servizio è assente o disattivo). */
 function getRateLimiter() {
-  return myPluginSys ? myPluginSys.getSharedObject('rateLimiter') : null;
+  const shared = sharedByService();
+  return shared && shared.getStats ? shared : null;
 }
 
-/** Cartella del plugin di servizio rateLimiter (per leggere/scrivere i suoi .json5). */
-function rateLimiterFolder() {
-  const p = myPluginSys && myPluginSys.getPlugin('rateLimiter');
-  return (p && p.pathPluginFolder) ? getPluginDataFolder(p.pathPluginFolder) : null;
+/**
+ * Le configurazioni di rateLimiter, offerte da lui: questo plugin non apre i suoi file
+ * (docs/decisions/plugin-data-folder.it.md, regola 5).
+ */
+function serviceConfig() {
+  const shared = sharedByService();
+  return (shared && shared.configStore) || null;
 }
 
-/** Cartella backup di questo plugin admin. */
-function backupDir() {
-  return path.join(getPluginDataFolder(ownFolder || __dirname), 'backups');
+/** L'editor manda testo: qualunque altra cosa è un payload malformato, non un valore. */
+function editorText(ctx) {
+  const { content } = ctx.request.body || {};
+  return typeof content === 'string' ? content : undefined;
 }
 
 module.exports = {
-  async loadPlugin(pluginSys, pathPluginFolder) {
+  async loadPlugin(pluginSys) {
     myPluginSys = pluginSys;
-    ownFolder = pathPluginFolder;
     console.log(`[${pluginName}] Plugin loaded`);
   },
 
@@ -175,20 +184,14 @@ module.exports = {
         path: '/rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const folder = rateLimiterFolder();
-          if (!folder) {
+          const config = serviceConfig();
+          if (!config) {
             ctx.status = 409;
             ctx.body = { enabled: false, error: 'rateLimiter non disponibile' };
             return;
           }
-          let content = '';
-          try {
-            content = safeConfigWrite.readRaw(path.join(folder, 'protectedRoutes.json5'));
-          } catch (e) {
-            content = '';
-          }
           // enabled = servizio attivo (necessario per validare/salvare)
-          ctx.body = { enabled: !!getRateLimiter(), content };
+          ctx.body = { enabled: !!getRateLimiter(), content: config.read('rules').content };
         },
       },
 
@@ -198,73 +201,29 @@ module.exports = {
         path: '/validate-rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const rl = getRateLimiter();
-          if (!rl) {
+          if (!getRateLimiter()) {
             ctx.status = 409;
             ctx.body = { valid: false, errors: ['rateLimiter disattivato'], warnings: [] };
             return;
           }
-          const { content } = ctx.request.body || {};
-          if (typeof content !== 'string') {
-            ctx.status = 400;
-            ctx.body = { valid: false, errors: ['content (stringa) obbligatorio'], warnings: [] };
-            return;
-          }
-          let parsed;
-          try {
-            parsed = JSON5.parse(content);
-          } catch (e) {
-            ctx.body = { valid: false, errors: ['JSON5 non valido: ' + e.message], warnings: [] };
-            return;
-          }
-          ctx.body = rl.validateRules(parsed);
+          const content = editorText(ctx);
+          if (content === undefined) ctx.status = 400;
+          ctx.body = serviceConfig().validate('rules', content);
         },
       },
 
-      // ── Regole: salva (valida → backup → scrittura atomica → reloadRules) ──
+      // ── Regole: salva (lo fa il proprietario: valida → copia → scrive → ricarica) ──
       {
         method: 'POST',
         path: '/rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const rl = getRateLimiter();
-          const folder = rateLimiterFolder();
-          if (!rl || !folder) {
+          if (!getRateLimiter()) {
             ctx.status = 409;
             ctx.body = { success: false, error: 'rateLimiter disattivato' };
             return;
           }
-          const { content } = ctx.request.body || {};
-          if (typeof content !== 'string') {
-            ctx.status = 400;
-            ctx.body = { success: false, error: 'content (stringa) obbligatorio' };
-            return;
-          }
-          let parsed;
-          try {
-            parsed = JSON5.parse(content);
-          } catch (e) {
-            ctx.status = 400;
-            ctx.body = { success: false, error: 'JSON5 non valido: ' + e.message };
-            return;
-          }
-          const result = rl.validateRules(parsed);
-          if (!result.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: result.errors, warnings: result.warnings };
-            return;
-          }
-          const file = path.join(folder, 'protectedRoutes.json5');
-          try {
-            safeConfigWrite.backup(file, backupDir(), maxBackups);
-            safeConfigWrite.writeAtomic(file, content);
-            rl.reloadRules();
-          } catch (e) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: 'Scrittura fallita: ' + e.message };
-            return;
-          }
-          ctx.body = { success: true, warnings: result.warnings };
+          sendSaveResult(ctx, await serviceConfig().save('rules', editorText(ctx), { maxBackups }));
         },
       },
 
@@ -274,20 +233,14 @@ module.exports = {
         path: '/config',
         access: pluginAccess,
         handler: async (ctx) => {
-          const folder = rateLimiterFolder();
-          if (!folder) {
+          const config = serviceConfig();
+          if (!config) {
             ctx.status = 409;
             ctx.body = { enabled: false, error: 'rateLimiter non disponibile' };
             return;
           }
-          let content = '{}';
-          try {
-            const cfg = loadJson5(path.join(folder, 'pluginConfig.json5'));
-            content = JSON.stringify(cfg.custom || {}, null, 2);
-          } catch (e) {
-            content = '{}';
-          }
-          ctx.body = { enabled: !!getRateLimiter(), content };
+          // enabled = servizio attivo (necessario per validare/salvare)
+          ctx.body = { enabled: !!getRateLimiter(), content: config.read('config').content || '{}' };
         },
       },
 
@@ -297,75 +250,29 @@ module.exports = {
         path: '/validate-config',
         access: pluginAccess,
         handler: async (ctx) => {
-          const rl = getRateLimiter();
-          if (!rl) {
+          if (!getRateLimiter()) {
             ctx.status = 409;
             ctx.body = { valid: false, errors: ['rateLimiter disattivato'], warnings: [] };
             return;
           }
-          const { content } = ctx.request.body || {};
-          if (typeof content !== 'string') {
-            ctx.status = 400;
-            ctx.body = { valid: false, errors: ['content (stringa) obbligatorio'], warnings: [] };
-            return;
-          }
-          let parsed;
-          try {
-            parsed = JSON5.parse(content);
-          } catch (e) {
-            ctx.body = { valid: false, errors: ['JSON5 non valido: ' + e.message], warnings: [] };
-            return;
-          }
-          ctx.body = rl.validateConfig(parsed);
+          const content = editorText(ctx);
+          if (content === undefined) ctx.status = 400;
+          ctx.body = serviceConfig().validate('config', content);
         },
       },
 
-      // ── Impostazioni: salva (valida → backup → editJson5 'custom' → reloadConfig) ──
+      // ── Impostazioni: salva (lo fa il proprietario: valida → copia → scrive → ricarica) ──
       {
         method: 'POST',
         path: '/config',
         access: pluginAccess,
         handler: async (ctx) => {
-          const rl = getRateLimiter();
-          const folder = rateLimiterFolder();
-          if (!rl || !folder) {
+          if (!getRateLimiter()) {
             ctx.status = 409;
             ctx.body = { success: false, error: 'rateLimiter disattivato' };
             return;
           }
-          const { content } = ctx.request.body || {};
-          if (typeof content !== 'string') {
-            ctx.status = 400;
-            ctx.body = { success: false, error: 'content (stringa) obbligatorio' };
-            return;
-          }
-          let parsed;
-          try {
-            parsed = JSON5.parse(content);
-          } catch (e) {
-            ctx.status = 400;
-            ctx.body = { success: false, error: 'JSON5 non valido: ' + e.message };
-            return;
-          }
-          const result = rl.validateConfig(parsed);
-          if (!result.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: result.errors, warnings: result.warnings };
-            return;
-          }
-          const file = path.join(folder, 'pluginConfig.json5');
-          try {
-            // editJson5 sostituisce SOLO il blocco "custom", preservando il resto
-            // del file (active/isInstalled/weight/dependency e i loro commenti).
-            safeConfigWrite.backup(file, backupDir(), maxBackups);
-            await editJson5(file, 'custom', parsed);
-            rl.reloadConfig(); // hot-reload di defaults + enforcement
-          } catch (e) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: 'Scrittura fallita: ' + e.message };
-            return;
-          }
-          ctx.body = { success: true, warnings: result.warnings };
+          sendSaveResult(ctx, await serviceConfig().save('config', editorText(ctx), { maxBackups }));
         },
       },
 

@@ -8,7 +8,7 @@
 
 'use strict';
 
-const { createPluginSandbox, createPluginSysMock } = require('../../../../core/testHelpers');
+const { createPluginSandbox, createPluginSysMock, createCtxMock, runRoute } = require('../../../../core/testHelpers');
 
 let sandbox;
 let plugin;
@@ -47,4 +47,22 @@ test('getObjectToShareToOthersPlugin restituisce null quando disabilitato', () =
 
 test('getMiddlewareToAdd restituisce un array vuoto quando disabilitato', () => {
   expect(plugin.getMiddlewareToAdd({})).toEqual([]);
+});
+
+test('la GUI legge ancora le configurazioni, e non può salvarle', async () => {
+  // Real service, real admin plugin: switched off, it shares only the configStore.
+  expect(Object.keys(plugin.getObjectToShareToOthersPlugin('adminRateLimiter'))).toEqual(['configStore']);
+
+  const admin = require('../../../adminRateLimiter/main.js');
+  await admin.loadPlugin({ getSharedObject: (name, caller) => plugin.getObjectToShareToOthersPlugin(caller) });
+  const route = (method, path) => admin.getRouteArray().find((r) => r.method === method && r.path === path);
+
+  const rules = await runRoute(route('GET', '/rules'), createCtxMock({ path: '/rules' }));
+  expect(rules.body).toMatchObject({ enabled: false, content: expect.stringContaining('adminLogin') });
+  const config = await runRoute(route('GET', '/config'), createCtxMock({ path: '/config' }));
+  expect(JSON.parse(config.body.content).defaults.maxFailures).toBe(5);
+
+  const save = await runRoute(route('POST', '/rules'), createCtxMock({ method: 'POST', body: { content: '{ "rules": [] }' } }));
+  expect(save.status).toBe(409);
+  expect(sandbox.readFile('protectedRoutes.json5')).toContain('adminLogin');
 });

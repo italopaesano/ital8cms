@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const { createPluginSysMock, createCtxMock, runRoute, validateRoute } = require('../../../../core/testHelpers');
 const loadJson5 = require('../../../../core/loadJson5');
+const createConfigStore = require('../../../../core/configStore');
 const plugin = require('../../main.js');
 
 const mockCsrf = {
@@ -41,6 +42,15 @@ const mockCsrf = {
 const routeOf = (routes, method, p) => routes.find((r) => r.method === method && r.path === p);
 
 let sandbox;
+
+// The service writes its own files: the mock offers the same configStore the real one
+// does, on the sandbox.
+mockCsrf.configStore = createConfigStore({
+  getFolder: () => sandbox,
+  entries: {
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: (v) => mockCsrf.validateConfig(v), afterSave: () => mockCsrf.reloadConfig() },
+  },
+});
 
 function makeSandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'csrfsvc-'));
@@ -176,5 +186,27 @@ describe('adminCsrfProtection — routes (csrfProtection disattivo)', () => {
       createCtxMock({ method: 'POST', path: '/config', body: { content: '{}' } }),
     );
     expect(ctx.status).toBe(409);
+  });
+});
+
+describe('adminCsrfProtection — servizio VERO spento dalla propria configurazione', () => {
+  let folder;
+  afterAll(() => { fs.rmSync(folder, { recursive: true, force: true }); });
+
+  test('la GUI mostra ancora le impostazioni; per gli altri plugin il servizio non c\'è', async () => {
+    folder = makeSandbox();
+    fs.writeFileSync(path.join(folder, 'pluginConfig.json5'), '{ "active": 1, "custom": { "enabled": false, "failureStatus": 419 } }');
+    const service = require('../../../csrfProtection/main.js');
+    await service.loadPlugin(createPluginSysMock(), folder);
+    expect(service.getObjectToShareToOthersPlugin('adminUsers')).toBeNull();
+    expect(service.getObjectToShareToOthersPlugin(undefined)).toBeNull();
+
+    await plugin.loadPlugin({ getSharedObject: (name, caller) => service.getObjectToShareToOthersPlugin(caller) });
+    const routes = plugin.getRouteArray();
+    const config = await runRoute(routeOf(routes, 'GET', '/config'), createCtxMock({ path: '/config' }));
+    expect(config.body.enabled).toBe(false);
+    expect(JSON.parse(config.body.content).failureStatus).toBe(419);
+    const status = await runRoute(routeOf(routes, 'GET', '/status'), createCtxMock({ path: '/status' }));
+    expect(status.body.enabled).toBe(false);
   });
 });

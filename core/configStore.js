@@ -204,4 +204,24 @@ function createConfigStore({ getFolder, entries }) {
   return { read, validate, save, listBackups };
 }
 
+/**
+ * Answers an HTTP request with the outcome of a `save()`, in the shape the admin pages
+ * expect: 400 for a refused value, 409 for a conflict, 500 for a failed write.
+ *
+ * @param {object} ctx - Koa context
+ * @param {object} result - What `save()` returned
+ * @param {object} [extra] - Fields to add when the save succeeded
+ */
+function sendSaveResult(ctx, result, extra = {}) {
+  if (result.ok) {
+    ctx.body = { success: true, warnings: result.warnings, ...extra };
+    return;
+  }
+  ctx.status = { conflict: 409, 'write-failed': 500 }[result.status] || 400;
+  ctx.body = result.status === 'invalid'
+    ? { success: false, errors: result.errors, warnings: result.warnings }
+    : { success: false, error: result.error };
+}
+
 module.exports = createConfigStore;
+module.exports.sendSaveResult = sendSaveResult;

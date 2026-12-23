@@ -153,22 +153,11 @@ function derivaFunzioniAsincrone(mainFiles) {
 /**
  * ESENZIONI DICHIARATE, con la loro ragione.
  */
-const ESENZIONI = Object.freeze({
-  'plugins/adminCsrfProtection/main.js:227': {
-    fornitore: 'csrfProtection',
-    funzione: 'reloadConfig',
-    ragione: 'il fornitore di QUESTA chiamata è `csrfProtection`, la cui '
-      + '`reloadConfig()` è SINCRONA (`function reloadConfig()`). Finisce fra i '
-      + 'sospetti solo perché `urlRedirect` ne ha una omonima asincrona, e una '
-      + 'chiamata `x.reloadConfig(` non dice quale fornitore sia `x`.',
-  },
-  'plugins/adminRateLimiter/main.js:362': {
-    fornitore: 'rateLimiter',
-    funzione: 'reloadConfig',
-    ragione: 'stesso caso: la `reloadConfig()` di `rateLimiter` è SINCRONA, e '
-      + 'l\'omonimia con quella di `urlRedirect` la fa comparire fra i sospetti.',
-  },
-});
+// Vuoto dalla fase 3 di plugin-data-folder: le due voci che c'erano riguardavano
+// `reloadConfig()` chiamata dai plugin admin, e ora la ricarica la fa il proprietario
+// dentro `configStore.save()`. La forma di una voce è:
+//   'plugins/<nome>/main.js:<riga>': { fornitore, funzione, ragione }
+const ESENZIONI = Object.freeze({});
 
 /** Tutti i `main.js` dei plugin. */
 function elencaMain() {

@@ -88,8 +88,6 @@ const TEMPORARY_ACCESS = [
   'adminAccessControl/lib/ruleValidator.js → adminUsers',
   'adminAnalytics/main.js → analytics',
   'adminBootstrapNavbar/main.js → adminUsers',
-  'adminCsrfProtection/main.js → csrfProtection',
-  'adminRateLimiter/main.js → rateLimiter',
   'adminSentinel/main.js → sentinel',
   'adminSeo/main.js → seo',
 ];
@@ -131,11 +129,9 @@ const WRITERS = {
   'adminAnalytics/lib/analyticsFileManager.js': MANAGED,
   'adminBootstrapNavbar/lib/navbarFileManager.js': `${WWW}; the soft-deleted copies go to its data folder`,
   'adminBootstrapNavbar/main.js': WWW,
-  'adminCsrfProtection/main.js': MANAGED,
   'adminMedia/lib/mediaManager.js': WWW,
   'adminMedia/lib/variantGenerator.js': WWW,
   'adminMedia/main.js': WWW,
-  'adminRateLimiter/main.js': MANAGED,
   'adminSentinel/lib/rulesFileManager.js': MANAGED,
   'adminSeo/lib/seoFileManager.js': MANAGED,
   'adminUsers/main.js': DATA,
@@ -198,7 +194,7 @@ describe('plugin data census', () => {
       }
     }
     // Phase 3 removes these: the variable holds the folder of the MANAGED service.
-    const managed = /^plugins\/admin(Analytics|CsrfProtection|RateLimiter|Sentinel|Seo)\//;
+    const managed = /^plugins\/admin(Analytics|Sentinel|Seo)\//;
     failWith('Live files reached with a path built by hand:', offenders.filter((o) => !managed.test(o)),
       'Ask the core: path.join(getPluginDataFolder(pathPluginFolder), \'file.json5\').\n'
       + 'See core/pluginDataFolder.js, or declare it in PATH_EXEMPTIONS with its reason.');
@@ -210,6 +206,16 @@ describe('plugin data census', () => {
       'Use a function offered by the owner (getSharedObject), rule 5 of plugin-data-folder.it.md.');
     // A temporary exemption that no longer applies must go, or the list never ends.
     expect(TEMPORARY_ACCESS.filter((a) => !now.includes(a))).toEqual([]);
+  });
+
+  test('a save through the owner is always awaited', () => {
+    // `save()` returns a promise: without `await` the answer leaves before the write, and
+    // a refused value is reported as saved. tests/unit/sharedAsyncCensus.test.js cannot
+    // see it, because the function lives inside the store.
+    const offenders = files.flatMap(({ rel, lines }) => lines
+      .filter(({ text }) => /(configStore|serviceConfig\(\)|[cC]onfig)\.save\(/.test(text) && !/\b(await|return)\b/.test(text))
+      .map(({ text, line }) => `plugins/${rel}:${line}  ${text.trim()}`));
+    failWith('Saves that nobody waits for:', offenders, 'Put `await` (or `return`) in front of the call.');
   });
 
   test('every file that writes to disk is declared with its destination', () => {

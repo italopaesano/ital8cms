@@ -36,6 +36,7 @@
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { sendSaveResult } = require('../../core/configStore');
 
 const pluginName = path.basename(__dirname);
 
@@ -69,21 +70,10 @@ function serviceConfig() {
   return (service && service.configStore) || null;
 }
 
-/**
- * Salva una configurazione del servizio e risponde: 400 se rifiutata, 500 se la
- * scrittura fallisce. Validazione, copia di sicurezza, scrittura atomica e ricarica
- * le fa il proprietario (core/configStore.js).
- */
-async function saveAndReply(ctx, name, payload, extra) {
-  const esito = await serviceConfig().save(name, payload, { maxBackups });
-  if (esito.ok) {
-    ctx.body = { success: true, warnings: esito.warnings, ...extra(esito) };
-    return;
-  }
-  ctx.status = esito.status === 'write-failed' ? 500 : 400;
-  ctx.body = esito.status === 'invalid'
-    ? { success: false, errors: esito.errors, warnings: esito.warnings }
-    : { success: false, error: esito.error };
+/** Salva passando dal proprietario, che valida, fa la copia, scrive e ricarica. */
+async function saveAndReply(ctx, name, payload, extraOf) {
+  const result = await serviceConfig().save(name, payload, { maxBackups });
+  sendSaveResult(ctx, result, result.ok ? extraOf(result) : undefined);
 }
 
 /**
@@ -226,7 +216,7 @@ module.exports = {
         access: pluginAccess,
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx)) return;
-          await saveAndReply(ctx, 'rules', (ctx.request.body || {}).content, (esito) => ({ ruleCount: esito.reloaded }));
+          await saveAndReply(ctx, 'rules', (ctx.request.body || {}).content, (result) => ({ ruleCount: result.reloaded }));
         },
       },
 
@@ -262,9 +252,9 @@ module.exports = {
           // che documentano i tipi di pattern — e `schemaVersion` sopravvivono. I
           // commenti INTERNI all'array non sempre si possono preservare:
           // `droppedComments` dice quali, e la GUI li mostra.
-          await saveAndReply(ctx, 'redirects', rules.map(normalizeFormRule), (esito) => ({
-            ruleCount: esito.reloaded,
-            droppedComments: esito.droppedComments,
+          await saveAndReply(ctx, 'redirects', rules.map(normalizeFormRule), (result) => ({
+            ruleCount: result.reloaded,
+            droppedComments: result.droppedComments,
           }));
         },
       },
@@ -304,7 +294,7 @@ module.exports = {
         access: pluginAccess,
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx)) return;
-          await saveAndReply(ctx, 'config', asText((ctx.request.body || {}).content), (esito) => esito.reloaded);
+          await saveAndReply(ctx, 'config', asText((ctx.request.body || {}).content), (result) => result.reloaded);
         },
       },
 
