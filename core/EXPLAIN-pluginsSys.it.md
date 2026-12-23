@@ -21,9 +21,9 @@ Ogni plugin può esportare le seguenti funzioni in `main.js`:
 - `uninstallPlugin(pluginSys, pathPluginFolder)` - Disinstallazione
 
 ### Funzioni di Estensione
-- `getRouteArray(router, pluginSys, pathPluginFolder)` - Definisce route API
-- `getHooksPage(section, passData, pluginSys, pathPluginFolder)` - Inietta contenuti nelle pagine
-- `getMiddlewareToAdd(pluginSys, pathPluginFolder)` - Aggiunge middleware Koa
+- `getRouteArray()` - Definisce route API (chiamata una volta, senza argomenti)
+- `getHooksPage()` - Restituisce una `Map` sezione → funzione che produce l'HTML (chiamata una volta, senza argomenti)
+- `getMiddlewareToAdd(app)` - Restituisce un array di **funzioni** middleware Koa
 - `getWritablePaths(pluginSys, pathPluginFolder)` - Dichiara le data dir che il plugin deve poter scrivere a runtime → `Array<{ path, purpose }>`. Consumata da `core/storageWritabilityCheck.js` in due contesti, entrambi con la stessa sonda effettiva (crea la dir + write/delete di un file temporaneo, che pre-crea anche le dir mancanti): (1) **gate di caricamento** (`assertPluginWritableOrThrow`, chiamato da `pluginSys` durante il caricamento di **ogni** plugin, **prima** di `installPlugin`/`loadPlugin`) — **GRACEFUL**: dir non scrivibile → box `[STORAGE]` "NON caricato" + `throw` → il catch graceful marca il plugin `incomplete`, lo rimuove dagli attivi e **non** persiste `isInstalled` a 1; il plugin è **saltato** ma il boot **prosegue** (un essenziale non caricato resta fatale via `#enforceEssentialPlugins`). Copre sia la prima installazione sia i plugin già installati la cui dir regredisce a non scrivibile (nessun preflight fatale separato). (2) **advisory wizard/offline** (`adviseWritabilityForPluginsDir`, in `scripts/init.js`) — NON bloccante, introspeziona i plugin senza caricarli, solo avviso precoce (il contesto del wizard può differire da quello del servizio a runtime). Opzionale; poiché il gate gira prima di `loadPlugin` (e il wizard non carica affatto i plugin), il metodo deve saper risolvere i path dal config via `pathPluginFolder` (vedi `analytics`).
 
 ### Funzioni di Condivisione
@@ -41,12 +41,13 @@ Restituisce un Array di route che verranno registrate sotto `/api/{pluginName}/`
 ### Struttura
 
 ```js
-function getRouteArray(router, pluginSys, pathPluginFolder) {
+function getRouteArray() {
   return [
     {
-      method: 'get',      // 'get', 'post', 'put', 'del', 'all'
+      method: 'GET',      // MAIUSCOLO: 'GET', 'POST', 'PUT', 'DEL', 'ALL'
       path: '/endpoint',  // URL: /api/{pluginName}/endpoint
-      func: async (ctx) => {
+      access: { requiresAuth: false, allowedRoles: [] }, // obbligatorio
+      handler: async (ctx) => {
         ctx.body = { message: 'Hello' };
       }
     }
@@ -54,16 +55,30 @@ function getRouteArray(router, pluginSys, pathPluginFolder) {
 }
 ```
 
+Tutti e quattro i campi sono obbligatori. Una rotta con `method` minuscolo, con
+`func` al posto di `handler` o senza `access` **non viene registrata**: il boot
+prosegue e stampa un warning che la nomina.
+
+| `access` | Chi può chiamarla |
+|---|---|
+| `{ requiresAuth: false, allowedRoles: [] }` | tutti |
+| `{ requiresAuth: true, allowedRoles: [] }` | chi ha fatto il login |
+| `{ requiresAuth: true, allowedRoles: [0, 1] }` | solo quei ruoli |
+
+La funzione è chiamata **senza argomenti**: se un handler ha bisogno di
+`pluginSys`, salvalo in una variabile del modulo dentro `loadPlugin()`.
+
 ### Esempio Completo
 
 ```js
-function getRouteArray(router, pluginSys, pathPluginFolder) {
+function getRouteArray() {
   return [
     // GET - Servire file statici
     {
-      method: 'get',
+      method: 'GET',
       path: '/css/bootstrap.min.css',
-      func: async (ctx) => {
+      access: { requiresAuth: false, allowedRoles: [] },
+      handler: async (ctx) => {
         const cssPath = path.join(__dirname, '..', '..', 'node_modules', 'bootstrap', 'dist', 'css', 'bootstrap.min.css');
         ctx.body = fs.createReadStream(cssPath);
         ctx.set('Content-Type', 'text/css');
@@ -71,26 +86,29 @@ function getRouteArray(router, pluginSys, pathPluginFolder) {
     },
     // GET - Ritornare JSON
     {
-      method: 'get',
+      method: 'GET',
       path: '/info',
-      func: async (ctx) => {
+      access: { requiresAuth: false, allowedRoles: [] },
+      handler: async (ctx) => {
         ctx.body = { name: 'myPlugin', version: '1.0.0' };
       }
     },
     // GET - Query parameters
     {
-      method: 'get',
+      method: 'GET',
       path: '/search',
-      func: async (ctx) => {
+      access: { requiresAuth: false, allowedRoles: [] },
+      handler: async (ctx) => {
         const query = ctx.query.q || '';
         ctx.body = { results: [], query };
       }
     },
-    // POST - Body JSON
+    // POST - Body JSON (richiede il token CSRF, vedi plugin csrfProtection)
     {
-      method: 'post',
+      method: 'POST',
       path: '/create',
-      func: async (ctx) => {
+      access: { requiresAuth: true, allowedRoles: [0, 1] },
+      handler: async (ctx) => {
         const data = ctx.request.body;
         // Validazione
         if (!data.name) {
@@ -101,17 +119,13 @@ function getRouteArray(router, pluginSys, pathPluginFolder) {
         ctx.body = { success: true, id: 123 };
       }
     },
-    // Route protetta (richiede autenticazione)
+    // Route protetta: il 401 agli anonimi lo dà il core, prima dell'handler
     {
-      method: 'get',
+      method: 'GET',
       path: '/protected',
-      func: async (ctx) => {
-        if (!ctx.session.authenticated) {
-          ctx.status = 401;
-          ctx.body = { error: 'Unauthorized' };
-          return;
-        }
-        ctx.body = { secret: 'data' };
+      access: { requiresAuth: true, allowedRoles: [] },
+      handler: async (ctx) => {
+        ctx.body = { username: ctx.session.user.username };
       }
     }
   ];
@@ -122,54 +136,51 @@ function getRouteArray(router, pluginSys, pathPluginFolder) {
 
 ## 2. getHooksPage()
 
-Inietta contenuti HTML nelle sezioni delle pagine. Chiamata durante il rendering EJS.
+Inietta contenuti HTML nelle sezioni delle pagine. È chiamata **una volta al
+caricamento, senza argomenti**, e restituisce una `Map`: a ogni rendering viene
+eseguita la funzione associata alla sezione, che riceve `passData`.
 
 ### Sezioni Disponibili
 - `head` - Dentro `<head>` (CSS, meta tags)
 - `header` - Dopo apertura `<body>` (banner, notifiche)
+- `nav` - Nella navigazione
 - `body` - Nel contenuto principale
+- `main` - Nell'area principale
+- `aside` - Nella barra laterale
 - `footer` - Prima della chiusura (footer content)
 - `script` - Prima di `</body>` (JavaScript)
 
 ### Struttura
 
 ```js
-function getHooksPage(section, passData, pluginSys, pathPluginFolder) {
-  if (section === 'head') {
-    return '<link rel="stylesheet" href="/api/myPlugin/style.css">';
-  }
-  if (section === 'script') {
-    return '<script src="/api/myPlugin/script.js"></script>';
-  }
-  return '';
-}
-```
+const escapeHtml = require('../../core/escapeHtml');
+const { sessionUser } = require('../../core/isAuthenticated');
 
-### Esempio con Map (alternativo)
-
-```js
-function getHooksPage(section, passData, pluginSys, pathPluginFolder) {
+function getHooksPage() {
   const hookMap = new Map();
 
-  hookMap.set('head', (data) =>
-    `<link rel='stylesheet' href='/api/bootstrap/css/bootstrap.min.css'>`
+  hookMap.set('head', (passData) =>
+    `<link rel="stylesheet" href="/${passData.apiPrefix}/myPlugin/style.css">`
   );
 
-  hookMap.set('script', (data) =>
-    `<script src="/api/bootstrap/js/bootstrap.bundle.min.js"></script>`
+  hookMap.set('script', (passData) =>
+    `<script src="/${passData.apiPrefix}/myPlugin/script.js"></script>`
   );
 
-  hookMap.set('header', (data) => {
-    if (data.ctx.session.authenticated) {
-      return `<div class="alert">Benvenuto ${data.ctx.session.user.username}</div>`;
-    }
-    return '';
+  hookMap.set('header', (passData) => {
+    const user = sessionUser(passData.ctx);
+    return user ? `<div class="alert">Benvenuto ${escapeHtml(user.username)}</div>` : '';
   });
 
-  const hookFn = hookMap.get(section);
-  return hookFn ? hookFn(passData) : '';
+  return hookMap;
 }
 ```
+
+Qualunque altro valore di ritorno (per esempio una stringa HTML) viene **scartato
+con un warning** al boot. Chi non ha hook da offrire restituisce una `Map` vuota.
+
+L'HTML restituito finisce in pagina così com'è: i dati variabili vanno passati da
+`escapeHtml`.
 
 ---
 
@@ -180,55 +191,47 @@ Aggiunge middleware Koa che verranno eseguiti per ogni richiesta.
 ### Struttura
 
 ```js
-function getMiddlewareToAdd(pluginSys, pathPluginFolder) {
+function getMiddlewareToAdd() {
   return [
-    {
-      func: async (ctx, next) => {
-        // Esegui prima del handler
-        console.log(`${ctx.method} ${ctx.url}`);
+    async (ctx, next) => {
+      // Esegui prima del handler
+      const start = Date.now();
 
-        await next();  // Continua al prossimo middleware/handler
+      await next();  // Continua al prossimo middleware/handler
 
-        // Esegui dopo il handler
-        ctx.set('X-Response-Time', `${Date.now() - start}ms`);
-      }
+      // Esegui dopo il handler
+      ctx.set('X-Response-Time', `${Date.now() - start}ms`);
     }
   ];
 }
 ```
+
+> ⚠️ Gli elementi sono **funzioni**, non oggetti `{ func }`: `index.js` li passa
+> direttamente ad `app.use()`, che su qualsiasi altra cosa lancia
+> `middleware must be a function!` e **impedisce l'avvio dell'intero CMS**.
 
 ### Esempio Completo
 
 ```js
-function getMiddlewareToAdd(pluginSys, pathPluginFolder) {
+function getMiddlewareToAdd() {
   return [
     // Logging richieste
-    {
-      func: async (ctx, next) => {
-        const start = Date.now();
-        await next();
-        const ms = Date.now() - start;
-        console.log(`${ctx.method} ${ctx.url} - ${ms}ms`);
-      }
+    async (ctx, next) => {
+      const start = Date.now();
+      await next();
+      const ms = Date.now() - start;
+      console.log(`${ctx.method} ${ctx.url} - ${ms}ms`);
     },
     // Header personalizzati
-    {
-      func: async (ctx, next) => {
-        ctx.set('X-Powered-By', 'ital8cms');
-        await next();
-      }
-    },
-    // Rate limiting (esempio base)
-    {
-      func: async (ctx, next) => {
-        const ip = ctx.ip;
-        // Implementa logica rate limiting
-        await next();
-      }
+    async (ctx, next) => {
+      ctx.set('X-My-Plugin', 'active');
+      await next();
     }
   ];
 }
 ```
+
+Per limitare le richieste esiste già il plugin `rateLimiter`.
 
 ---
 
@@ -943,10 +946,12 @@ if (!data.name || typeof data.name !== 'string') {
 }
 
 // Usa prepared statements
-const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+// (dbApi è in fase embrionale: vedi plugins/dbApi/README.it.md)
+const user = await db.get('SELECT * FROM users WHERE id = ?', [id]);
 
-// Verifica autenticazione
-if (!ctx.session.authenticated) {
+// Verifica autenticazione fuori da una rotta (nelle rotte basta `access`)
+const { isAuthenticated } = require('../../core/isAuthenticated');
+if (!isAuthenticated(ctx)) {
   ctx.status = 401;
   return;
 }
@@ -955,22 +960,25 @@ if (!ctx.session.authenticated) {
 ### Performance
 
 ```js
-// Inizializza risorse pesanti in loadPlugin
+// Inizializza le risorse pesanti in loadPlugin, una volta sola
+let renderCard = null;
+
 async function loadPlugin(pluginSys, pathPluginFolder) {
-  this.preparedStatements = {
-    getUser: db.prepare('SELECT * FROM users WHERE id = ?'),
-    listUsers: db.prepare('SELECT * FROM users LIMIT ?')
-  };
+  const source = fs.readFileSync(path.join(pathPluginFolder, 'webPages', 'card.ejs'), 'utf8');
+  renderCard = ejs.compile(source);
 }
 
-// Riusa nelle route
-{
-  method: 'get',
-  path: '/user/:id',
-  func: async (ctx) => {
-    const user = this.preparedStatements.getUser.get(ctx.params.id);
-    ctx.body = user;
-  }
+// Riusale nelle route
+function getRouteArray() {
+  return [{
+    method: 'GET',
+    path: '/card',
+    access: { requiresAuth: false, allowedRoles: [] },
+    handler: async (ctx) => {
+      ctx.type = 'html';
+      ctx.body = renderCard({ title: ctx.query.title || '' });
+    }
+  }];
 }
 ```
 
@@ -978,12 +986,13 @@ async function loadPlugin(pluginSys, pathPluginFolder) {
 
 ```js
 {
-  method: 'post',
+  method: 'POST',
   path: '/create',
-  func: async (ctx) => {
+  access: { requiresAuth: true, allowedRoles: [0, 1] },
+  handler: async (ctx) => {
     try {
-      const result = db.prepare('INSERT INTO items (name) VALUES (?)').run(name);
-      ctx.body = { success: true, id: result.lastInsertRowid };
+      const item = await createItem(ctx.request.body.name);
+      ctx.body = { success: true, id: item.id };
     } catch (error) {
       logger.error('MyPlugin', 'Errore creazione item', error);
       ctx.status = 500;

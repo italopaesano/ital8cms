@@ -268,7 +268,7 @@ module.exports = {
   async upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion) {},
   async shutdownPlugin(pluginSys, pathPluginFolder, { reason }) {}, // chiusura ordinata
   getRouteArray() { return [] },                                   // rotte API
-  getMiddlewareToAdd(pluginSys, pathPluginFolder) { return [] },   // middleware
+  getMiddlewareToAdd(app) { return [] },                           // middleware: array di FUNZIONI Koa, non { func }
   getObjectToShareToOthersPlugin(forPlugin, pluginSys, pathPluginFolder) { return {} }, // condividi → plugin
   setSharedObject(fromPlugin, sharedObject) {},                    // ricevi condivisione
   getObjectToShareToWebPages() { return {} },                     // funzioni template LOCALI

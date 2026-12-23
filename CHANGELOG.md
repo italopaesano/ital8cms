@@ -14,6 +14,12 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.75.0 (2026-12-23): **La documentazione insegnava a scrivere plugin che non funzionano, e uno degli esempi fermava il sito** - Corretti gli esempi in `core/EXPLAIN-pluginsSys.it.md`, `core/EXPLAIN-themeSys.it.md`, `core/admin/EXPLAIN.it.md` e `plugins/EXPLAIN.md`. Nessun cambiamento di comportamento del CMS.
+  - **Rotte:** metodo minuscolo, `func` al posto di `handler`, `access` assente → scartate al boot. **Middleware:** oggetti `{ func }` → il CMS non si avvia. **Hook:** `getHooksPage(section, …)` che restituisce una stringa → scartato.
+  - **Accesso a `themeSys`:** gli esempi usavano `pluginSys.themeSys` e `ctx.state.passData`, che non esistono. È `pluginSys.getThemeSys()`, da chiamare dentro l'handler. `getRouteArray()` e `getHooksPage()` sono chiamate **senza argomenti**: la firma con `pluginSys` è rimossa anche da `adminAccessControl/README.it.md`.
+  - **Provati, non solo riletti:** gli esempi sono stati estratti dai documenti, trasformati in sette plugin e serviti da un'istanza vera.
+  - **Presidio di classe:** `tests/integration/routeContract.test.js` censisce gli esempi JavaScript di tutti i `.md`, con esenzioni dichiarate per i documenti storici. Sui testi precedenti diventa rosso e indica file e riga.
+
 - v3.74.0 (2026-12-23): **L'esempio da copiare impediva al CMS di avviarsi** - `exampleComplete` è indicato come riferimento completo ed è spedito disattivo: nessun test lo eseguiva. Attivandolo (misurato): boot fallito.
   - **🐞 Boot fallito:** `getMiddlewareToAdd()` restituiva `[{ func }]`, mentre `index.js` passa ogni elemento ad `app.use()` → `middleware must be a function!`. Ora restituisce funzioni.
   - **🐞 7 rotte su 7 senza `access`:** scartate al boot. Ora `/protected` richiede il login e il controllo lo fa il core; le altre sono pubbliche.

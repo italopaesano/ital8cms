@@ -358,3 +358,117 @@ describe('contratto delle rotte — il validatore non deve divergere da loadRout
     expect([...new Set(dispatched)].sort()).toEqual([...VALID_METHODS].sort());
   });
 });
+
+describe('contratto dei plugin — gli esempi nella documentazione viva', () => {
+  // The docs are what plugin authors copy. Four of them taught lowercase methods,
+  // `func`, routes without `access` and `{ func }` middlewares: the first three
+  // produce routes that do not exist, the last one stops the whole CMS from booting.
+  const PROJECT_ROOT = path.join(__dirname, '..', '..');
+
+  // Historical documents: they describe the past and must not be rewritten.
+  const EXEMPT_DOCS = {
+    'docs/archive/': 'analisi storiche, dichiarate obsolete',
+    'docs/decisions/': 'verbali di decisione: fotografano il codice di allora',
+    'docs/security/': 'rapporti di audit: citano le forme sbagliate che hanno trovato',
+    'CHANGELOG.md': 'storico delle modifiche',
+    'REVIEW.md': 'rapporto di revisione',
+    'TODO.md': 'elenco dei lavori, non un riferimento da copiare',
+  };
+  const EXEMPT_ROUTES = {
+    'plugins/adminAccessControl/EXPLAIN.it.md :: /my-route': 'forma « prima » della guida alla migrazione verso access',
+  };
+
+  function listDocs(dir = PROJECT_ROOT, found = []) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'backups') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) listDocs(full, found);
+      else if (entry.isFile() && entry.name.endsWith('.md')) {
+        found.push(path.relative(PROJECT_ROOT, full).split(path.sep).join('/'));
+      }
+    }
+    return found;
+  }
+
+  /** The object literal that contains `index`, found by brace matching. */
+  function enclosingObject(code, index) {
+    let depth = 0;
+    let start = index;
+    for (; start >= 0; start--) {
+      if (code[start] === '}') depth++;
+      else if (code[start] === '{' && depth-- === 0) break;
+    }
+    depth = 0;
+    for (let end = Math.max(start, 0); end < code.length; end++) {
+      if (code[end] === '{') depth++;
+      else if (code[end] === '}' && --depth === 0) return code.slice(Math.max(start, 0), end + 1);
+    }
+    return code.slice(Math.max(start, 0));
+  }
+
+  function inspectDoc(doc) {
+    const text = fs.readFileSync(path.join(PROJECT_ROOT, doc), 'utf8');
+    const result = { routes: 0, problems: [], exemptionsUsed: [] };
+
+    for (const block of text.matchAll(/^[ \t]*```(?:js|javascript)[ \t]*\n([\s\S]*?)^[ \t]*```/gm)) {
+      const code = block[1];
+      const codeStart = block.index + block[0].indexOf('\n') + 1;
+      const at = (offset) => `${doc}:${text.slice(0, codeStart + offset).split('\n').length}`;
+
+      for (const m of code.matchAll(/\bmethod\s*:\s*['"](\w+)['"]/g)) {
+        const object = enclosingObject(code, m.index);
+        const routePath = object.match(/\bpath\s*:\s*['"]([^'"]+)['"]/);
+        if (!routePath) continue; // e.g. the options of a fetch()
+        result.routes++;
+
+        const issues = [];
+        if (!VALID_METHODS.includes(m[1])) issues.push(`method '${m[1]}' non valido (ammessi: ${VALID_METHODS.join(', ')})`);
+        if (!/\baccess\s*:/.test(object)) issues.push('manca `access`');
+        if (!/\bhandler\b/.test(object)) issues.push('manca `handler`');
+        if (issues.length === 0) continue;
+
+        const key = `${doc} :: ${routePath[1]}`;
+        if (EXEMPT_ROUTES[key]) result.exemptionsUsed.push(key);
+        else result.problems.push(`${at(m.index)} rotta ${routePath[1]}: ${issues.join('; ')}`);
+      }
+
+      const wrongForms = [
+        [/\bfunc\s*:/g, '`func:` → nelle rotte è `handler`; un middleware è direttamente la funzione'],
+        [/getRouteArray\(\s*\w/g, 'getRouteArray() è chiamata senza argomenti: riceverebbe undefined'],
+        [/getHooksPage\(\s*\w/g, 'getHooksPage() è chiamata senza argomenti e restituisce una Map'],
+      ];
+      for (const [regex, why] of wrongForms) {
+        for (const m of code.matchAll(regex)) result.problems.push(`${at(m.index)} ${why}`);
+      }
+    }
+    return result;
+  }
+
+  const docs = listDocs();
+  const living = docs.filter((doc) => !Object.keys(EXEMPT_DOCS).some((prefix) => doc.startsWith(prefix)));
+  const reports = living.map((doc) => ({ doc, ...inspectDoc(doc) }));
+
+  test('il censimento ha davvero trovato esempi di rotte (anti-vacuità)', () => {
+    const withRoutes = reports.filter((r) => r.routes > 0).map((r) => r.doc);
+    expect(withRoutes).toEqual(expect.arrayContaining(['CLAUDE.md', 'core/EXPLAIN-pluginsSys.it.md', 'plugins/EXPLAIN.md']));
+  });
+
+  test('nessuna esenzione è diventata inutile', () => {
+    const unusedDocs = Object.keys(EXEMPT_DOCS).filter((prefix) => !docs.some((doc) => doc.startsWith(prefix)));
+    const used = reports.flatMap((r) => r.exemptionsUsed);
+    const unusedRoutes = Object.keys(EXEMPT_ROUTES).filter((key) => !used.includes(key));
+    expect([...unusedDocs, ...unusedRoutes]).toEqual([]);
+  });
+
+  test('ogni esempio segue il contratto reale', () => {
+    const problems = reports.flatMap((r) => r.problems);
+    if (problems.length > 0) {
+      throw new Error(
+        'Esempi che, copiati, non funzionano:\n' +
+        problems.map((p) => `  • ${p}`).join('\n') +
+        '\n\nLa forma giusta è in CLAUDE.md → Rotte API dei plugin.\n' +
+        'Un documento storico va aggiunto a EXEMPT_DOCS, con la sua ragione.'
+      );
+    }
+  });
+});
