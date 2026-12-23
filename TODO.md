@@ -989,12 +989,6 @@ l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di Ni
       ritenzione comune. Da unificare: un unico registro di cosa c'è sotto
       `backups/`, con chi l'ha creato e una potatura che li conosca tutti.
 
-- [ ] **Link `javascript:` nelle navbar.** `navbarRenderer` protegge le virgolette ma
-      non controlla lo schema dell'indirizzo, e il validatore non lo segnala: una voce
-      con `href: "javascript:…"` esegue codice nel browser di chi la clicca. Dopo la
-      separazione dei ruoli (v3.78.0) è la strada che resta a un ruolo 1 per agire con
-      i poteri di un root, se il root clicca quel link. *(Dedotto dal codice.)*
-
 ## 7. Dipendenze
 
 Fonte: `docs/roadmap.it.md` punto 16 — aggiornamenti rinviati dal bulk del 2026-05-19.

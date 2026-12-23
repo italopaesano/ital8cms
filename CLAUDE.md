@@ -781,7 +781,9 @@ await updateJson5Serialized(userAccountPath, (fresh) => {
 >   dalle regole di `adminAccessControl`, non da un secondo elenco.
 >
 > Presidio: due censimenti in `tests/integration/routeContract.test.js`, con esenzioni
-> dichiarate. Il ruolo 1 resta un ruolo di **fiducia**: vedi *Sicurezza* in `TODO.md`.
+> dichiarate. Il ruolo 1 resta un ruolo di **fiducia**: ciò che scrive (navbar, SEO,
+> media) finisce nelle pagine che anche un root apre, quindi ogni nuovo campo che
+> arriva in pagina va protetto come input ostile.
 - **2 (editor):** crea, legge, aggiorna, elimina TUTTI i contenuti (compresi quelli di altri utenti)
 - **3 (selfEditor):** crea, legge, aggiorna, elimina SOLO i PROPRI contenuti
 

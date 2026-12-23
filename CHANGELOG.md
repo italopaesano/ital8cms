@@ -14,6 +14,10 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.78.1 (2026-12-23): **🔒 Un link `javascript:` in una navbar eseguiva codice nel browser di chi lo cliccava** - Completa la separazione dei ruoli della v3.78.0.
+  - **Il difetto (misurato in Chromium):** l'indirizzo era protetto dalle virgolette ma non controllato, e nemmeno la GUI lo segnalava. Un ruolo 1 può modificare le navbar, che stanno in ogni pagina: bastava un clic di un root. Funzionava anche con maiuscole, spazi davanti o tabulazioni in mezzo.
+  - **Come:** nuova regola unica `validateLinkHref` (`plugins/bootstrapNavbar/lib/navbarLinkValidator.js`), usata dal renderer e dal validatore della GUI. Rifiuta `javascript:`, `data:` e `vbscript:`: la voce resta nel menu con link `#` e un avviso nel log. Passano tutti gli altri schemi (`mailto:`, `tel:`, `whatsapp:`…).
+
 - v3.78.0 (2026-12-23): **Il ruolo 1 (admin) non controlla più il server** - ⚠️ **BREAKING** per gli utenti che hanno solo il ruolo 1 (vedi sotto). Chiude `REVIEW.md` → C7, strada (b).
   - **🔒 Le strade che un ruolo 1 poteva percorrere.** Misurate su un'istanza vera: creare un utente root; cambiare la password del root e accedere al suo posto; caricare una foto con dentro del codice e rinominarla `.ejs`. Trovate leggendo il codice: salvare un `.ejs` in `/www` dall'editor delle navbar; cambiare `wwwPath` dalle impostazioni di sistema per farsi servire i file del CMS; le rotte di pagine, plugin e temi. Dopo la correzione le stesse richieste, ripetute sull'istanza, sono tutte rifiutate.
   - **Ora solo root:** creazione e modifica delle pagine, installazione/attivazione/configurazione dei plugin, installazione dei temi, impostazioni di sistema. Rotte in `plugins/admin/`, pagine tramite quattro nuove regole in `accessControl.json5` (aggiunte al boot anche alle installazioni esistenti).

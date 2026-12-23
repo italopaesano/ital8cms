@@ -341,7 +341,7 @@ Full-featured JSON5 editor with toolbar, preview, and validation.
 
 - **Path traversal protection:** All file operations validate that resolved paths stay within `wwwDir`
 - **Authentication required:** All API endpoints require auth with roles 0, 1, or 2
-- **XSS prevention:** HTML escaping on labels and hrefs in preview rendering
+- **XSS prevention:** HTML escaping on labels in preview rendering; validation refuses icons outside the allowed form and links that run code (`javascript:`), with the same functions `bootstrapNavbar` applies when it renders
 - **Atomic writes:** Save operations use temp file + rename pattern
 - **Soft delete:** Files are never permanently deleted; moved to backups directory
 
