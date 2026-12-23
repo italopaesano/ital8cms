@@ -205,7 +205,7 @@ Comprendere la sequenza di inizializzazione è fondamentale:
 
 1. **Carica l'applicazione Koa** (`index.js`)
 2. **Inizializza i Priority Middleware**, in ordine fisso:
-   - Gate dei path non canonici (`rejectNonCanonicalPaths`) e header di sicurezza
+   - Rifiuto delle richieste malformate (sempre attivo), gate dei path non canonici (`rejectNonCanonicalPaths`) e header di sicurezza
    - Body parser (parsing delle richieste) - **CORE** (sempre attivo)
    - Sessioni (stato di autenticazione) - **OPZIONALE** (configurabile in `ital8Config.json5`)
    - Gate a runtime: manutenzione → sentinel → superficie riservata
@@ -1102,7 +1102,8 @@ I priority middleware vengono caricati **prima di ogni altra cosa** in un ordine
 
 **Ordine di caricamento (fisso, non modificabile):**
 ```
-1. canonical gate    → 400 on non-canonical paths (rejectNonCanonicalPaths)
+1. request syntax    → 400 on malformed Host or request target (always on)
+   canonical gate    → 400 on non-canonical paths (rejectNonCanonicalPaths)
 2. securityHeaders   → Security headers
 3. bodyParser        → Parse request body
 4. session           → Initialize ctx.session (if enabled)

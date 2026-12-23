@@ -37,6 +37,7 @@ jest.setTimeout(60000);
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const net = require('net');
 const { spawn } = require('child_process');
 const json5 = require('json5');
 
@@ -45,6 +46,43 @@ const CONFIG_PATH = path.join(PROJECT_ROOT, 'ital8Config.json5');
 
 const PORT_B_ON = 19310;
 const PORT_B_OFF = 19311;
+
+/**
+ * Raw request, written byte by byte: `http.request` normalizes or refuses most of
+ * the malformed forms, so it would test itself instead of the server.
+ */
+function rawStatus(head, port) {
+  return new Promise((resolve, reject) => {
+    let answer = '';
+    const socket = net.connect(port, '127.0.0.1', () => socket.write(`${head}\r\nConnection: close\r\n\r\n`));
+    socket.setTimeout(8000, () => socket.destroy(new Error(`Timeout: ${JSON.stringify(head)}`)));
+    socket.on('data', (c) => { answer += c; });
+    socket.on('error', reject);
+    socket.on('close', () => resolve(`${JSON.stringify(head)} → ${answer.split('\r\n')[0].split(' ')[1]}`));
+  });
+}
+
+const LOGIN = '/pluginPages/adminUsers/login.ejs';
+const MALFORMED_REQUESTS = [
+  ...['example.com/x', 'example.com?x', 'example.com#x', 'example.com\\x', 'example.com%2f', 'exa mple.com',
+    '"example.com"', '<example.com>', ''].map((host) => `GET ${LOGIN} HTTP/1.1\r\nHost: ${host}`),
+  `GET ${LOGIN} HTTP/1.0`,                                   // no Host at all
+  `GET http://example.com${LOGIN} HTTP/1.1\r\nHost: example.com`, // absolute form
+  `GET other://example.com${LOGIN} HTTP/1.1\r\nHost: example.com`,
+];
+const WELL_FORMED_HOSTS = ['example.com', 'example.com:8080', 'xn--caff-8oa.example', 'my_service', '127.0.0.1', '[::1]:80'];
+
+/** Always on: called in both phases, with the optional gate on and off. */
+function describeMalformedRequests(port) {
+  test.each(MALFORMED_REQUESTS)('richiesta malformata %j → 400', async (head) => {
+    expect(await rawStatus(head, port)).toBe(`${JSON.stringify(head)} → 400`);
+  });
+
+  test.each(WELL_FORMED_HOSTS)('Host legittimo %s → la pagina', async (host) => {
+    const head = `GET ${LOGIN} HTTP/1.1\r\nHost: ${host}`;
+    expect(await rawStatus(head, port)).toBe(`${JSON.stringify(head)} → 200`);
+  });
+}
 
 // ── Utilities ──────────────────────────────────────────────────────────────────
 
@@ -145,6 +183,8 @@ describe('rejectNonCanonicalPaths — Fase 1: B ABILITATO (gate globale)', () =>
     if (server) { await killProcess(server.proc); server.restoreConfig(); }
   });
 
+  describeMalformedRequests(PORT_B_ON);
+
   test.each(NON_CANONICAL_ADMIN)('path non canonico %j → 400', async (p) => {
     const res = await httpGet(p, PORT_B_ON);
     expect(res.status).toBe(400);
@@ -199,6 +239,8 @@ describe('rejectNonCanonicalPaths — Fase 2: B DISABILITATO (A da sola)', () =>
   afterAll(async () => {
     if (server) { await killProcess(server.proc); server.restoreConfig(); }
   });
+
+  describeMalformedRequests(PORT_B_OFF);
 
   test.each(NON_CANONICAL_ADMIN)(
     'INVARIANTE: path non canonico %j (anon) → 302 login, MAI 200',

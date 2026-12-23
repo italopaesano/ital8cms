@@ -14,6 +14,10 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.78.3 (2026-12-23): **🔒 Le richieste malformate ricevono 400** - Aggiornamento di sicurezza **consigliato a tutte le installazioni**.
+  - Un `Host` vuoto o con caratteri che un nome di host non può avere, e un indirizzo che non sia un percorso (`GET http://…`), vengono rifiutati prima di ogni altro controllo, come chiede lo standard HTTP (RFC 9112 §3.2). Sempre attivo, senza chiave di configurazione.
+  - **⚠️ Da sapere:** un controllo di disponibilità che usa HTTP/1.0 senza `Host` ora riceve 400. Basta fargli mandare un `Host`.
+
 - v3.78.2 (2026-12-23): **deps: koa 3.3.1, @koa/router 15.7.2, nodemailer 10.6.11, @playwright/test 1.66.1** - Quattro aggiornamenti patch, nessun `overrides` toccato, floor di Node invariato.
   - **`koa` 3.3.0 → 3.3.1** (produzione): release di sicurezza e manutenzione. La stessa versione anche nella copia di `plugins/adminMedia` (era 3.2.1).
   - **`@koa/router` 15.7.1 → 15.7.2** (produzione): un middleware del router non si può più saltare giocando su maiuscole e prefissi.
