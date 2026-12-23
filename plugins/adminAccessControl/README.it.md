@@ -34,6 +34,8 @@ Sistema di **controllo accessi basato su pattern** per gestire i permessi su tut
       "priority": 100,           // opzionale: auto-calcolata se omessa
       "editable": false
     }
+    // … più quattro regole con allowedRoles: [0] per le sezioni riservate a root:
+    // pagesManagment, pluginsManagment, systemSettings, themesManagment/install.ejs
   },
 
   // REGOLE CUSTOM (definite dall'utente, gestite via admin UI)
@@ -154,6 +156,10 @@ Quando un URL non matcha alcun pattern, decide la `defaultPolicy`:
 ## Admin UI
 
 Accesso: `/admin/adminAccessControl/` (ruoli root/admin `[0, 1]`). Editor JSON5 dell'intero file con validazione in tempo reale (sintassi, esistenza ruoli, validità pattern, conflitti), protezione delle regole hardcoded (mostrate ma non modificabili) e reference dei pattern. Al salvataggio valido le regole vengono salvate e il middleware si ricarica.
+
+## Per gli altri plugin
+
+`pluginSys.getSharedObject('adminAccessControl').checkAccess(url, user)` restituisce la stessa decisione del middleware (`{ allowed, reason, … }`) senza effetti. `url` è il percorso **senza** `globalPrefix`; `user` è `sessionUser(ctx)`. La usa il menu del pannello per nascondere le sezioni che l'utente non può aprire.
 
 ## API (route, ruoli `[0, 1]`)
 

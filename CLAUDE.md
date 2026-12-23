@@ -205,7 +205,7 @@ Comprendere la sequenza di inizializzazione è fondamentale:
 
 1. **Carica l'applicazione Koa** (`index.js`)
 2. **Inizializza i Priority Middleware**, in ordine fisso:
-   - Gate dei path non canonici (`rejectNonCanonicalPaths`) e header di sicurezza
+   - Rifiuto delle richieste malformate (sempre attivo), gate dei path non canonici (`rejectNonCanonicalPaths`) e header di sicurezza
    - Body parser (parsing delle richieste) - **CORE** (sempre attivo)
    - Sessioni (stato di autenticazione) - **OPZIONALE** (configurabile in `ital8Config.json5`)
    - Gate a runtime: manutenzione → sentinel → superficie riservata
@@ -765,23 +765,25 @@ await updateJson5Serialized(userAccountPath, (fresh) => {
 - Esempio: un utente può essere sia `admin` (1) sia avere ruoli custom
 
 **Ruoli di sistema hardcoded (0-99):**
-- **0 (root):** accesso completo al sistema, incluse le operazioni critiche
-- **1 (admin):** accesso completo a tutte le risorse admin
+- **0 (root):** amministra il **server** — tutto ciò che può il ruolo 1, più pagine `.ejs`, installazione, attivazione e configurazione grezza dei plugin, installazione dei temi, impostazioni di sistema
+- **1 (admin):** amministra il **sito** — utenti e ruoli custom, media, navbar, SEO, redirect, statistiche, scelta fra i temi installati, regole di accesso
 
-> ⚠️ **0 e 1 sono EQUIVALENTI dal punto di vista della sicurezza, e la gerarchia
-> che questi due righe suggeriscono non esiste** (`REVIEW.md` → C7). Chi ha il
-> ruolo 1 può scrivere file `.ejs` arbitrari sotto `/www` — e un template `.ejs`
-> è **codice eseguito dal server**, che può fare `require('child_process')` —
-> e può installare plugin da un repository Git arbitrario, il cui `main.js`
-> viene caricato ed eseguito al boot successivo.
+> ⚠️ **Il confine: una rotta che fa eseguire codice al server, o ne cambia la
+> configurazione, dichiara `allowedRoles: [0]`.** Un template `.ejs` è **codice
+> eseguito dal server** (può fare `require('child_process')`), e il `main.js` di un
+> plugin installato gira al boot successivo. Perciò:
 >
-> **Assegnare il ruolo 1 significa concedere il controllo del server.** Non è una
-> falla: è lo strumento di lavoro di un CMS *developer-first* che rifiuta
-> l'approccio zero-knowledge.
+> - una rotta aperta al ruolo 1 che scrive sotto `wwwPath` **non deve poter creare
+>   un `.ejs`**, nemmeno passando da una rinomina;
+> - solo un root crea, modifica o promuove un root, e l'ultimo root non può perdere
+>   il ruolo (`userManagement.userUsert`);
+> - il menu del pannello mostra solo le sezioni che l'utente può aprire: lo ricava
+>   dalle regole di `adminAccessControl`, non da un secondo elenco.
 >
-> La distinzione si potrà rendere vera restringendo a `[0]` le operazioni che
-> scrivono codice eseguibile (`pagesManagment`, `pluginsInstall`,
-> `themesInstall`): è un lavoro **da pianificare**, registrato in `TODO.md`.
+> Presidio: due censimenti in `tests/integration/routeContract.test.js`, con esenzioni
+> dichiarate. Il ruolo 1 resta un ruolo di **fiducia**: ciò che scrive (navbar, SEO,
+> media) finisce nelle pagine che anche un root apre, quindi ogni nuovo campo che
+> arriva in pagina va protetto come input ostile.
 - **2 (editor):** crea, legge, aggiorna, elimina TUTTI i contenuti (compresi quelli di altri utenti)
 - **3 (selfEditor):** crea, legge, aggiorna, elimina SOLO i PROPRI contenuti
 
@@ -1100,7 +1102,8 @@ I priority middleware vengono caricati **prima di ogni altra cosa** in un ordine
 
 **Ordine di caricamento (fisso, non modificabile):**
 ```
-1. canonical gate    → 400 on non-canonical paths (rejectNonCanonicalPaths)
+1. request syntax    → 400 on malformed Host or request target (always on)
+   canonical gate    → 400 on non-canonical paths (rejectNonCanonicalPaths)
 2. securityHeaders   → Security headers
 3. bodyParser        → Parse request body
 4. session           → Initialize ctx.session (if enabled)

@@ -152,7 +152,7 @@ All settings have built-in defaults (defined in `navbarRenderer.js` as `DEFAULT_
 ```json5
 {
   "label": "Home",                          // Text (HTML-escaped)
-  "href": "/",                              // URL (HTML-escaped, defaults to "#")
+  "href": "/",                              // URL (HTML-escaped, defaults to "#"; `javascript:` is refused)
   "icon": "<i class='bi bi-house'></i>",    // Raw HTML, but only in the closed form below
   "target": "_blank",                       // Optional link target
   "requiresAuth": true,                     // Auth filter
@@ -375,7 +375,8 @@ Toggle: [≡]     ┌───────────────┐
 ## XSS Protection
 
 - **Labels and hrefs** are HTML-escaped via `escapeHtml()` (replaces `&`, `<`, `>`, `"`, `'`)
-- **Icons** are inserted as **raw HTML** (not escaped) — they are trusted content defined by the developer in JSON5 config files
+- **Hrefs** are also checked by `lib/navbarLinkValidator.js`: an address that runs code when clicked (`javascript:`, `data:`, `vbscript:`) becomes `#`, with one warning in the log. Every other scheme (`https:`, `mailto:`, `tel:`, `whatsapp:`…) passes. The admin GUI imports the same function and reports it as an error
+- **Icons** are inserted as raw HTML only in the closed form described in *The `icon` field*; anything else is escaped
 - Non-string inputs to `escapeHtml()` return empty string
 
 ## Exported API

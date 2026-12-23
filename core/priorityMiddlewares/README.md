@@ -14,6 +14,7 @@ Sorgenti: [`priorityMiddlewares.js`](./priorityMiddlewares.js) (montaggio) ·
 ## L'ordine
 
 ```
+0.  richieste malformate     CORE, sempre attivo      400
 1.  rejectNonCanonicalPaths   opzionale, default ON    difesa in profondità
 2.  bodyParser                CORE, sempre attivo
 3.  session                   opzionale, default ON
@@ -29,6 +30,7 @@ Ogni posizione ha una ragione, e nessuna è intercambiabile.
 
 | # | Perché lì |
 |---|---|
+| 0 | `Host` vuoto o con caratteri non validi, o indirizzo che non è un percorso (RFC 9112 §3.2). Sta prima di tutto perché ogni passo successivo si fida di questi due valori. Nessuna chiave per spegnerlo. |
 | 1 | Controllo puramente sintattico sul path: non gli servono né body né sessione, quindi può stare prima di tutto e scartare subito le richieste malformate. |
 | 2-3 | Devono precedere il router, altrimenti `ctx.request.body` e `ctx.session` sono `undefined` negli handler. |
 | 4 | Il 503 di manutenzione ha la **precedenza su tutto**: quando il sito è chiuso, deve esserlo in modo uniforme. |

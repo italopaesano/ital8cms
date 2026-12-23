@@ -397,7 +397,7 @@ Decision record completo (nato dal difetto A1 di `REVIEW.md`): [`decisions/path-
 ### 8.2 Autenticazione e autorizzazione
 
 - **Autenticazione** (plugin `adminUsers`, essenziale): credenziali in `userAccount.json5`, password con **bcrypt**, sessioni firmate `koa-session` (cookie `SameSite=lax`). `sessionSecurity` avvisa al boot se le chiavi di firma sono ancora i placeholder; a generarle (o sostituirle) è uno step dedicato del wizard.
-- **Autorizzazione**: RBAC **multi-ruolo** (`roleIds` è un array). Ruoli hardcoded 0-3 (`root`, `admin`, `editor`, `selfEditor`), ruoli custom da 100 in su, gestiti dal pannello.
+- **Autorizzazione**: RBAC **multi-ruolo** (`roleIds` è un array). Ruoli hardcoded 0-3 (`root`, `admin`, `editor`, `selfEditor`), ruoli custom da 100 in su, gestiti dal pannello. `root` amministra il **server** (pagine `.ejs`, plugin, installazione temi, impostazioni di sistema), `admin` il **sito**.
 - **Per rotta**: il campo `access` obbligatorio (§5.5), applicato dal route-wrap del core.
 - **Per path statici**: il plugin `adminAccessControl` (essenziale) matcha pattern esatti / wildcard / regex con priorità automatica (il più specifico vince), sopra il baseline di zona.
 

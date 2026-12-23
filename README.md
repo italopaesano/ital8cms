@@ -139,7 +139,7 @@ themes/myTheme/
 
 Session-based authentication with role-based access control (RBAC):
 
-- **Roles:** root (0), admin (1), editor (2), selfEditor (3), plus custom roles (100+)
+- **Roles:** root (0) manages the server (pages, plugins, theme installation, system settings), admin (1) manages the site (users, media, navbars, SEO…), editor (2), selfEditor (3), plus custom roles (100+)
 - **Protected paths:** `/reserved`, `/private`, `/lib`
 - **Admin panel:** `/admin` (requires authentication)
 

@@ -212,8 +212,11 @@ function renameItem(mediaRoot, relPath, newName, variantResolver) {
   if (isFolder) {
     safeName = newName.trim().replace(/[^a-zA-Z0-9 _\-]/g, '').replace(/\s+/g, '_');
   } else {
-    // Preserve extension, sanitize base
+    // The extension cannot change: the upload checked the content against it, and
+    // renaming photo.jpg to photo.ejs would make the server execute the file.
     const ext  = path.extname(newName).toLowerCase();
+    const currentExt = path.extname(srcAbs).toLowerCase();
+    if (ext !== currentExt) return { success: false, error: `The file extension cannot change: keep "${currentExt}"` };
     const base = path.basename(newName, ext);
     const safeBase = base.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_\-]/g, '');
     safeName = safeBase + ext;

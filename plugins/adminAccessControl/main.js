@@ -276,6 +276,16 @@ module.exports = {
   },
 
   /**
+   * Shared with other plugins: the same decision the middleware takes, without
+   * its effects. `url` is a logical path (no globalPrefix).
+   */
+  getObjectToShareToOthersPlugin() {
+    return {
+      checkAccess: (url, user) => accessManager.checkAccess(url, user),
+    };
+  },
+
+  /**
    * Oggetti condivisi con template EJS
    * Espone helper per controllo accessi nei template
    */

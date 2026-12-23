@@ -14,6 +14,31 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.78.3 (2026-12-23): **🔒 Le richieste malformate ricevono 400** - Aggiornamento di sicurezza **consigliato a tutte le installazioni**.
+  - Un `Host` vuoto o con caratteri che un nome di host non può avere, e un indirizzo che non sia un percorso (`GET http://…`), vengono rifiutati prima di ogni altro controllo, come chiede lo standard HTTP (RFC 9112 §3.2). Sempre attivo, senza chiave di configurazione.
+  - **⚠️ Da sapere:** un controllo di disponibilità che usa HTTP/1.0 senza `Host` ora riceve 400. Basta fargli mandare un `Host`.
+
+- v3.78.2 (2026-12-23): **deps: koa 3.3.1, @koa/router 15.7.2, nodemailer 10.6.11, @playwright/test 1.66.1** - Quattro aggiornamenti patch, nessun `overrides` toccato, floor di Node invariato.
+  - **`koa` 3.3.0 → 3.3.1** (produzione): release di sicurezza e manutenzione. La stessa versione anche nella copia di `plugins/adminMedia` (era 3.2.1).
+  - **`@koa/router` 15.7.1 → 15.7.2** (produzione): un middleware del router non si può più saltare giocando su maiuscole e prefissi.
+  - **`nodemailer` 10.6.7 → 10.6.11** (produzione): lettura più severa degli indirizzi email ambigui.
+  - **`@playwright/test` 1.66.0 → 1.66.1** (sviluppo).
+  - **Restano fuori** `inquirer` 16 e `@koa/router` 16: sono salti di versione maggiore.
+  - Il lockfile è rigenerato con npm 11: npm 10 cancella i campi `libc` dei binari opzionali.
+
+- v3.78.1 (2026-12-23): **🔒 Un link `javascript:` in una navbar eseguiva codice nel browser di chi lo cliccava** - Completa la separazione dei ruoli della v3.78.0.
+  - **Il difetto (misurato in Chromium):** l'indirizzo era protetto dalle virgolette ma non controllato, e nemmeno la GUI lo segnalava. Un ruolo 1 può modificare le navbar, che stanno in ogni pagina: bastava un clic di un root. Funzionava anche con maiuscole, spazi davanti o tabulazioni in mezzo.
+  - **Come:** nuova regola unica `validateLinkHref` (`plugins/bootstrapNavbar/lib/navbarLinkValidator.js`), usata dal renderer e dal validatore della GUI. Rifiuta `javascript:`, `data:` e `vbscript:`: la voce resta nel menu con link `#` e un avviso nel log. Passano tutti gli altri schemi (`mailto:`, `tel:`, `whatsapp:`…).
+
+- v3.78.0 (2026-12-23): **Il ruolo 1 (admin) non controlla più il server** - ⚠️ **BREAKING** per gli utenti che hanno solo il ruolo 1 (vedi sotto). Chiude `REVIEW.md` → C7, strada (b).
+  - **🔒 Le strade che un ruolo 1 poteva percorrere.** Misurate su un'istanza vera: creare un utente root; cambiare la password del root e accedere al suo posto; caricare una foto con dentro del codice e rinominarla `.ejs`. Trovate leggendo il codice: salvare un `.ejs` in `/www` dall'editor delle navbar; cambiare `wwwPath` dalle impostazioni di sistema per farsi servire i file del CMS; le rotte di pagine, plugin e temi. Dopo la correzione le stesse richieste, ripetute sull'istanza, sono tutte rifiutate.
+  - **Ora solo root:** creazione e modifica delle pagine, installazione/attivazione/configurazione dei plugin, installazione dei temi, impostazioni di sistema. Rotte in `plugins/admin/`, pagine tramite quattro nuove regole in `accessControl.json5` (aggiunte al boot anche alle installazioni esistenti).
+  - **Utenti:** solo un root crea, modifica o promuove un root, e l'ultimo root non può perdere il ruolo. In compenso un root può ora assegnare il ruolo root dal pannello: prima la casella era sempre bloccata.
+  - **Media:** la rinomina non può cambiare l'estensione. **Navbar:** accettati solo file `navbar.<nome>.json5`.
+  - **Menu:** mostra solo le sezioni che l'utente può aprire (`adminAccessControl` condivide `checkAccess` con gli altri plugin).
+  - **⚠️ Se un tuo utente ha solo il ruolo 1 e gestiva pagine, plugin o impostazioni:** entra come root e assegnagli anche il ruolo 0 da « Gestione Utenti ». Se non ricordi le credenziali del root, crealo con `npm run start-configure`. Chi è già collegato deve uscire e rientrare perché il cambio valga.
+  - **Test:** due censimenti in `routeContract.test.js` (rotte del plugin `admin`, plugin che scrivono sotto `wwwPath`), prove unitarie sui quattro controlli e prove nel browser con entrambi i ruoli.
+
 - v3.77.1 (2026-12-23): **`CLAUDE.md`: le regole senza la loro cronaca, e gli elenchi completi** - Sola documentazione. Undici ritocchi, titoli invariati.
   - **Storia separata dalle regole:** 17 passaggi raccontavano com'era prima (« fino alla v3.14.0… »). Restano la regola e il suo perché; il racconto è in questo changelog.
   - **Completati:** coppie servizio/admin (`sentinel`, `csrfProtection`), rotte del profilo in `adminUsers`, campi di `passData`, plugin che usano `patternMatcher`.

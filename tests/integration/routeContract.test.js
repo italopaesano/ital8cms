@@ -359,6 +359,67 @@ describe('contratto delle rotte — il validatore non deve divergere da loadRout
   });
 });
 
+describe('separazione dei ruoli — chi scrive codice eseguibile o configura il server è root', () => {
+  // Role 1 manages the site, role 0 the server. Every new route of the `admin`
+  // plugin is root-only unless it is listed here with its reason.
+  const OPEN_TO_ADMINS = {
+    'GET /admin/adminSections': 'il menu del pannello, già filtrato per utente',
+    'POST /restart': 'serve a « salva e riavvia » delle sezioni aperte agli admin',
+    'GET /themes': 'sola lettura',
+    'GET /themes/:name': 'sola lettura',
+    'POST /setTheme': 'sceglie fra i temi che un root ha installato',
+  };
+
+  test('rotte del plugin admin: solo root, salvo esenzioni dichiarate', () => {
+    const routes = inspected.find((p) => p.name === 'admin').routes.filter((r) => r.access.requiresAuth);
+    const key = (r) => `${r.method} ${r.path}`;
+    const open = [...new Set(routes.filter((r) => String(r.access.allowedRoles) !== '0').map(key))];
+
+    const unexpected = open.filter((k) => !OPEN_TO_ADMINS[k]);
+    const stale = Object.keys(OPEN_TO_ADMINS).filter((k) => !open.includes(k));
+    if (unexpected.length || stale.length) {
+      throw new Error('Rotte del plugin admin aperte a ruoli diversi da root (0):\n'
+        + unexpected.map((k) => `  ${k}: usa allowedRoles: [0], o dichiara qui perché è innocua`).join('\n')
+        + stale.map((k) => `\n  ${k}: esenzione che non serve più`).join(''));
+    }
+  });
+
+  // Files under www are served, and .ejs ones are executed. Two holes were here:
+  // the media rename and the navbar editor, both open to role 1.
+  const WWW_WRITERS = {
+    admin: 'pagesManagment scrive .ejs: rotte solo root (test qui sopra)',
+    adminMedia: 'estensione controllata all\'upload e immutabile alla rinomina (mediaManager.test.js)',
+    adminBootstrapNavbar: 'solo navbar.<nome>.json5 (navbarFileManager.test.js)',
+    media: 'manifest .json delle varianti, nome fisso',
+    seo: 'sitemap.xml e robots.txt, nomi fissi',
+  };
+
+  test('ogni plugin che scrive sotto wwwPath è classificato', () => {
+    const writes = /\b(writeFileSync|writeFile|renameSync|rename|copyFileSync|copyFile|appendFile|appendFileSync|createWriteStream|saveJson5|editJson5|writeAtomic)\(/;
+    const sources = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      if (['node_modules', 'tests', 'scripts', 'migrations', 'webPages', 'adminWebSections'].includes(e.name)) return [];
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) return sources(full);
+      return e.name.endsWith('.js') ? [fs.readFileSync(full, 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '')] : [];
+    });
+    const found = fs.readdirSync(PLUGINS_ROOT, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .filter((e) => {
+        const code = sources(path.join(PLUGINS_ROOT, e.name)).join('\n');
+        return /wwwPath|['"`/]www['"`/]/.test(code) && writes.test(code);
+      })
+      .map((e) => e.name);
+
+    const unknown = found.filter((name) => !WWW_WRITERS[name]);
+    const stale = Object.keys(WWW_WRITERS).filter((name) => !found.includes(name));
+    if (unknown.length || stale.length) {
+      throw new Error('Plugin che scrivono file e conoscono wwwPath, non classificati: '
+        + `${unknown.join(', ') || 'nessuno'}. Dichiara perché non possono creare un .ejs.`
+        + (stale.length ? `\nClassificati ma non più trovati: ${stale.join(', ')}` : ''));
+    }
+  });
+});
+
 describe('contratto dei plugin — gli esempi nella documentazione viva', () => {
   // The docs are what plugin authors copy. Four of them taught lowercase methods,
   // `func`, routes without `access` and `{ func }` middlewares: the first three

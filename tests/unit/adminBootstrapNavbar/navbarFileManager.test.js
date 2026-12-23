@@ -468,3 +468,33 @@ describe('navbarFileManager', () => {
     });
   });
 });
+
+// ─── Rotte: solo file navbar ────────────────────────────────────────────────
+
+describe('rotte che ricevono un nome di file — solo navbar.<nome>.json5', () => {
+  // /save accepted any name under www: a role-1 user could write x.ejs, which the
+  // server then executed.
+  const { getRouteArray } = require('../../../plugins/adminBootstrapNavbar/main');
+  const call = async (routePath, file) => {
+    const ctx = { query: { file }, request: { body: { file, content: '{}', name: 'copia', sourceFile: file, mode: 'duplicate' } } };
+    await getRouteArray().find((r) => r.path === routePath).handler(ctx);
+    return ctx;
+  };
+
+  // If the check ever disappears, the test must fail without touching the real www.
+  beforeEach(() => {
+    for (const fn of ['saveNavbarFile', 'deleteNavbarFile', 'readNavbarFile']) {
+      jest.spyOn(navbarFileManager, fn).mockReturnValue({ success: false, error: 'reached the filesystem' });
+    }
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each(['/save', '/delete', '/load'])('%s rifiuta tutto ciò che non è una navbar', async (routePath) => {
+    for (const file of ['index.ejs', 'x.ejs', 'sub/navbar.main.ejs', 'navbar.json5', 'navbar.main.json5/x.ejs', 'xnavbar.main.json5']) {
+      const ctx = await call(routePath, file);
+      expect({ file, status: ctx.status, error: ctx.body.error }).toEqual({
+        file, status: 400, error: expect.stringContaining('Not a navbar file'),
+      });
+    }
+  });
+});

@@ -31,17 +31,36 @@ const loadJson5 = require('../loadJson5');
 const { readState } = require('../cliBridge/stateFile');
 const { createMaintenanceGate, createReservedGate, createSentinelGate } = require('./runtimeGate');
 
+// What a Host may be made of: a name, an IPv4 address or a bracketed IPv6 one,
+// plus an optional port. Never empty.
+const VALID_HOST = /^[A-Za-z0-9._:[\]-]+$/;
+
 function priorityMiddleware(app, ital8Conf, options = {}){
 
     // Leggi configurazione priority middlewares (default: vuoto)
     const config = ital8Conf.priorityMiddlewares || {};
     const projectRoot = options.projectRoot || process.cwd();
 
+    // ========== MALFORMED REQUESTS (always on, no setting) ==========
+    // RFC 9112 §3.2: a server answers 400 to a request whose Host is invalid. Node
+    // only checks that the header is there. The request target must be a path, too:
+    // the absolute form ("GET http://...") is meant for proxies, and the file
+    // servers already answered 404 to it.
+    // First of all, because everything downstream trusts these two values.
+    app.use(async (ctx, next) => {
+        if (!ctx.req.url.startsWith('/') || !VALID_HOST.test(ctx.host)) {
+            ctx.status = 400;
+            ctx.body = 'Bad Request';
+            return;
+        }
+        await next();
+    });
+
     // ========== GATE B: REJECT NON-CANONICAL PATHS (opzionale, default on) ==========
     // Layer B della difesa contro il path/URL normalization mismatch (audit #1).
     // Rifiuta con 400 le richieste il cui path non è già canonico (dot-segment,
-    // slash doppi, backslash, %2e/%2f/%5c/%00, control char). Registrato per PRIMO,
-    // prima ancora di bodyParser/session: è un controllo puramente sintattico sul
+    // slash doppi, backslash, %2e/%2f/%5c/%00, control char). Registrato
+    // prima di bodyParser/session: è un controllo puramente sintattico sul
     // path e non necessita di body né sessione.
     //
     // INVARIANTE: la canonicalizzazione nella guardia di adminAccessControl (Layer A)

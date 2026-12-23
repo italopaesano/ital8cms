@@ -177,3 +177,74 @@ describe('userUsert() — aggiornamento di un utente inesistente', () => {
     expect(res.error).toMatch(/non esiste/);
   });
 });
+
+describe('userUsert() — solo un root tocca i root', () => {
+  // Before this check a role-1 user could create a root, promote itself, or change
+  // the root's password and log in as root (measured on a running instance).
+  const accounts = () => ({
+    users: {
+      capo: { email: 'capo@example.com', hashPassword: 'HASH-CAPO', roleIds: [0] },
+      admin1: { email: 'admin1@example.com', hashPassword: 'HASH-ADMIN', roleIds: [1] },
+    },
+  });
+
+  /** Runs userUsert on in-memory accounts: the real data file is never touched. */
+  async function runOn(store, ...args) {
+    let isolated;
+    jest.isolateModules(() => {
+      jest.doMock('../../../../core/loadJson5', () => () => JSON.parse(JSON.stringify(store)));
+      jest.doMock('../../../../core/json5UpdateQueue', () => ({
+        updateJson5Serialized: async (_file, mutator) => {
+          const next = mutator(JSON.parse(JSON.stringify(store)));
+          if (next) store.users = next.users;
+          return next;
+        },
+      }));
+      isolated = require('../../userManagement');
+    });
+    jest.dontMock('../../../../core/loadJson5');
+    jest.dontMock('../../../../core/json5UpdateQueue');
+    return isolated.userUsert(...args);
+  }
+
+  const ROOT = [0];
+  const ADMIN = [1];
+  const P = PASSWORD_VALIDA;
+
+  test.each([
+    ['crea un root', ['nuovo', P, 'n@example.com', [0], true, ADMIN]],
+    ['crea un root, id come stringa', ['nuovo', P, 'n@example.com', ['0', 1], true, ADMIN]],
+    ['promuove sé stesso', ['admin1', P, 'admin1@example.com', [0, 1], false, ADMIN]],
+    ['cambia la password del root', ['capo', P, 'capo@example.com', [0], false, ADMIN]],
+    ['degrada il root', ['capo', P, 'capo@example.com', [1], false, ADMIN]],
+    ['crea un root senza dire chi è', ['nuovo', P, 'n@example.com', [0]]],
+  ])('un admin (ruolo 1) che %s → rifiutato, nulla viene scritto', async (_caso, args) => {
+    const store = accounts();
+    const res = await runOn(store, ...args);
+    expect(res).toEqual({ error: expect.stringMatching(/Solo un utente root/), errorType: 'roleIds' });
+    expect(store).toEqual(accounts());
+  });
+
+  test('un admin continua a gestire gli utenti non root', async () => {
+    const store = accounts();
+    expect(await runOn(store, 'editor1', P, 'e@example.com', [2], true, ADMIN)).toHaveProperty('success');
+    expect(store.users.editor1.roleIds).toEqual([2]);
+  });
+
+  test('un root può promuovere un altro utente', async () => {
+    const store = accounts();
+    expect(await runOn(store, 'admin1', P, 'admin1@example.com', [0, 1], false, ROOT)).toHaveProperty('success');
+    expect(store.users.admin1.roleIds).toEqual([0, 1]);
+  });
+
+  test('l\'ultimo root non può perdere il ruolo; se ce n\'è un altro, sì', async () => {
+    const store = accounts();
+    const args = ['capo', P, 'capo@example.com', [1], false, ROOT];
+    expect((await runOn(store, ...args)).error).toMatch(/ultimo utente root/);
+    expect(store).toEqual(accounts());
+
+    store.users.admin1.roleIds = [0];
+    expect(await runOn(store, ...args)).toHaveProperty('success');
+    expect(store.users.capo.roleIds).toEqual([1]);
+  });
+});

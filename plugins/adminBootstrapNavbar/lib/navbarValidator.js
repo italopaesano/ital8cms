@@ -13,11 +13,12 @@ const fs = require('fs');
 const path = require('path');
 const JSON5 = require('json5');
 
-// Single source of truth for what `icon` may contain: the rule lives in the
-// service plugin, next to the renderer that enforces it. A second copy here
+// Single source of truth for what `icon` and `href` may contain: the rules live in the
+// service plugin, next to the renderer that enforces them. A second copy here
 // would be a second rule, and the two would drift (as validator and dispatcher
 // already did once, on `access`).
 const { validateIconMarkup } = require('../../bootstrapNavbar/lib/navbarIconValidator');
+const { validateLinkHref } = require('../../bootstrapNavbar/lib/navbarLinkValidator');
 
 const VALID_TYPES = ['horizontal', 'vertical', 'offcanvas'];
 const VALID_EXPAND_AT = ['sm', 'md', 'lg', 'xl', 'xxl'];
@@ -154,6 +155,12 @@ function validateItems(items, sectionPath, errors, warnings, options) {
     // Regular item
     if (!item.label || typeof item.label !== 'string') {
       errors.push(`${itemPath}: item must have a "label" string`);
+    }
+
+    // An address that runs code when clicked (`javascript:`)
+    const linkCheck = validateLinkHref(item.href);
+    if (!linkCheck.valid) {
+      errors.push(`${itemPath}.href: ${linkCheck.reason}`);
     }
 
     // Validate href link

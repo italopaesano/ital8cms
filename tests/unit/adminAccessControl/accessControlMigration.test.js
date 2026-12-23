@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 
 const migrate = require('../../../plugins/adminAccessControl/migrations/from-v3-to-v4');
+const reconcileSchemaVersion = require('../../../core/reconcileSchemaVersion');
 const loadJson5 = require('../../../core/loadJson5');
 const { resolvePathZones, resolveRuleset } = require('../../../core/pathZoneResolver');
 
@@ -357,9 +358,11 @@ describe('equivalenza: il ruleset IN VIGORE non cambia', () => {
     expect(afterResolved.derived).toHaveLength(4);
   });
 
-  test('il file migrato coincide, per chiavi, col `.default` spedito', async () => {
+  test('dopo la migrazione e il boot seguente, il file coincide per chiavi col `.default` spedito', async () => {
     writeLive(V3_LIVE);
     await migrate({ packageDir: workDir, loadJson5, logger, dryRun: false });
+    // The rules added later (root-only sections) come from the additive merge at boot.
+    await reconcileSchemaVersion(path.join(PLUGIN, 'accessControl.default.json5'), livePath());
     expect(patternsOf(loadJson5(livePath())).sort())
       .toEqual(patternsOf(loadJson5(path.join(PLUGIN, 'accessControl.default.json5'))).sort());
   });
@@ -386,11 +389,21 @@ describe('coerenza della dichiarazione', () => {
     }
   });
 
-  test('`accessControl.default.json5` NON è stato bumpato, ed è voluto', () => {
-    // Bumparlo farebbe scattare la riconciliazione additiva su una coppia che non
-    // ha nulla da aggiungere — qui si rinomina e si rimuove — con un `unresolved`
-    // fuorviante. Il clock è il descrittore.
-    expect(loadJson5(path.join(PLUGIN, 'accessControl.default.json5')).schemaVersion).toBe(3);
+  test('un ruleset v3 già migrato riceve le regole riservate a root, senza `unresolved`', async () => {
+    // accessControl.default.json5 is at v4 for a change the additive merge can make
+    // by itself: new keys only. No migration step, so the descriptor is not bumped.
+    writeLive(V3_LIVE);
+    await migrate({ packageDir: workDir, loadJson5, logger, dryRun: false });
+    const before = loadJson5(livePath());
+    expect(before.schemaVersion).toBe(3);
+
+    await reconcileSchemaVersion(path.join(PLUGIN, 'accessControl.default.json5'), livePath());
+    const after = loadJson5(livePath());
+    expect(after.schemaVersion).toBe(4);
+    expect(after.customRules).toEqual(before.customRules);
+    const added = Object.keys(after.hardcodedRules).filter((k) => !(k in before.hardcodedRules));
+    expect(added).toHaveLength(4);
+    for (const pattern of added) expect(after.hardcodedRules[pattern].allowedRoles).toEqual([0]);
   });
 
   test('il `.default` spedito non contiene più letterali di prefisso', () => {

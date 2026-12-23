@@ -9,11 +9,11 @@
 // proprio per questo che il descrittore va bumpato insieme: è la regola
 // dell'orologio, senza la quale il runner non partirebbe mai.
 //
-// `accessControl.default.json5` conserva la propria `schemaVersion: 3` di
-// proposito. Bumparla farebbe scattare la riconciliazione additiva su quella
-// coppia, che qui non ha nulla da aggiungere — il lavoro è una RINOMINA di
-// chiavi e una RIMOZIONE, due cose che il merge additivo non sa fare — e
-// segnalerebbe un `unresolved` fuorviante.
+// `accessControl.default.json5` è rimasto a `schemaVersion: 3` di proposito in
+// questo step: il lavoro è una RINOMINA di chiavi e una RIMOZIONE, che il merge
+// additivo non sa fare, e un bump avrebbe segnalato un `unresolved` fuorviante.
+// La v4 di quel file è arrivata dopo, per una modifica solo ADDITIVA (le regole
+// delle sezioni riservate a root): la applica il merge al boot, senza uno step.
 //
 // Vedi docs/decisions/config-migrations.it.md e core/migrationRunner.js.
 {

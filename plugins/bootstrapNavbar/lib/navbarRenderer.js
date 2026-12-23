@@ -20,6 +20,7 @@ const loadJson5 = require('../../../core/loadJson5');
 const resolveServingRoot = require('../../../core/servingRootResolver');
 const { pathWithPrefix } = require('../../../core/pathZoneResolver');
 const { validateIconMarkup } = require('./navbarIconValidator');
+const { validateLinkHref } = require('./navbarLinkValidator');
 
 // Default settings applied when not specified in the JSON5 file
 const DEFAULT_SETTINGS = {
@@ -85,6 +86,31 @@ function safeIconMarkup(icon) {
   return iconCheck.safe;
 }
 
+/** Refused hrefs already reported: one line per value, as for `warnedIcons`. */
+const warnedHrefs = new Set();
+
+/**
+ * Returns the served address for an item's `href`, or `#` when it is refused.
+ * The item stays in the navbar either way. The result is still to be escaped.
+ *
+ * @param {*} href - the raw `href` field, as read from the navbar file
+ * @param {string} globalPrefix
+ * @returns {string}
+ */
+function safeServedHref(href, globalPrefix) {
+  const linkCheck = validateLinkHref(href);
+
+  if (!linkCheck.valid && !warnedHrefs.has(href)) {
+    warnedHrefs.add(href);
+    console.warn(
+      `[bootstrapNavbar] href refused and replaced with "#": ${linkCheck.reason}\n` +
+      `                  value: ${JSON.stringify(href)}`
+    );
+  }
+
+  return pathWithPrefix(linkCheck.safe, globalPrefix);
+}
+
 /**
  * Checks if a menu item should be visible based on auth/roles
  * @param {object} item - Menu item with optional requiresAuth, allowedRoles, showWhen
@@ -146,13 +172,13 @@ function isActivePage(itemHref, currentHref) {
  * @returns {string} - HTML string
  */
 function renderNavItem(item, settings, currentHref) {
-  const servedHref = pathWithPrefix(item.href, settings.globalPrefix);
+  const servedHref = safeServedHref(item.href, settings.globalPrefix);
   const isActive = settings.autoActive && isActivePage(servedHref, currentHref);
   const activeClass = isActive ? ' active' : '';
   const ariaCurrent = isActive ? ' aria-current="page"' : '';
   const target = item.target ? ` target="${escapeHtml(item.target)}"` : '';
   const icon = item.icon ? `${safeIconMarkup(item.icon)} ` : '';
-  const href = escapeHtml(servedHref || '#');
+  const href = escapeHtml(servedHref);
   const label = escapeHtml(item.label || '');
 
   return `<li class="nav-item">` +
@@ -177,12 +203,12 @@ function renderDropdownSubItem(subItem, settings, currentHref, ctx) {
   // Check visibility
   if (!isItemVisible(subItem, ctx)) return '';
 
-  const servedHref = pathWithPrefix(subItem.href, settings.globalPrefix);
+  const servedHref = safeServedHref(subItem.href, settings.globalPrefix);
   const isActive = settings.autoActive && isActivePage(servedHref, currentHref);
   const activeClass = isActive ? ' active' : '';
   const target = subItem.target ? ` target="${escapeHtml(subItem.target)}"` : '';
   const icon = subItem.icon ? `${safeIconMarkup(subItem.icon)} ` : '';
-  const href = escapeHtml(servedHref || '#');
+  const href = escapeHtml(servedHref);
   const label = escapeHtml(subItem.label || '');
 
   return `<li>` +

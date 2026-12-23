@@ -9,6 +9,8 @@ const themesInstall = require('./themesInstall');
 const systemSettings = require('./systemSettings');
 const pagesManagment = require('./pagesManagment');
 const { detectSupervisor } = require('../../core/cliBridge/respawn');
+const { sessionUser } = require('../../core/isAuthenticated');
+const { pathWithoutPrefix } = require('../../core/pathZoneResolver');
 
 let pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));// let perchè questa varibile può cambiare di valore
 const pluginName = path.basename(  __dirname );// restituisce il nome della directory che contiene il file corrente e che è anche il nome del plugin
@@ -95,6 +97,16 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
 
           // Ottiene dati admin (UI + sections)
           const data = adminSystem.getAdminSections();
+
+          // Hide the sections this user cannot open. The answer comes from the
+          // same rules that guard the pages, so there is no second list to keep
+          // aligned. This is only the menu: the routes enforce on their own.
+          const accessControl = myPluginSys.getSharedObject('adminAccessControl', pluginName);
+          if (accessControl) {
+            const user = sessionUser(ctx);
+            data.sections = data.sections.filter((section) =>
+              accessControl.checkAccess(pathWithoutPrefix(section.url, ital8Conf.globalPrefix), user).allowed);
+          }
 
           ctx.body = {
             success: true,
