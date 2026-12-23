@@ -14,6 +14,30 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.80.1 (2026-12-23): **deps: koa-classic-server 5.3.3, inquirer 16, @koa/router 16, nodemailer 11** - Tutte le dipendenze dirette sono all'ultima versione.
+  - **`koa-classic-server` 5.3.1 → 5.3.3** (produzione): aggiornamento di sicurezza del modulo, **consigliato a tutte le installazioni**.
+  - **`inquirer` 14.3.2 → 16.0.2** (produzione, solo comandi interattivi): reso possibile da Node 24.15. Le funzioni rimosse non sono usate dal progetto.
+  - **`@koa/router` 15.7.2 → 16.0.0** (produzione): nessuna modifica al codice del CMS.
+  - **`nodemailer` 10.6.11 → 11.1.0** (produzione): ⚠️ un indirizzo email malformato, che prima veniva aggiustato, ora è rifiutato. Controlla `defaultFrom` nella configurazione del plugin `mailer`.
+
+- v3.80.0 (2026-12-23): **Node 24 o 26: Node 22 non è più supportato** - ⚠️ **BREAKING**: prima di aggiornare il CMS, porta Node almeno alla **24.15**.
+  - `engines.node` passa da `>=22.13.0` a `^24.15.0 || >=26.0.0`: le due linee LTS. Restano fuori la 22, la 23, la 25 e le prime 24 (fino alla 24.14). È il range che alcune dipendenze aggiornate pretendono, a partire da `inquirer`.
+  - **Con un Node più vecchio il CMS parte lo stesso**, con il box `[NODE]` nel log: non è bloccato, ma non è più provato.
+  - **CI:** i test girano su Node 24 e 26 (prima 22 e 24), più la 24.15.0 esatta.
+  - **NixOS:** `shell.nix`, il generatore HTTPS e gli esempi usano `nodejs_24`. Se il tuo canale ne ha una precedente alla 24.15, il box `[NODE]` lo dice.
+  - **Test:** il censimento delle dipendenze controlla ora **tutte** le versioni promesse, non solo la minima.
+  - **Test:** `cliBridge.test.js` attendeva solo il socket di controllo, che si apre molto prima della porta HTTP: su un avvio lento falliva con `ECONNREFUSED`. Ora attende entrambi.
+
+- v3.79.0 (2026-12-23): **🔒 Togliere un ruolo a chi era già collegato non aveva effetto fino a 24 ore** - ⚠️ Al primo avvio dopo l'aggiornamento **tutti devono rifare il login**, una volta.
+  - **Il difetto (misurato):** i ruoli erano copiati nella sessione al login e mai riletti. Un root degradato conservava ogni potere, compreso quello di ridarsi il ruolo; un utente cancellato o con la password cambiata restava collegato.
+  - **Ora:** a ogni richiesta la sessione è confrontata con `userAccount.json5`. Un cambio di ruolo vale subito; un account cancellato o con una password nuova viene scollegato. Il file si rilegge solo quando cambia.
+  - **Da sapere:** il pannello salva sempre anche la password, quindi modificare un utente da lì lo scollega. Chi cambia la propria password resta collegato, e si chiudono le sue altre sessioni.
+  - **Per chi scrive plugin:** `adminUsers` condivide `openSession(ctx, username)`. È l'unico modo di collegare un utente: una sessione scritta a mano viene chiusa alla richiesta successiva.
+
+- v3.78.4 (2026-12-23): **Sei esempi EJS della documentazione, copiati, mandavano la pagina in errore 500** - Sola documentazione, più il suo controllo.
+  - **La causa più frequente:** un `await` davanti a `hookPage()` o `include()`, che i template non ammettono (`missing ) after argument list`). In `CLAUDE.md`, `core/EXPLAIN-pluginsSys.it.md` e `core/admin/EXPLAIN.it.md`. Altri due esempi avevano un tag EJS dentro un commento EJS.
+  - **Test:** `routeContract.test.js` compila ora tutti gli esempi EJS della documentazione viva.
+
 - v3.78.3 (2026-12-23): **🔒 Le richieste malformate ricevono 400** - Aggiornamento di sicurezza **consigliato a tutte le installazioni**.
   - Un `Host` vuoto o con caratteri che un nome di host non può avere, e un indirizzo che non sia un percorso (`GET http://…`), vengono rifiutati prima di ogni altro controllo, come chiede lo standard HTTP (RFC 9112 §3.2). Sempre attivo, senza chiave di configurazione.
   - **⚠️ Da sapere:** un controllo di disponibilità che usa HTTP/1.0 senza `Host` ora riceve 400. Basta fargli mandare un `Host`.

@@ -96,7 +96,10 @@ function getObjectToShareToWebPages(){// restituisce un ogetto che sarà condivi
 
 function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'altro plugin con cui sarà condiviso questo serve a creare comportamenti personalizati in base al plugin con cui si condivi
 
-  return {};
+  return {
+    openSession: libAccess.openSession,             // log someone in
+    revalidateSession: libAccess.revalidateSession, // installed by index.js, before the router
+  };
 }
 
 function setSharedObject( pluginName, object ){// pluginName = nome dell'altro plugin con cui sarà condiviso questo serve a creare comportamenti personalizati in base al plugin con cui si condivi
@@ -158,26 +161,12 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
           // Login riuscito: azzera i contatori di rate limit per questo IP
           if (rl) rl.recordSuccessCtx(ctx, 'adminLogin');
 
-          // Carica dati completi utente da userAccount.json5
-          const userAccountPath = path.join(__dirname, 'userAccount.json5');
-          const usersData = loadJson5(userAccountPath);
-          // Terzo punto che indicizza con input utente (REVIEW.md → B4). Qui
-          // l'autenticazione è già riuscita, quindi lo username esiste davvero —
-          // ma la forma sbagliata non va lasciata in giro come esempio.
-          const userData = Object.hasOwn(usersData.users || {}, username) ? usersData.users[username] : null;
-          if (!userData) {
+          if (!(await libAccess.openSession(ctx, username))) {
             console.error(`[adminUsers] autenticazione riuscita ma utente non trovato: ${username}`);
             ctx.status = 500;
             ctx.body = 'Internal Server Error';
             return;
           }
-
-          ctx.session.authenticated = true;
-          ctx.session.user = {
-            username: username, // Nome utente
-            email: userData.email, // Email
-            roleIds: userData.roleIds || [] // Array di ruoli (con fallback per compatibilità)
-          };
 
           // Ruota il token CSRF al cambio di privilegi (login): impedisce il riuso
           // di un token emesso nella sessione anonima. Plugin csrfProtection opzionale
@@ -359,6 +348,8 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
         const { username, email, password, roleIds, isNewUser } = ctx.request.body;
 
         const result = await userManagement.userUsert(username, password, email, roleIds, isNewUser, ctx.session.user.roleIds);
+        // Whoever changes their own password here stays logged in; other sessions close.
+        if (result.success && username === ctx.session.user.username) await libAccess.openSession(ctx, username);
         ctx.body = result;// result contiene un oggetto con informazioni dell'errore se c'è stato un errore, altrimenti un messaggio di successo
         ctx.type = 'application/json'; // oppure semplicemente 'json'
 
@@ -701,10 +692,9 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
               requireRelogin: true
             };
           } else {
-            // Aggiorna email nella sessione se modificata
-            if (newEmail) {
-              ctx.session.user.email = newEmail;
-            }
+            // Email and password are part of the session: without this, changing
+            // one's own password would log out this session too, not only the others.
+            await libAccess.openSession(ctx, currentUsername);
 
             ctx.body = {
               success: successMessages.join('. ') + '.'

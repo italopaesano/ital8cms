@@ -19,9 +19,8 @@ describe('engineRegistry — ordine di preferenza dei driver SQLite', () => {
   });
 
   test('un driver SQLite si trova SEMPRE', () => {
-    // `node:sqlite` è dentro il binario di Node e il floor del progetto
-    // (engines.node >= 22.13.0) è la versione da cui gira senza flag: se questo
-    // test diventasse rosso, vorrebbe dire che il floor è stato abbassato.
+    // `node:sqlite` è dentro il binario di Node e gira senza flag dalla 22.13: se
+    // questo test diventasse rosso, vorrebbe dire che `engines.node` è sceso sotto.
     const r = engineRegistry.resolveSqliteDriver();
     expect(r.ok).toBe(true);
     expect(['better-sqlite3', 'node:sqlite']).toContain(r.driver.DRIVER_NAME);

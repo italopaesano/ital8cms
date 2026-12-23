@@ -308,15 +308,6 @@ Fonte: intervento v2.64.0 (canonizzazione del `.default`).
 - [ ] **Confermare il nome `_internals`** in `core/editJson5.js` — proprietà di
       export interna, introdotta in v2.66.0 per condividere il locator testuale con
       `setJson5Key` senza duplicarlo. Rinominabile senza impatto esterno.
-- [ ] **🐞 `CLAUDE.md` documenta `<%- await pluginSys.hookPage(...) %>`, che oggi non
-      compila.** Misurato: `hookPage()` è **sincrona** (`core/pluginSys.js:1056`,
-      nessun `async`), i sei template reali la chiamano **senza** `await` —
-      correttamente — e un `await` dentro un `.ejs` è un errore di sintassi finché
-      `index.js` non passa `async: true` a `ejs.renderFile` (vedi §8, *Template EJS
-      asincroni*). Chi copia quella riga in un tema nuovo ottiene
-      `missing ) after argument list`. **Correggibile subito e indipendente** dal
-      lavoro sull'async: basta togliere l'`await` dai due esempi.
-      *(Fonte: sessione del 14/12/2026 su `dbApi`.)*
 - [ ] **Riempire gli stub `.md` inglesi** (plugin, temi, core EXPLAIN, guide) alla
       prima pubblicazione importante. *(Fonte: `docs/roadmap.it.md`.)*
 - [x] ~~**Pagina segnaposto di primo avvio per `/www`.**~~ **CHIUSA in v3.25.0 —
@@ -1105,22 +1096,6 @@ sempre il default branch.
       `require('inquirer').default` e continuano a chiamare `inquirer.prompt([...])`,
       cioè l'interop CommonJS del pacchetto ESM. Voce rimasta indietro rispetto al
       codice.
-- [ ] **`inquirer` 14.3.1 → 15.0.0 — IN ATTESA, e la ragione è il floor di Node.**
-      PR dependabot #413, **non mergiata per decisione del maintainer** (2026-12-13).
-      Delle tre rotture dichiarate da inquirer 15, due **non ci toccano** — verificato:
-      zero occorrenze di `@inquirer/core`/`usePagination` nel codebase, e nessun
-      `disabled:` nelle nostre `choices`. La terza sì: inquirer 15 esige
-      `^22.22.2 || ^24.15.0 || >=26.0.0`, mentre `ital8cms` dichiara `>=22.13.0`.
-      Misurato con `semver`, il nostro range ammette **quattro finestre che inquirer 15
-      rifiuta**: 22.13–22.22.1, tutta la 23.x, 24.0–24.14 e tutta la 25.x. **La macchina
-      di sviluppo gira Node 22.22.0**, dentro la prima finestra: mergiare oggi
-      produrrebbe `EBADENGINE` lì. Il **CI passerebbe comunque**, perché la matrice usa
-      `22.x`/`24.x`, che risolvono all'ultima della linea — è il caso in cui il verde
-      nasconde il problema invece di segnalarlo. **Nessuna urgenza di sicurezza:**
-      `inquirer` non compare in `npm audit`.
-      *Da riprendere insieme alla decisione di alzare il floor di Node, che è una
-      restrizione visibile all'utente e non un bump di routine: in quel momento si merga
-      #413 e si allinea `engines`.*
 - [ ] **`better-sqlite3`** (plugin `dbApi`, oggi `active: 0`): alla riattivazione,
       valutare la versione corrente (range del plugin `^9.2.2`, latest 12.x con
       cambi di ABI) con install e test mirati.
@@ -1446,15 +1421,9 @@ Non sono debito, ma direzioni: il dettaglio vive in
          `ital8cms-plugin-creator`) che generano template con `include()`;
       6. nota di migrazione per chi ha temi e siti propri.
 
-      **Ricaduta documentale, indipendente e correggibile subito** (vedi §4):
-      `CLAUDE.md` documenta in due punti `<%- await pluginSys.hookPage("head", passData) %>`
-      — con `await`. Misurato: `pluginSys.hookPage()` è **sincrona** (nessun `async`
-      nella sua definizione, `core/pluginSys.js:1056`) e i sei template reali che la
-      usano la chiamano **senza** `await`, correttamente. Quella riga, copiata in un
-      tema nuovo, **oggi non compila**. Stesso schema già visto nel progetto: la
-      documentazione promette una forma che il codice non ha mai avuto (cfr. la
-      tabella dei « tre modi di sbagliare una rotta » e il `getHooksPage()` del
-      plugin `mailer`).
+      **Quando si farà, anche la documentazione cambia:** gli esempi EJS sono compilati
+      uno per uno da `routeContract.test.js` in modo sincrono, e l'avviso « niente
+      `await` nei template » di `CLAUDE.md` andrà tolto.
 - [ ] **Controllo automatico dello schema delle tabelle all'avvio — funzionalità
       successiva di `dbApi`.** Nella specifica approvata il 14/12/2026
       ([`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md)) l'aggiornamento

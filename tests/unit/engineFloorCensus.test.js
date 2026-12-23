@@ -5,13 +5,14 @@
  * ─── IL DIFETTO CHE QUESTO TEST ESISTE PER IMPEDIRE ──────────────────────────
  * La PR dependabot #413 (`inquirer` 14.3.1 → 15.0.0, 2026-12-13) portava un
  * `engines.node` di `^22.22.2 || ^24.15.0 || >=26.0.0`, mentre questo progetto
- * dichiara `>=22.13.0`. Il nostro range ammette quattro finestre che inquirer 15
+ * dichiarava `>=22.13.0`. Quel range ammetteva quattro finestre che inquirer 15
  * rifiuta — 22.13–22.22.1, tutta la 23.x, 24.0–24.14, tutta la 25.x — e la
- * macchina di sviluppo gira Node 22.22.0, cioè dentro la prima.
+ * macchina di sviluppo girava Node 22.22.0, cioè dentro la prima. (Dalla v3.80.0
+ * il progetto dichiara `^24.15.0 || >=26.0.0` e quelle finestre non ci sono più.)
  *
  * **Il CI era verde, per due ragioni indipendenti, entrambe misurate.**
  *
- *   1. La matrice prova `22.x` e `24.x`, che `actions/setup-node` risolve
+ *   1. La matrice provava `22.x` e `24.x`, che `actions/setup-node` risolve
  *      all'ULTIMA della linea: Node 22.24.0 e 24.24.0, che soddisfano inquirer 15
  *      senza nemmeno emettere il warning. Il floor PROMESSO non veniva eseguito
  *      da nessuno, mai.
@@ -28,9 +29,10 @@
  * elenca tutte e diventa rosso quando compare un membro NUOVO che alza
  * l'asticella — non solo per il caso trovato.
  *
- * Al momento della scrittura le violazioni misurate erano **zero**: la promessa
- * `>=22.13.0` regge, e inquirer 15 sarebbe stato il primo a romperla. Questo
- * presidio è quindi preventivo, non una toppa su un difetto attivo.
+ * ─── TUTTO IL RANGE, NON SOLO IL MINIMO ──────────────────────────────────────
+ * Confrontare solo la versione minima lascia scoperte le finestre in mezzo: con
+ * `>=24.15.0` una dipendenza che esclude la 25 passerebbe inosservata. Si chiede
+ * quindi che OGNI versione promessa sia accettata (`semver.subset`).
  *
  * ─── COME VERIFICARLO PER MUTAZIONE ──────────────────────────────────────────
  * Due fronti, come prescritto per i censimenti:
@@ -159,13 +161,13 @@ describe('censimento: engines.node delle dipendenze × il floor promesso dal pro
     expect(semver.satisfies(FLOOR, RANGE_NOSTRO)).toBe(true);
   });
 
-  test('nessuna dipendenza esige più del floor che promettiamo agli utenti', () => {
+  test('ogni dipendenza accetta tutte le versioni di Node che promettiamo agli utenti', () => {
     const colpevoli = [];
     const illeggibili = [];
 
     for (const p of CON_ENGINES) {
       if (!semver.validRange(p.engines)) { illeggibili.push(p); continue; }
-      if (!semver.satisfies(FLOOR, p.engines)) colpevoli.push(p);
+      if (!semver.subset(RANGE_NOSTRO, p.engines)) colpevoli.push(p);
     }
 
     if (colpevoli.length) {
@@ -177,14 +179,14 @@ describe('censimento: engines.node delle dipendenze × il floor promesso dal pro
         .map((p) => `  • ${p.nome}@${p.versione}  [${p.albero}]\n      esige: ${p.engines}`)
         .join('\n');
       throw new Error(
-        `${colpevoli.length} dipendenza/e esige/esigono un Node più recente del floor che il\n`
-        + `progetto promette. Su quel floor l'installazione emette "npm warn EBADENGINE"\n`
+        `${colpevoli.length} dipendenza/e non accetta/no tutte le versioni di Node che il\n`
+        + `progetto promette. Su quelle l'installazione emette "npm warn EBADENGINE"\n`
         + `e PROSEGUE (exit 0): il difetto non si manifesta finché l'utente non incappa\n`
         + `in un'API mancante.\n\n`
-        + `  floor promesso: ${FLOOR}   (package.json → engines.node: "${RANGE_NOSTRO}")\n\n`
+        + `  versioni promesse: ${RANGE_NOSTRO}   (package.json → engines.node, minimo ${FLOOR})\n\n`
         + `${righe}\n\n`
         + `Due uscite possibili, entrambe deliberate:\n`
-        + `  a) alzare "engines.node" in package.json — è una restrizione VISIBILE\n`
+        + `  a) restringere "engines.node" in package.json — è una restrizione VISIBILE\n`
         + `     all'utente, quindi una decisione di progetto e non un bump di routine;\n`
         + `  b) non adottare quella versione della dipendenza, e registrare la ragione\n`
         + `     in TODO.md (come per inquirer 15, PR #413).\n`

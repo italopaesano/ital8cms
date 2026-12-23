@@ -1,12 +1,11 @@
 # CI workflow — two responsibilities:
 #   1. `test`  — full test suite (Jest unit + integration, Playwright E2E) on every
 #                pull request and push to main, across the active Node.js LTS lines
-#                (22 "Jod", 24 "Krypton").
+#                (24 "Krypton", 26 "Lithium").
 #   2. `audit` — dependency vulnerability audit (npm audit), also on a weekly cron so
 #                newly disclosed advisories on already-installed deps are surfaced.
 #   3. `coverage` — anti-regression ratchet on test coverage. Runs once, on a single
-#                Node line: the percentages are identical to the line on 22 and 24
-#                (measured: 10058/19297 statements on both), so running it inside the
+#                Node line: coverage measures WHICH lines run, so running it inside the
 #                matrix would compute the same number twice.
 name: CI
 
@@ -41,8 +40,8 @@ jobs:
       fail-fast: false
       matrix:
         node-version:
-          - 22.x
           - 24.x
+          - 26.x
 
     steps:
       - name: Checkout repository
@@ -78,12 +77,12 @@ jobs:
         uses: actions/checkout@v7
 
       # Una sola versione di Node, di proposito. La copertura misura QUALI righe
-      # vengono eseguite, non come: 22 e 24 producono numeri identici alla riga,
-      # quindi eseguirlo due volte costerebbe minuti senza aggiungere informazione.
+      # vengono eseguite, non come: eseguirlo su due versioni costerebbe minuti
+      # senza aggiungere informazione.
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
 
       - name: Install dependencies
@@ -108,12 +107,11 @@ jobs:
         run: npm run test:coverage
 
   # ── Il floor dichiarato viene ESEGUITO, non solo promesso ────────────────────
-  # Perché esiste (v3.61.0): la matrice `test` prova `22.x` e `24.x`, che
-  # actions/setup-node risolve all'ULTIMA della linea — misurato, Node 22.24.0 e
-  # 24.24.0. La versione che `package.json → engines.node` promette agli utenti
-  # (`>=22.13.0`, quindi 22.13.0) non veniva eseguita da nessuno, mai. La PR
-  # dependabot #413 (inquirer 15, che esige `^22.22.2 || ^24.15.0 || >=26.0.0`)
-  # è passata verde proprio così.
+  # Perché esiste (v3.61.0): la matrice `test` prova l'ULTIMA versione di ogni linea,
+  # perché così actions/setup-node risolve `24.x`. La versione minima che
+  # `package.json → engines.node` promette agli utenti non veniva eseguita da
+  # nessuno, mai: la PR dependabot #413 (inquirer 15, che ne esigeva una più
+  # recente) è passata verde proprio così.
   #
   # Questo job gira sul floor ESATTO, calcolato dal manifest e non scritto a mano:
   # il giorno che si alza `engines.node`, il job segue da sé.
@@ -199,7 +197,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
 
       - name: Install dependencies

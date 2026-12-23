@@ -1,7 +1,10 @@
 // in questo file vi sarà il codice per gesire l'a sessione .
 
+const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../../core/loadJson5');
+const { isAuthenticated } = require('../../../core/isAuthenticated');
 const bcrypt = require('bcryptjs');// serve per calcolare l' hash della passord
 
 const userAccountPath = path.join(__dirname, '../userAccount.json5');
@@ -48,6 +51,101 @@ async function autenticate( username ,password){
     return bcrypt.compare(password, storedHash);
 }
 
+// ── Session ↔ account ──────────────────────────────────────────────────────
+//
+// A session is a signed cookie that lives up to 24 hours, and it used to carry the
+// roles copied at login. Whoever was demoted, deleted or given a new password kept
+// the old powers until it expired, including the power to give them back to oneself.
+// So the account is the only source: every request compares the session with it.
+
+/** Accounts as last read, and the identity of the file they were read from. */
+let accountsCache = { fileId: null, users: null };
+let readFailureLogged = false;
+
+/**
+ * Current accounts. The file is read again only when it changes: an atomic write
+ * gives it a new inode, a hand edit a new date.
+ *
+ * If it cannot be read (a typo left by a hand edit), the last good copy stays in
+ * use and the log says so once: locking everybody out would also lock out whoever
+ * has to repair it.
+ */
+async function currentAccounts() {
+    try {
+        const stat = await fs.promises.stat(userAccountPath, { bigint: true });
+        const fileId = `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+        if (fileId !== accountsCache.fileId) {
+            accountsCache = { fileId, users: loadJson5(userAccountPath).users || {} };
+        }
+        readFailureLogged = false;
+    } catch (error) {
+        if (!readFailureLogged) {
+            console.error('[adminUsers] userAccount.json5 illeggibile: si usano gli ultimi dati validi. '
+                + `Correggi il file. (${error.message})`);
+            readFailureLogged = true;
+        }
+    }
+    return accountsCache.users || {};
+}
+
+/** Changes with the password. Derived from the hash and its random salt: it reveals neither. */
+function credentialsFingerprint(account) {
+    return crypto.createHash('sha256').update(String(account.hashPassword)).digest('base64url').slice(0, 22);
+}
+
+function findAccount(users, username) {
+    return Object.hasOwn(users, String(username)) ? users[username] : null;
+}
+
+function toSessionUser(username, account) {
+    return { username, email: account.email, roleIds: account.roleIds || [] };
+}
+
+/**
+ * Binds the session to an account. The only way to log someone in: a session
+ * written by hand has no fingerprint, and the next request closes it.
+ *
+ * @param {object} ctx
+ * @param {string} username - already authenticated by the caller
+ * @returns {Promise<boolean>} false if the account does not exist
+ */
+async function openSession(ctx, username) {
+    const account = findAccount(await currentAccounts(), username);
+    if (!account) return false;
+
+    ctx.session.authenticated = true;
+    ctx.session.user = toSessionUser(username, account);
+    ctx.session.credentials = credentialsFingerprint(account);
+    return true;
+}
+
+/**
+ * Aligns an authenticated session with its account: roles and email are refreshed,
+ * and the session is closed if the account is gone or its password has changed.
+ * Called by the core on every request, before anything reads the session.
+ *
+ * Closing removes the login data and keeps `ctx.session`: templates read it.
+ */
+async function revalidateSession(ctx) {
+    if (!isAuthenticated(ctx)) return;
+
+    const { username } = ctx.session.user;
+    const account = findAccount(await currentAccounts(), username);
+
+    if (!account || ctx.session.credentials !== credentialsFingerprint(account)) {
+        delete ctx.session.authenticated;
+        delete ctx.session.user;
+        delete ctx.session.credentials;
+        return;
+    }
+
+    // Assigned only when different: a write would send the cookie again every time.
+    const fresh = toSessionUser(username, account);
+    if (JSON.stringify(fresh) !== JSON.stringify(ctx.session.user)) ctx.session.user = fresh;
+}
+
 module.exports = {
     autenticate: autenticate,
+    openSession,
+    revalidateSession,
 } 

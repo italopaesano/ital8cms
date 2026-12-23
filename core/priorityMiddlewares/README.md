@@ -17,7 +17,7 @@ Sorgenti: [`priorityMiddlewares.js`](./priorityMiddlewares.js) (montaggio) ·
 0.  richieste malformate     CORE, sempre attivo      400
 1.  rejectNonCanonicalPaths   opzionale, default ON    difesa in profondità
 2.  bodyParser                CORE, sempre attivo
-3.  session                   opzionale, default ON
+3.  session                   opzionale, default ON     + allineamento all'account
 4.  maintenanceGate           gate a runtime            CLI: public
 5.  sentinelGate              slot pre-router           CLI: sentinel
 6.  reservedGate              gate a runtime            CLI: reserved
@@ -33,6 +33,7 @@ Ogni posizione ha una ragione, e nessuna è intercambiabile.
 | 0 | `Host` vuoto o con caratteri non validi, o indirizzo che non è un percorso (RFC 9112 §3.2). Sta prima di tutto perché ogni passo successivo si fida di questi due valori. Nessuna chiave per spegnerlo. |
 | 1 | Controllo puramente sintattico sul path: non gli servono né body né sessione, quindi può stare prima di tutto e scartare subito le richieste malformate. |
 | 2-3 | Devono precedere il router, altrimenti `ctx.request.body` e `ctx.session` sono `undefined` negli handler. |
+| 3 | Appena letta, la sessione è allineata all'account (`revalidateSession` di `adminUsers`, installata da `index.js` con `setSessionCheck`): ruoli aggiornati, sessione chiusa se l'account non c'è più o ha una password nuova. Prima dei gate, perché sentinel legge chi è autenticato. |
 | 4 | Il 503 di manutenzione ha la **precedenza su tutto**: quando il sito è chiuso, deve esserlo in modo uniforme. |
 | 5 | Dopo `session` (per poter leggere chi è autenticato) e dopo il maintenance (se rispondesse 404 mentre il resto dà 503, la differenza sarebbe essa stessa un'informazione). Prima del router, o non vedrebbe le rotte API. |
 | 6 | Ultimo dei gate, subito prima del router: chiude per path e intercetta anche il 405 di `allowedMethods()`. |

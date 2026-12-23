@@ -91,13 +91,13 @@ describe('nixos httpsGenerator — Opzione A + HTTP-01', () => {
     ]);
   });
 
-  test('web service: utente, capability, gruppo acme, nodejs_22 letterale', () => {
+  test('web service: utente, capability, gruppo acme, nodejs_24 letterale', () => {
     const web = files['ital8cms-web.nix'];
     expect(web).toContain('User = "web";');
     expect(web).toContain('CAP_NET_BIND_SERVICE');
     expect(web).toContain('SupplementaryGroups   = [ "acme" ];');
     // l'interpolazione Nix deve restare letterale nel file generato
-    expect(web).toContain('${pkgs.nodejs_22}/bin/node /home/web/site/index.js');
+    expect(web).toContain('${pkgs.nodejs_24}/bin/node /home/web/site/index.js');
   });
 
   test('https.nix: webroot, ordine acme, reload del web service', () => {

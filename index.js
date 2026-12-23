@@ -409,6 +409,16 @@ async function startApp() {
     reservedGate.setReservedRoutePaths(pluginSys.getReservedRoutePaths());
   }
 
+  // ── Sessions follow the accounts ───────────────────────────────────────────
+  // Same scheme: the slot is already mounted, the auth plugin fills it. Without it
+  // a demoted or deleted user would keep the old roles until the cookie expires.
+  const sessionCheck = pluginSys.getSharedObject('adminUsers')?.revalidateSession;
+  if (sessionCheck) {
+    priorityMiddlewares.setSessionCheck(sessionCheck);
+  } else {
+    console.warn('[session] adminUsers non è attivo: chi è già collegato conserva i vecchi ruoli fino alla scadenza');
+  }
+
   // ── Motore del filtro richieste nello slot pre-router ──────────────────────
   // Il gate è già montato (fra maintenance e reserved) ma è nato vuoto: i plugin
   // non esistevano ancora. Qui riceve il proprio motore, con lo stesso schema

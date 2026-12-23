@@ -6,8 +6,8 @@
  * (ARM a 32 bit, FreeBSD, x86 a 32 bit) o installazione che non ha i 27 MB.
  *
  * PERCHÉ FUNZIONA SEMPRE: è compilato dentro il binario di Node, non installa
- * nulla, e il floor del progetto (`engines.node: ">=22.13.0"`) è esattamente la
- * versione da cui gira senza flag.
+ * nulla, e ogni versione di Node supportata dal progetto lo esegue senza flag
+ * (serve la 22.13, e `engines.node` chiede di più).
  *
  * ⚠ DUE DIFFERENZE DA `better-sqlite3`, ed entrambe sono qui dentro apposta —
  * SPEC §3 le chiama « da isolare dentro il driver, non da propagare ai plugin »:
@@ -19,7 +19,7 @@
  *      26.10; da Node 26.11 esiste anche `Database`, e le due sono la stessa
  *      cosa. Qui si prende quella che c'è.
  *
- * Su Node 22 emette un `ExperimentalWarning` e la documentazione ufficiale lo
+ * Può emettere un `ExperimentalWarning` e la documentazione ufficiale lo
  * marca *release candidate*: è una delle ragioni per cui è il ripiego e non il
  * predefinito.
  */

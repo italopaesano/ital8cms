@@ -104,6 +104,7 @@ function priorityMiddleware(app, ital8Conf, options = {}){
 
     // ========== OPTIONAL MIDDLEWARE 1: SESSION ==========
     let koaSession = null;
+    let revalidateSession = null; // provided by the auth plugin, see setSessionCheck below
     if (config.session !== false) {  // Default: true (attivo se non esplicitamente disabilitato)
         koaSession = require('koa-session').default || require('koa-session');
         const koaSessionConfig = loadJson5(__dirname + '/koaSession.json5');
@@ -145,6 +146,14 @@ function priorityMiddleware(app, ital8Conf, options = {}){
         }
 
         app.use(koaSession(koaSessionConfig.CONFIG, app));
+
+        // Right after the session and before everything that reads it (gates, router,
+        // plugins, templates): roles and logins always reflect the current accounts.
+        // Mounted empty, like the sentinel gate: plugins do not exist yet.
+        app.use(async (ctx, next) => {
+            if (revalidateSession) await revalidateSession(ctx);
+            await next();
+        });
         console.log('[PriorityMiddleware] ✓ session loaded (optional, enabled in config)');
     } else {
         console.log('[PriorityMiddleware] ✗ session SKIPPED (disabled in config)');
@@ -240,7 +249,8 @@ function priorityMiddleware(app, ital8Conf, options = {}){
         koaSession: koaSession,  // Null se session disabilitato
         maintenanceGate: maintenanceGate,  // Gate per public stop via CLI
         reservedGate: reservedGate,        // Gate per reserved stop via CLI
-        sentinelGate: sentinelGate         // Slot del filtro richieste (motore iniettato in index.js)
+        sentinelGate: sentinelGate,        // Slot del filtro richieste (motore iniettato in index.js)
+        setSessionCheck(check) { revalidateSession = check; } // Installed by index.js after the plugins
     }
 
 }// function priorityMiddleware(app, ital8Conf)
