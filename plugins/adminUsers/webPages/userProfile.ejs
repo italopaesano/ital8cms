@@ -48,7 +48,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
     <div class="card-body text-center">
       <h5 class="card-title">Accesso richiesto</h5>
       <p class="card-text">Devi effettuare il login per accedere al tuo profilo.</p>
-      <a href="/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs" class="btn btn-primary">Vai al Login</a>
+      <a href="./login.ejs" class="btn btn-primary">Vai al Login</a>
     </div>
   </div>
 </main>
@@ -206,7 +206,9 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
 <% if (isAuthenticated) { %>
 <script>
   const apiPrefix = '<%= passData.apiPrefix %>';
-  const loginUrl = '/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs';
+  // Relative on purpose: login.ejs sits next to this page, so the link holds
+  // whatever pluginPagesPrefix and globalPrefix are configured.
+  const loginUrl = './login.ejs';
   let currentUserData = {};
   let emailVisible = false;
 

@@ -62,14 +62,23 @@
         </div>
 
         <!-- Note per admin (solo se utente è admin) -->
-        <% if (passData.ctx.session?.user?.roleIds?.includes(0) || passData.ctx.session?.user?.roleIds?.includes(1)) { %>
+        <% if (passData.ctx.session?.user?.roleIds?.includes(0) || passData.ctx.session?.user?.roleIds?.includes(1)) {
+          // adminPrefix is deliberately NOT in passData on public pages; the menu
+          // knows the section URL, and it is printed only for admins. No section
+          // (admin disabled) → plain text instead of a dead link.
+          const accessSection = passData.adminSystem?.getMenuSections().find((s) => s.id === 'adminAccessControl');
+        %>
           <div class="mt-5 text-start">
             <div class="alert alert-warning">
               <strong>ℹ️ Nota per Amministratori:</strong><br>
               Se ritieni che questo sia un errore, verifica le regole di accesso in:
-              <a href="/<%= passData.adminPrefix %>/adminAccessControl/">
+              <% if (accessSection) { %>
+                <a href="<%= passData.globalPrefix + accessSection.url %>">
+                  Gestione Controllo Accessi
+                </a>
+              <% } else { %>
                 Gestione Controllo Accessi
-              </a>
+              <% } %>
             </div>
           </div>
         <% } %>

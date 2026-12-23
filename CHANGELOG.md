@@ -14,6 +14,12 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.76.0 (2026-12-23): **Chi cambiava il proprio username finiva su un sito inesistente** - Riprodotto nel browser: dopo il cambio, il profilo portava a `http://adminusers/login.ejs`.
+  - **🐞 La causa unica:** i template leggevano campi di `passData` che `index.js` non fornisce, ed EJS li stampa come stringa **vuota**, senza errori. `/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs` diventava `//adminUsers/login.ejs`, che per il browser è un altro host.
+  - **`userProfile.ejs`:** il link al login è ora relativo (`./login.ejs`), quindi regge qualunque prefisso configurato.
+  - **`access-denied.ejs`, stesso difetto:** la nota per gli amministratori usava `adminPrefix`, che le pagine pubbliche non ricevono **di proposito**. L'indirizzo ora viene dal menu admin e compare solo agli amministratori; senza pannello admin resta il testo, senza link.
+  - **Presidio di classe:** `tests/integration/routeContract.test.js` confronta i campi di `passData` usati da ogni template con quelli forniti da `index.js`, per contesto pubblico e admin. Sulle pagine precedenti diventa rosso e nomina file, riga e campo.
+
 - v3.75.0 (2026-12-23): **La documentazione insegnava a scrivere plugin che non funzionano, e uno degli esempi fermava il sito** - Corretti gli esempi in `core/EXPLAIN-pluginsSys.it.md`, `core/EXPLAIN-themeSys.it.md`, `core/admin/EXPLAIN.it.md` e `plugins/EXPLAIN.md`. Nessun cambiamento di comportamento del CMS.
   - **Rotte:** metodo minuscolo, `func` al posto di `handler`, `access` assente → scartate al boot. **Middleware:** oggetti `{ func }` → il CMS non si avvia. **Hook:** `getHooksPage(section, …)` che restituisce una stringa → scartato.
   - **Accesso a `themeSys`:** gli esempi usavano `pluginSys.themeSys` e `ctx.state.passData`, che non esistono. È `pluginSys.getThemeSys()`, da chiamare dentro l'handler. `getRouteArray()` e `getHooksPage()` sono chiamate **senza argomenti**: la firma con `pluginSys` è rimossa anche da `adminAccessControl/README.it.md`.

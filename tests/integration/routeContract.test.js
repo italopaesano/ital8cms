@@ -472,3 +472,93 @@ describe('contratto dei plugin — gli esempi nella documentazione viva', () => 
     }
   });
 });
+
+describe('contratto dei template — i campi di passData esistono davvero', () => {
+  // EJS prints an undefined field as an EMPTY string, with no error: a link like
+  // `/<%= passData.pluginPagesPrefix %>/adminUsers/login.ejs` silently became
+  // `//adminUsers/login.ejs`, which browsers read as another host. After changing
+  // username, users landed on http://adminusers/login.ejs.
+  const PROJECT_ROOT = path.join(__dirname, '..', '..');
+  const INDEX_SOURCE = fs.readFileSync(path.join(PROJECT_ROOT, 'index.js'), 'utf8');
+
+  /** Field names of each `const passData = { … }` literal in index.js, by context. */
+  function readProvidedFields() {
+    const contexts = { publicPages: null, adminPages: null };
+    for (const m of INDEX_SOURCE.matchAll(/const passData = \{\n([\s\S]*?)\n\s*\};/g)) {
+      const fields = new Set([...m[1].matchAll(/^\s*([a-zA-Z]+)\s*:/gm)].map((f) => f[1]));
+      fields.add('themeSys'); // assigned right after the literal
+      const context = /isAdminContext:\s*true/.test(m[1]) ? 'adminPages' : 'publicPages';
+      // /www and plugin pages share the public contract: keep what BOTH provide
+      contexts[context] = contexts[context]
+        ? new Set([...contexts[context]].filter((f) => fields.has(f)))
+        : fields;
+    }
+    return contexts;
+  }
+
+  function listTemplates(dir, found = []) {
+    if (!fs.existsSync(dir)) return found;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) listTemplates(full, found);
+      else if (entry.isFile() && entry.name.endsWith('.ejs')) found.push(full);
+    }
+    return found;
+  }
+
+  const subdirs = (root) => fs.readdirSync(path.join(PROJECT_ROOT, root), { withFileTypes: true })
+    .filter((e) => e.isDirectory()).map((e) => path.join(PROJECT_ROOT, root, e.name));
+  const isAdminTheme = (dir) => {
+    const file = path.join(dir, 'themeConfig.default.json5');
+    return fs.existsSync(file) && loadJson5(file).isAdminTheme === true;
+  };
+
+  const templates = {
+    publicPages: [
+      ...subdirs('plugins').flatMap((dir) => listTemplates(path.join(dir, 'webPages'))),
+      ...subdirs('themes').filter((dir) => !isAdminTheme(dir)).flatMap((dir) => listTemplates(dir)),
+    ],
+    adminPages: [
+      ...subdirs('plugins').flatMap((dir) => listTemplates(path.join(dir, 'adminWebSections'))),
+      ...subdirs('themes').filter(isAdminTheme).flatMap((dir) => listTemplates(dir)),
+      ...listTemplates(path.join(PROJECT_ROOT, 'core', 'admin', 'webPages')),
+    ],
+  };
+  const provided = readProvidedFields();
+
+  test('il censimento ha letto campi e template (anti-vacuità)', () => {
+    for (const context of ['publicPages', 'adminPages']) {
+      expect([...provided[context]]).toEqual(expect.arrayContaining(['apiPrefix', 'ctx', 'themeSys']));
+      expect(templates[context].length).toBeGreaterThanOrEqual(5);
+    }
+    // The admin path must not leak into public pages (see the warning in index.js).
+    expect(provided.adminPages.has('adminPrefix')).toBe(true);
+    expect(provided.publicPages.has('adminPrefix')).toBe(false);
+  });
+
+  test.each(['publicPages', 'adminPages'])('%s: nessun template legge un campo inesistente', (context) => {
+    const sources = templates[context].map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }));
+    // A page may set a field for the theme partials it includes (passData.pageTitle = …).
+    const assigned = new Set(sources.flatMap(({ text }) =>
+      [...text.matchAll(/passData\.(\w+)\s*=(?!=)/g)].map((m) => m[1])));
+
+    const problems = [];
+    for (const { file, text } of sources) {
+      for (const m of text.matchAll(/passData\??\.(\w+)/g)) {
+        if (provided[context].has(m[1]) || assigned.has(m[1])) continue;
+        const line = text.slice(0, m.index).split('\n').length;
+        problems.push(`${path.relative(PROJECT_ROOT, file)}:${line} passData.${m[1]}`);
+      }
+    }
+
+    if (problems.length > 0) {
+      throw new Error(
+        `Campi di passData che index.js non fornisce in ${context}:\n` +
+        problems.map((p) => `  • ${p}`).join('\n') +
+        '\n\nEJS li stampa come stringa VUOTA, senza errori: in un link producono « // »,\n' +
+        'cioè un altro sito. Campi disponibili: ' + [...provided[context]].join(', ')
+      );
+    }
+  });
+});
