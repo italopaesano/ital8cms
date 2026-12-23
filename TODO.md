@@ -1016,7 +1016,8 @@ l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di Ni
       esegue al boot successivo. Il ruolo 1 conserverebbe la gestione di utenti,
       contenuti e configurazione.
       **Costo:** ~15 dichiarazioni `access` più l'aggiornamento dei test.
-      **Quando:** all'uscita dall'alpha. È il momento in cui la distinzione fra
+      **Quando:** ora — la condizione era l'uscita dall'alpha, e la versione è
+      `0.0.1-beta.x`. Da pianificare: la distinzione fra
       « amministra il sito » e « amministra il server » diventa quella che rende
       utile avere due ruoli — prima è un vincolo senza beneficiario.
 

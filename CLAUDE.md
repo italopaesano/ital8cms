@@ -5,7 +5,7 @@
 
 **ital8cms** è un Content Management System modulare, basato su plugin, costruito su Node.js e Koa.js. L'architettura punta sull'estensibilità tramite un sofisticato sistema di plugin che supporta caricamento dinamico, risoluzione delle dipendenze e comunicazione tra plugin.
 
-- **Versione:** 0.0.1-alpha.0 (Early Alpha)
+- **Versione:** in `package.json` (oggi in fase beta, `0.0.1-beta.x`)
 - **Autore:** Italo Paesano (italopaesano@protonmail.com)
 - **Licenza:** ISC
 - **Linguaggio principale:** JavaScript (CommonJS)
@@ -58,7 +58,7 @@ Il progetto ital8cms è anche manutentore del modulo npm **`koa-classic-server`*
 > **Eccezione dichiarata: i file di DATI.** `userAccount.json5` e `userRole.json5`
 > sono scritti **dal codice** a ogni operazione del pannello — con creazioni e
 > cancellazioni di chiavi annidate — quindi vengono riserializzati per intero e
-> **non conservano commenti**, intestazione compresa. Non è una svista: la loro
+> **non conservano commenti** (`saveJson5` riscrive solo la riga d'intestazione). Non è una svista: la loro
 > documentazione vive nei rispettivi `.default`, che nessun codice riscrive mai, e
 > che per coerenza non portano l'intestazione. La regola qui sopra vale per i file
 > di **configurazione**, che una persona scrive per essere riletti da una persona
@@ -82,7 +82,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 
 1. **`loadJson5()` SEMPRE** per leggere i file `.json5` (mai `require()`/`JSON.parse()`); scritture **atomiche** (temp + `rename`).
 2. **Campo `access` obbligatorio** su ogni rotta di plugin (`getRouteArray`): assenza (o valore non-oggetto) = **rotta NON registrata + warning al boot** — non esiste, quindi non è aperta; il boot prosegue. Metodo rotta in **MAIUSCOLO**, chiave `handler` (non `func`).
-3. **Naming — OBBLIGATORIO:** prima di introdurre QUALSIASI nuovo nome (variabili, funzioni, file, directory, plugin, classi, costanti) proponi **almeno 2-3 alternative** significative (4-5+ se complesso) con breve spiegazione, e **attendi l'approvazione** del maintainer. Requisito **critico**, mai saltare.
+3. **Naming — OBBLIGATORIO per i nomi che altri useranno** (plugin, temi, file, directory, funzioni esportate, rotte, chiavi di configurazione, classi, costanti esportate): prima di introdurne uno proponi **almeno 2-3 alternative** significative (4-5+ se complesso) con breve spiegazione, e **attendi l'approvazione** del maintainer. Per variabili locali e funzioni interne a un modulo scegli tu, seguendo le *Convenzioni di naming*.
 4. **`koa-classic-server` (dipendenza del team):** se trovi un bug **non aggirarlo** localmente — segnalalo al maintainer e aggiorna alla versione fixata (vedi *Dipendenze Mantenute dal Team*).
 5. **Sicurezza:** password con bcrypt; valida l'input; output **escapato** (XSS); redirect **validati** (open-redirect); il CSRF è gestito dal plugin `csrfProtection`.
 6. **Documentazione — standard `ital8doc` v1-1** → [`docs/ITAL8DOC-latest.md`](./docs/ITAL8DOC-latest.md). Ogni plugin/tema ha `README.it.md` (obbligatorio) + `EXPLAIN.it.md` (opzionale, se interni non banali), con stub inglese `.md`. Quando tocchi un plugin/tema/sottosistema aggiorna il **suo** doc, non CLAUDE.md.
@@ -90,8 +90,8 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 8. **Test:** dopo le modifiche verifica che il server parta, il plugin carichi, le rotte rispondano e l'auth funzioni (vedi *Testing* → `docs/testing.it.md`). Chiudendo un **rilievo**, vale il *Metodo dei presidi* (sotto): il presidio di una **classe** è un **censimento** con esenzioni dichiarate, non un test del caso trovato; e un fallimento deve **portare con sé l'evidenza**, verificato per **mutazione**.
 9. **Temi:** considera sia il tema pubblico sia quello admin.
 10. **Commenti:** l'autore usa l'italiano; per i nuovi commenti preferisci l'inglese, rispettando gli esistenti.
-11. **Progetto alpha** (v0.0.1-alpha.0): breaking changes accettabili ma documentati in `CHANGELOG.md`.
-12. **Dipendenze: nessuna esclusione globale dagli update di routine.** Fino alla v3.62.0 questa regola escludeva `ccxt` e `better-sqlite3`. `ccxt` è uscito col suo plugin ([`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt), v3.58.0). `better-sqlite3` **non è nel `package.json` di root, né nel lock, né installato** — lo dichiara solo il `nodeModuleDependency` del plugin `dbApi`, disattivo — quindi l'`ignore` di Dependabot agiva su un pacchetto che Dependabot non vede: era già inerte, misurato. L'**avviso** che contava vive in [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md), accanto al plugin che riguarda — ma **non dice più quello che diceva**: misurato il 14/12/2026 sulla 13.2.0, `better-sqlite3` **non richiede più un compilatore** (il pacchetto npm porta otto binari N-API già pronti, installazione in 1,3 secondi, nessuno script di install). Ciò che resta vero sono i **27 MB su disco** e le piattaforme **non** coperte — ARM a 32 bit, FreeBSD, x86 a 32 bit — dove l'installazione riesce comunque in silenzio e il guasto arriva alla prima `require`. **Il presidio che conta oggi è un altro:** `tests/unit/engineFloorCensus.test.js` e il job CI `floor` verificano che nessuna dipendenza esiga un Node più recente del floor promesso — un controllo su un fatto, al posto di una lista da mantenere a mano.
+11. **Progetto in beta** (`0.0.1-beta.x`, versione esatta in `package.json`): breaking changes accettabili ma documentati in `CHANGELOG.md`.
+12. **Dipendenze: nessuna esclusione globale dagli update di routine.** Il controllo è su un fatto, non su una lista da mantenere a mano: `tests/unit/engineFloorCensus.test.js` e il job CI `floor` verificano che nessuna dipendenza esiga un Node più recente del floor promesso in `package.json → engines.node`. I driver di database non sono né nel `package.json` di root né nel `nodeModuleDependency` di `dbApi`, che è ancora in **fase embrionale**: peso, piattaforme scoperte e ripiego su `node:sqlite` sono in [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md).
 13. **Spiegazione piana (registro predefinito).** Spiega sempre in italiano piano: prima l'esito in due righe, **una causa sola** isolata dai suoi effetti, ogni termine tecnico tradotto in linea, e ogni affermazione dichiarata come **misurata** (eseguita) o **dedotta** (previsione). Si chiude lasciando la decisione al maintainer — opzioni ordinate per valore/rischio, una raccomandata, e cosa **non** è stato toccato. Direttive complete: `~/.claude/spiegazione-piana.md` (file personale, fuori dal repository). Vale per la **conversazione**; la documentazione del progetto segue `ital8doc` (regola 6).
 
 ## Struttura del codebase
@@ -149,7 +149,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 │   └── ostrukUtility/          # Funzioni di utilità
 │
 ├── themes/                      # Template dei temi
-│   ├── default/                # Tema di default
+│   ├── default/                # Tema pubblico di base (quello attivo all'installazione è placeholderExample/)
 │   │   ├── views/              # Partial del tema
 │   │   │   ├── head.ejs        # Head HTML
 │   │   │   ├── header.ejs      # Sezione header
@@ -176,24 +176,26 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 ## Stack tecnologico
 
 ### Backend
-- **Framework:** Koa.js v3.2.1 (web framework basato su async/await)
-- **Routing:** @koa/router v15.7.0
-- **Middleware:** koa-bodyparser, koa-session, koa-classic-server v5.3.0
+Versioni esatte in `package.json`; qui solo le major, che cambiano le API.
+
+- **Framework:** Koa 3 (web framework basato su async/await)
+- **Routing:** @koa/router 15
+- **Middleware:** koa-bodyparser, koa-session 7, koa-classic-server 5
 - **Archiviazione dati:** file JSON (nessun database richiesto) — **una sola istanza per cartella**: nessun lock fra processi, e il boot lo rileva con `ital8cms.lock` (`REVIEW.md` → B7, [`docs/deployment.it.md`](./docs/deployment.it.md))
-- **Autenticazione:** bcryptjs v3.0.3 (hashing delle password)
-- **Template Engine:** EJS v7.0.2
-- **Utilità:** semver v7.8.5 (versioning delle dipendenze)
+- **Autenticazione:** bcryptjs 3 (hashing delle password)
+- **Template Engine:** EJS 7
+- **Utilità:** semver 7 (versioning delle dipendenze)
 
 ### Frontend
-- **UI Framework:** Bootstrap v5.3.8
+- **UI Framework:** Bootstrap 5.3
 - **Templating:** rendering EJS lato server
 
 ### Sviluppo
-- **Auto-reload:** nodemon v3.1.14
+- **Auto-reload:** nodemon
 - **Controllo versione:** Git
 
 ### Dipendenze opzionali dei plugin
-- **better-sqlite3:** database SQLite (via plugin dbApi — attualmente un **segnaposto** disattivo). La riscrittura è specificata in [`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md): tre motori (**SQLite**, **PostgreSQL**, **MariaDB**), uno spazio dati per plugin (`dbPluginSpace`), e `node:sqlite` come ripiego automatico quando `better-sqlite3` non è utilizzabile.
+- **Driver di database** (via plugin `dbApi`, **in fase embrionale di sviluppo** e spedito disattivo): `better-sqlite3` per SQLite, `pg` per PostgreSQL, `mysql2` per MariaDB, con `node:sqlite` come ripiego automatico quando `better-sqlite3` non è utilizzabile. Vedi *Opzionale: database via plugin*.
 
 > Il plugin `ccxt` (exchange di criptovalute) **non fa più parte di questo
 > repository**: vive in [`ital8cms-plugin-ccxt`](https://github.com/italopaesano/ital8cms-plugin-ccxt).
@@ -205,11 +207,12 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 Comprendere la sequenza di inizializzazione è fondamentale:
 
 1. **Carica l'applicazione Koa** (`index.js`)
-2. **Inizializza i Priority Middleware:**
+2. **Inizializza i Priority Middleware**, in ordine fisso:
+   - Gate dei path non canonici (`rejectNonCanonicalPaths`) e header di sicurezza
    - Body parser (parsing delle richieste) - **CORE** (sempre attivo)
    - Sessioni (stato di autenticazione) - **OPZIONALE** (configurabile in `ital8Config.json5`)
+   - Gate a runtime: manutenzione → sentinel → superficie riservata
    - Router (routing degli URL) - **CORE** (sempre attivo)
-   - L'ordine è fisso e garantito: bodyParser → session → router
 3. **Ciclo di vita config** (prima del caricamento plugin/temi — vedi [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecycle.it.md)):
    - **Gate di init:** se manca `ital8Config.json5` ma esiste il suo `.default` → box `[INIT]` che indirizza a `npm run start-configure` + `exit` (senza config globale non si conosce nemmeno la porta).
    - **Materializza i vivi mancanti** (`materializeMissingConfigs` su `plugins/` e `themes/`): crea i `x.json5` mancanti copiando i rispettivi `x.default.json5` (atomico, zero interazione), così i config esistono quando i plugin/temi li leggono.
@@ -373,8 +376,8 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > Koa includendoli porta fuori strada. In particolare **il CSRF non è un middleware**:
 > l'enforcement vive nel route-wrap del core, prima del controllo auth.
 >
-> `adminUsers` e `adminAccessControl` sono passati da **ultimi** a **3°** e **4°** dei
-> sei. `adminAccessControl` — che **interrompe** (redirect al login, o status di
+> `adminUsers` e `adminAccessControl` sono passati da **ultimi** a **4°** e **5°** dei
+> sette. `adminAccessControl` — che **interrompe** (redirect al login, o status di
 > rifiuto) — ora monta **prima** di `urlRedirect` e `rateLimiter`. Su un URL che sia
 > insieme redirezionato e soggetto a una regola di accesso, vince ora il controllo
 > d'accesso; prima vinceva il redirect. Sulla configurazione distribuita non c'è
@@ -436,7 +439,7 @@ getRouteArray() {
 
 ### Page hooks
 
-`getHooksPage()` è invocata **una volta al caricamento, senza argomenti**, e deve restituire una **`Map`** da sezione a funzione: `Map<string, (passData) => string>`. È la funzione nella mappa che produce l'HTML, a ogni render. Sezioni disponibili: `head`, `header`, `body`, `footer`, `script`.
+`getHooksPage()` è invocata **una volta al caricamento, senza argomenti**, e deve restituire una **`Map`** da sezione a funzione: `Map<string, (passData) => string>`. È la funzione nella mappa che produce l'HTML, a ogni render. Sezioni chiamate dai temi: `head`, `header`, `nav`, `body`, `main`, `aside`, `footer`, `script`.
 
 ```javascript
 getHooksPage() {
@@ -483,7 +486,7 @@ Struttura tema: `views/` (partial `head`/`header`/`nav`/`main`/`aside`/`footer`)
 ```ejs
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 <link rel="stylesheet" href="<%= passData.themeSys.getThemeResourceUrl('css/theme.css') %>">
-<%- await pluginSys.hookPage("head", passData) %>
+<%- await passData.pluginSys.hookPage("head", passData) %>
 ```
 
 - `getThemePartPath(part)` → path del partial del tema attivo
@@ -511,7 +514,7 @@ Architettura modulare che permette ai plugin di fornire funzionalità admin tram
 
 ### Contratti essenziali
 
-- **Naming OBBLIGATORIO:** un plugin admin **deve** chiamarsi `admin*` (es. `adminUsers`, `adminMailer`). Il prefisso `admin` è il criterio di rilevamento automatico.
+- **Naming OBBLIGATORIO:** un plugin admin **deve** chiamarsi `admin*` (es. `adminUsers`, `adminMedia`). Il prefisso `admin` è il criterio di rilevamento automatico.
 - **Sezioni:** il plugin dichiara `adminSections` (array di sectionId) in `pluginConfig.json5`. Ogni sectionId richiede la directory `plugins/{plugin}/adminWebSections/{sectionId}/`.
 - **Metadata UI centralizzati:** label, icon, description e ordine menu vivono in `/core/admin/adminConfig.json5` (NON nel plugin; un `adminConfig.json5` dentro il plugin è deprecato).
 - **Serving via symlink (zero duplicazione):** `core/admin/webPages/{sectionId}` → `plugins/{plugin}/adminWebSections/{sectionId}/`, servito su `/admin/{sectionId}/...`.
@@ -648,7 +651,7 @@ Quando sia il form (C) sia l'editor raw (B) sono presenti, modificano lo **stess
 
 **File media:**
 - Gestiti dal plugin media
-- Archiviati come file in directory specifiche del plugin
+- Archiviati come file sotto `{wwwPath}/{mediaDir}` (default `/www/media`), quindi pubblici
 
 ### Opzionale: database via plugin
 
@@ -660,7 +663,11 @@ Database come SQLite possono essere aggiunti tramite plugin quando hai bisogno d
 - Dataset di grandi dimensioni che richiedono indicizzazione
 - Transazioni ACID
 
-**Plugin dbApi (attualmente disabilitato):**
+**Plugin dbApi (in fase embrionale di sviluppo, disattivo):**
+
+> ⚠️ `dbApi` è ancora in una fase embrionale: contratto, configurazione e nomi
+> descritti qui possono cambiare. Prima di usarlo o modificarlo verifica il codice
+> (`plugins/dbApi/main.js`) e il suo README, che prevalgono su questa sezione.
 
 Il plugin `dbApi` fornisce l'accesso al database — **tre motori**: `sqlite`
 (predefinito), `postgresql`, `mariadb`. Spedito `active: 0`. Specifica completa in
@@ -734,24 +741,17 @@ const userAccountPath = path.join(pathPluginFolder, 'userAccount.json5')
 const users = loadJson5(userAccountPath)
 ```
 
-**Scrittura dei dati JSON5:**
+**Scrittura dei dati JSON5** (atomica e serializzata per file):
 ```javascript
-const fs = require('fs')
+const { updateJson5Serialized } = require('../../core/json5UpdateQueue')
 
-// Update user accounts
-fs.writeFileSync(
-  userAccountPath,
-  JSON.stringify(users, null, 2),
-  'utf8'
-)
-```
-
-**Scritture atomiche (più sicure):**
-```javascript
-// Write to temp file first, then rename (atomic operation)
-const tempPath = userAccountPath + '.tmp'
-fs.writeFileSync(tempPath, JSON.stringify(users, null, 2), 'utf8')
-fs.renameSync(tempPath, userAccountPath)
+// The mutator receives the FRESH content, re-read inside the file queue.
+// Return the object to write, or null to write nothing.
+await updateJson5Serialized(userAccountPath, (fresh) => {
+  if (!fresh.users[username]) return null
+  fresh.users[username].email = newEmail
+  return fresh
+})
 ```
 
 ## Autenticazione e autorizzazione
@@ -800,8 +800,8 @@ fs.renameSync(tempPath, userAccountPath)
 >
 > La distinzione si potrà rendere vera restringendo a `[0]` le operazioni che
 > scrivono codice eseguibile (`pagesManagment`, `pluginsInstall`,
-> `themesInstall`): è registrato in `TODO.md` per quando il progetto uscirà
-> dall'alpha, perché è il momento in cui avere due ruoli diventa utile.
+> `themesInstall`): è registrato in `TODO.md`, che lo rimandava all'uscita
+> dall'alpha. Il progetto è ora in beta: è un lavoro **da pianificare**.
 - **2 (editor):** crea, legge, aggiorna, elimina TUTTI i contenuti (compresi quelli di altri utenti)
 - **3 (selfEditor):** crea, legge, aggiorna, elimina SOLO i PROPRI contenuti
 
@@ -827,10 +827,12 @@ Situata in `/plugins/adminUsers/userRole.json5`
 Situata in `/plugins/adminUsers/userAccount.json5`
 ```json5
 {
-  "username": {
-    "email": "user@example.com",
-    "hashPassword": "$2b$10$...",
-    "roleIds": [1, 100]  // Array of role IDs
+  "users": {
+    "username": {
+      "email": "user@example.com",
+      "hashPassword": "$2b$10$...",
+      "roleIds": [1, 100]  // Array of role IDs
+    }
   }
 }
 ```
@@ -918,7 +920,7 @@ const hasAdminAccess = roleIds.some(id => [0, 1].includes(id))
 <% if (passData.ctx.session.authenticated) { %>
   <p>Welcome, <%= passData.ctx.session.user.username %>!</p>
 <% } else { %>
-  <p><a href="/api/adminUsers/login">Login</a></p>
+  <p><a href="<%= passData.globalPrefix %>/pluginPages/adminUsers/login.ejs">Login</a></p>
 <% } %>
 ```
 
@@ -930,11 +932,9 @@ Tutte le rotte dei plugin hanno il prefisso: `/api/{pluginName}/...`
 
 ### Rotte del plugin AdminUsers
 
-**Autenticazione:**
+**Autenticazione** (i form sono pagine, non rotte API: `/pluginPages/adminUsers/login.ejs` e `/pluginPages/adminUsers/logout.ejs`):
 ```
-GET  /api/adminUsers/login         # Display login form
 POST /api/adminUsers/login         # Authenticate user
-GET  /api/adminUsers/logout        # Display logout confirmation
 POST /api/adminUsers/logout        # End session
 GET  /api/adminUsers/logged        # Check login status (JSON)
 ```
@@ -970,11 +970,12 @@ GET /api/bootstrap/js/bootstrap.bundle.min.js.map
 1. Aggiungi la definizione della rotta nel `getRouteArray()` del plugin:
 
 ```javascript
-getRouteArray(router, pluginSys, pathPluginFolder) {
+getRouteArray() {
   return [
     {
       method: 'GET',
       path: '/my-endpoint',
+      access: { requiresAuth: false, allowedRoles: [] },      // public
       handler: async (ctx) => {
         ctx.body = { message: 'Hello' }
       }
@@ -982,6 +983,7 @@ getRouteArray(router, pluginSys, pathPluginFolder) {
     {
       method: 'POST',
       path: '/create-item',
+      access: { requiresAuth: true, allowedRoles: [0, 1] },   // root and admin only
       handler: async (ctx) => {
         const data = ctx.request.body
         // Process data
@@ -1005,10 +1007,10 @@ getRouteArray(router, pluginSys, pathPluginFolder) {
   "enableAdmin": true,                // Enable/disable admin panel
   "viewsPrefix": "views",             // Views route prefix
   "baseThemePath": "../",             // Theme path base
-  "activeTheme": "default",           // Public theme
-  "adminActiveTheme": "default",      // Admin theme
+  "activeTheme": "placeholderExample",      // Public theme
+  "adminActiveTheme": "defaultAdminTheme",  // Admin theme (must have isAdminTheme: true)
   "wwwPath": "/www",                  // Public web root
-  "debugMode": 1,                     // Debug level (0=off, 1=on)
+  "debugMode": 0,                     // Debug level (0=off, 1=on)
   "httpPort": 3000,                   // HTTP port
 
   // HTTPS configuration (see "HTTPS Configuration" section for full docs)
@@ -1118,14 +1120,18 @@ I priority middleware vengono caricati **prima di ogni altra cosa** in un ordine
 
 **Ordine di caricamento (fisso, non modificabile):**
 ```
-1. bodyParser  → Parse request body
-2. session     → Initialize ctx.session (if enabled)
-3. router      → Route matching and handler execution
+1. canonical gate    → 400 on non-canonical paths (rejectNonCanonicalPaths)
+2. securityHeaders   → Security headers
+3. bodyParser        → Parse request body
+4. session           → Initialize ctx.session (if enabled)
+5. runtime gates     → maintenance → sentinel → reserved
+6. router            → Route matching and handler execution
 ```
 
 **Perché questo ordine:**
-- `bodyParser` DEVE essere primo → altrimenti `ctx.request.body` è undefined nei route handler
+- `bodyParser` DEVE precedere `router` → altrimenti `ctx.request.body` è undefined nei route handler
 - `session` DEVE precedere `router` → altrimenti `ctx.session` è undefined nei route handler
+- I gate a runtime DEVONO precedere `router` → altrimenti non fermerebbero le rotte API
 - `router` DEVE essere ultimo → può usare body e sessione in sicurezza in tutti i route handler
 
 **Disabilitare i middleware opzionali:**
@@ -1151,7 +1157,7 @@ Configurazione completa spostata in [`docs/https.it.md`](./docs/https.it.md).
 
 ### Configurazione della sessione: core/priorityMiddlewares/koaSession.json5
 
-**IMPORTANTE:** Le chiavi (`keys`) firmano i cookie di sessione (`signed: true`). I valori committed nel repo sono **placeholder condivisi**: chiunque cloni il progetto li conosce e potrebbe forgiare cookie di sessione validi (impersonazione). **Vanno sostituiti con chiavi casuali in produzione.**
+**IMPORTANTE:** Le chiavi (`keys`) firmano i cookie di sessione (`signed: true`). I valori spediti nel `.default` sono **segnaposto pubblici**: chiunque cloni il progetto li conosce e potrebbe forgiare cookie di sessione validi (impersonazione). **Con quei valori il CMS non parte**, nemmeno in sviluppo: si generano chiavi casuali con `npm run start-configure` (dettagli sotto).
 
 ```json5
 {
@@ -1165,7 +1171,8 @@ Configurazione completa spostata in [`docs/https.it.md`](./docs/https.it.md).
     "signed": true,
     "rolling": false,
     "renew": false,
-    "sameSite": "lax"                 // difesa in profondità anti-CSRF
+    "sameSite": "lax",                // difesa in profondità anti-CSRF
+    "secure": "auto"                  // risolto in booleano da https.enabled
   }
 }
 ```
@@ -1234,8 +1241,8 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
   adminPrefix: "admin",          // Admin path (only in admin pages)
   pluginSys: pluginSys,          // Plugin system instance
   plugin: {                      // Plugin shared objects
-    dbApi: { db: ... },
-    adminUsers: { ... },
+    bootstrapNavbar: { render: ... },
+    adminAccessControl: { check: ..., canAccess: ... },
     // ... other plugins
   },
   themeSys: themeSys,            // Theme system instance
@@ -1249,8 +1256,8 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
 ### Uso comune di passData
 
 ```ejs
-<!-- Access plugin shared objects -->
-<% const db = passData.plugin.dbApi.db %>
+<!-- Access plugin shared objects (dbApi is not available here: plugins query it) -->
+<%- passData.plugin.bootstrapNavbar.render({ name: 'main' }, passData) %>
 
 <!-- Check authentication -->
 <% if (passData.ctx.session.authenticated) { %>
@@ -1419,13 +1426,12 @@ managerSession.js          // "manager session" - unnatural
 **Processo per aggiungere nuovi nomi:**
 
 1. **Non usare mai nomi placeholder** come `temp`, `data`, `obj`, `thing`, ecc. a meno che non rappresentino davvero concetti temporanei o generici
-2. **Proponi sempre alternative** prima di implementare:
-   - Quando devi introdurre un nuovo nome, **proponi SEMPRE almeno 2-3 alternative** significative (o più quando appropriato) al maintainer del progetto
-   - Per i casi semplici: 2-3 alternative sono di solito sufficienti
+2. **Proponi alternative per i nomi che altri useranno** — plugin, temi, file, directory, funzioni esportate, rotte, chiavi di configurazione, classi, costanti esportate — prima di implementare:
+   - Proponi almeno 2-3 alternative significative al maintainer del progetto
    - Per naming complessi o critici: proponi 4-5+ alternative per offrire più scelta
    - Fornisci una breve spiegazione di cosa rappresenta ciascuna alternativa
-   - Attendi la scelta del maintainer prima di procedere con l'implementazione
-3. **Solo dopo l'approvazione** dovresti continuare a scrivere il codice con il nome scelto
+   - Attendi la scelta del maintainer prima di scrivere il codice che usa quel nome
+3. **Per variabili locali e funzioni interne a un modulo scegli tu**, seguendo le convenzioni qui sopra: non serve approvazione
 
 **Esempi:**
 
@@ -1452,9 +1458,9 @@ const monthlyRevenue = calculateValue()
 
 Prima di creare:
 - Un nuovo plugin: proponi nomi di plugin (es. `userAuth`, `simpleLogin`, `accessControl`)
-- Una nuova variabile: proponi nomi di variabili (es. `userSession`, `activeUser`, `currentAccount`)
+- Una nuova chiave di configurazione o rotta: proponi nomi (es. `shutdownTimeout`, `closeTimeout`, `gracePeriodMs`)
 - Un nuovo file: proponi nomi di file (es. `sessionManager.js`, `authHandler.js`, `userValidator.js`)
-- Una nuova funzione: proponi nomi di funzioni (es. `validateUserEmail()`, `checkEmailFormat()`, `verifyEmailAddress()`)
+- Una nuova funzione esportata: proponi nomi di funzioni (es. `validateUserEmail()`, `checkEmailFormat()`, `verifyEmailAddress()`)
 
 **Formato per le proposte:**
 
@@ -1495,9 +1501,9 @@ Which would you prefer, or would you like to suggest a different name?
 
 ```javascript
 // Good: Try-catch for database operations
+// (dbApi is in an embryonic stage: check plugins/dbApi/README.it.md before relying on this API)
 try {
-  const result = db.prepare('SELECT * FROM items').all()
-  ctx.body = result
+  ctx.body = await db.all('SELECT * FROM items')   // db = await dbApi.openPluginSpace()
 } catch (error) {
   console.error('Database error:', error)
   ctx.status = 500
@@ -1521,7 +1527,7 @@ const hashedPassword = await bcrypt.hash(password, 10)
 const isValid = await bcrypt.compare(password, hashedPassword)
 ```
 
-2. **Sessioni:** Cambia le chiavi di sessione di default in produzione
+2. **Sessioni:** genera chiavi di sessione casuali con `npm run start-configure` (con i segnaposto spediti il CMS non parte)
 
 3. **Validazione dell'input:** Valida tutto l'input dell'utente
 ```javascript
@@ -1537,18 +1543,20 @@ if (!/^[a-zA-Z0-9_-]{3,}$/.test(username)) {
 }
 ```
 
-4. **SQL Injection:** Usa prepared statement
+4. **SQL Injection:** passa i valori come parametri, mai interpolati nel SQL
 ```javascript
 // Good
-const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId)
+const user = await db.get('SELECT * FROM users WHERE id = ?', [userId])
 
 // Bad - vulnerable to SQL injection
-const user = db.prepare(`SELECT * FROM users WHERE id = ${userId}`).get()
+const user = await db.get(`SELECT * FROM users WHERE id = ${userId}`)
 ```
 
 5. **Rotte protette:** Controlla l'autenticazione
 ```javascript
-if (!ctx.session.authenticated) {
+const { isAuthenticated } = require('../../core/isAuthenticated')
+
+if (!isAuthenticated(ctx)) {
   ctx.status = 401
   ctx.body = 'Unauthorized'
   return
@@ -1760,7 +1768,6 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/core/priorityMiddlewares/koaSession.json5` - Configurazione della sessione
 - `/plugins/*/pluginConfig.json5` - Configurazione per-plugin
 - `/plugins/*/pluginDescription.json5` - Metadata del plugin
-- `/plugins/*/adminConfig.json5` - Metadata della sezione del plugin admin (per i plugin admin)
 
 ### Punti di ingresso
 
@@ -1834,14 +1841,10 @@ In `ital8Config.json5`:
 
 ### Verificare il caricamento dei plugin
 
-I plugin loggano durante il caricamento:
+I plugin loggano durante il caricamento, una riga ciascuno:
 ```
-Loading plugin: admin
-Loading plugin: adminUsers
-Loading plugin: bootstrap
-Plugin loaded: admin
-Plugin loaded: adminUsers
-Plugin loaded: bootstrap
+[<timestamp>] [INFO] [pluginSys] Plugin caricato: adminUsers
+[<timestamp>] [INFO] [pluginSys] Plugin caricato: bootstrap
 ```
 
 ### Problemi comuni
@@ -1954,8 +1957,6 @@ git push                       # Push to remote
 
 ---
 
-**Last Updated:** 2026-12-13
-**Version:** 2.21.0
 **Maintained By:** AI Assistant (based on codebase analysis)
 **Standard documentazione:** ital8doc v1-1 → [`docs/ITAL8DOC-latest.md`](./docs/ITAL8DOC-latest.md)
 
