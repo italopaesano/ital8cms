@@ -51,10 +51,6 @@ const getPluginDataFolder = require('./pluginDataFolder');
 
 const DEFAULT_SUFFIX = '.default.json5';
 
-async function exists(filePath) {
-  try { await fs.access(filePath); return true; } catch (_) { return false; }
-}
-
 /**
  * Materializza i config vivi mancanti di una directory dai loro `.default`.
  *
@@ -88,16 +84,14 @@ async function materializeDirDefaults(dir) {
   if (defaults.length === 0) return { created, skipped, errors };
 
   const liveDir = getPluginDataFolder.ensure(dir);
-  const otherDir = getPluginDataFolder.otherFolderOf(dir);
 
   for (const defaultName of defaults) {
     const liveName = defaultName.slice(0, -DEFAULT_SUFFIX.length) + '.json5';
     const defaultPath = path.join(dir, defaultName);
     const livePath = path.join(liveDir, liveName);
     try {
-      if (otherDir && !(await exists(livePath)) && await exists(path.join(otherDir, liveName))) {
-        throw new Error(`non rigenerato dal .default: esiste già in ${otherDir}`);
-      }
+      const strayCopy = getPluginDataFolder.strayCopyOf(dir, liveName);
+      if (strayCopy) throw new Error(`non rigenerato dal .default: esiste già in ${strayCopy}`);
       const result = await materializeFromDefault(defaultPath, livePath);
       if (result.created) created.push(liveName);
       else skipped.push(liveName);

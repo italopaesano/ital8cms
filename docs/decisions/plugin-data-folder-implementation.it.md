@@ -25,7 +25,8 @@ risponde così a chi chiede il percorso:
 | assente | ovunque | `plugins/<nome>/` |
 | presente | solo nel vecchio posto | `plugins/<nome>/` — non ancora spostato |
 | presente | nel nuovo posto | `/data/<nome>/` |
-| presente | in nessuno dei due | `/data/<nome>/` — installazione nuova |
+| presente | in nessuno dei due, ma nel vecchio posto ci sono altre configurazioni vive | `plugins/<nome>/` — non ancora spostato |
+| presente | in nessuno dei due, e nel vecchio posto non c'è nulla | `/data/<nome>/` — installazione nuova |
 
 Ne segue che se lo spostamento non riesce **il CMS continua a funzionare dal vecchio
 posto**, utenti compresi; che wizard, `reset`, `migrate` e `deps-sync` trovano sempre i

@@ -20,12 +20,21 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../core/loadJson5');
+const getPluginDataFolder = require('../core/pluginDataFolder');
 
 const ROOT = path.join(__dirname, '..');
 const FORCE = Array.isArray(process.argv) && process.argv.includes('--force');
 
 const SCHEMA_COMMENT =
   'Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md';
+
+// Il file VIVO di un percorso relativo alla radice. Per i plugin la cartella la dice
+// core/pluginDataFolder.js; il `.default` generato resta comunque accanto al codice.
+function livePathOf(rel) {
+  const [container, name, ...rest] = rel.split(path.sep);
+  if (container !== 'plugins' || rest.length === 0) return path.join(ROOT, rel);
+  return path.join(getPluginDataFolder(path.join(ROOT, container, name)), ...rest);
+}
 
 // ── Raccolta dei file ──────────────────────────────────────────────────────
 function listGlob(dir, file) {
@@ -34,7 +43,7 @@ function listGlob(dir, file) {
   return fs
     .readdirSync(base)
     .map((sub) => path.join(dir, sub, file))
-    .filter((rel) => fs.existsSync(path.join(ROOT, rel)));
+    .filter((rel) => fs.existsSync(livePathOf(rel)));
 }
 
 // Descrittori: copia + schemaVersion + rimozione isInstalled
@@ -55,7 +64,7 @@ const plain = [
   'plugins/admin/pluginInstallLog.json5',
   'plugins/adminUsers/userAccount.json5',
   'plugins/adminUsers/userRole.json5',
-].filter((rel) => fs.existsSync(path.join(ROOT, rel)));
+].filter((rel) => fs.existsSync(livePathOf(rel)));
 
 // ── Trasformazione testuale (preserva i commenti) ──────────────────────────
 function transform(raw, { removeIsInstalled }) {
@@ -86,7 +95,7 @@ const skipped = [];
 const errors = [];
 
 function process(rel, removeIsInstalled) {
-  const livePath = path.join(ROOT, rel);
+  const livePath = livePathOf(rel);
   const outRel = defaultPathFor(rel);
   const outPath = path.join(ROOT, outRel);
 

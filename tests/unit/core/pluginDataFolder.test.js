@@ -101,6 +101,17 @@ describe('getPluginDataFolder — the contract', () => {
     expect(getPluginDataFolder.otherFolderOf(pluginFolder)).toBe(dataFolder);
   });
 
+  test('a theme is never a plugin, whatever files it contains', () => {
+    // A theme called like a plugin, carrying a pluginDescription.json5 with the flag: its
+    // installation would have written — and, failing, deleted — in the plugin's data.
+    const theme = path.join(root, 'themes', 'demo');
+    write(path.join(theme, 'pluginDescription.json5'), { name: 'demo', usesDataFolder: true });
+    write(path.join(dataFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder.usesDataFolder(theme)).toBe(false);
+    expect(getPluginDataFolder(theme)).toBe(theme);
+    expect(getPluginDataFolder.otherFolderOf(theme)).toBeNull();
+  });
+
   test('ensure creates the folder readable only by its owner', () => {
     describePlugin({ usesDataFolder: true });
     expect(getPluginDataFolder.ensure(pluginFolder)).toBe(dataFolder);
@@ -120,8 +131,18 @@ describe('the config lifecycle follows the flag', () => {
     expect(fs.readdirSync(dataFolder).sort()).toEqual(['accounts.json5', 'pluginConfig.json5']);
   });
 
-  test('materialize never regenerates a config that exists in the other place', async () => {
-    // Descriptor already moved, accounts left behind: what an interruption leaves.
+  test('materialize never regenerates what an interrupted move already took away', async () => {
+    // The descriptor moves LAST: an interruption leaves it in the old place, with the
+    // accounts already in the new one. An empty userAccount.json5 must not be born there.
+    write(path.join(pluginFolder, 'pluginConfig.json5'), { schemaVersion: 1 });
+    write(path.join(dataFolder, 'accounts.json5'), { users: { real: {} } });
+    const res = await materializeDirDefaults(pluginFolder);
+    expect(res.created).toEqual([]);
+    expect(res.errors).toEqual([{ file: 'accounts.json5', message: expect.stringContaining(dataFolder) }]);
+    expect(fs.existsSync(path.join(pluginFolder, 'accounts.json5'))).toBe(false);
+  });
+
+  test('materialize never regenerates a config left behind in the old place', async () => {
     write(path.join(dataFolder, 'pluginConfig.json5'), { schemaVersion: 1 });
     write(path.join(pluginFolder, 'accounts.json5'), { users: { real: {} } });
     const res = await materializeDirDefaults(pluginFolder);
@@ -182,6 +203,9 @@ describe('the config lifecycle follows the flag', () => {
     expect(fs.readFileSync(path.join(dataFolder, 'seen.txt'), 'utf8')).toBe(path.join(dataFolder, 'pluginConfig.json5'));
     // The secondary file is aligned too: its default is NOT beside it any more.
     expect(JSON.parse(fs.readFileSync(path.join(dataFolder, 'accounts.json5'), 'utf8')).schemaVersion).toBe(2);
+    // The copies taken before the step are beside the live files they protect.
+    expect(fs.readdirSync(dataFolder).filter((f) => f.includes('.backup-v1-')).map((f) => f.split('.backup')[0]).sort())
+      .toEqual(['accounts.json5', 'pluginConfig.json5']);
     expect(fs.readdirSync(pluginFolder).filter((f) => f.includes('backup-v'))).toEqual([]);
   });
 

@@ -185,6 +185,7 @@ function getPluginDetails(pluginName) {
         return {
             name: pluginName,
             path: pluginDir,
+            configPath: path.relative(path.join(PLUGINS_PATH, '..'), configPath),
             config: config,
             description: description,
             files: files,

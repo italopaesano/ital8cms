@@ -133,6 +133,18 @@ async function run(answers, context) {
     logger.info(`Creazione utente root: ${answers.username}`)
 
     // Path file
+    // Se gli account veri sono nell'altro posto (uno spostamento interrotto), crearne qui
+    // un secondo file li nasconderebbe: il nuovo root entrerebbe, tutti gli altri no.
+    for (const fileName of ['userAccount.json5', 'userRole.json5']) {
+      const strayCopy = getPluginDataFolder.strayCopyOf(pathPluginFolder, fileName)
+      if (strayCopy) {
+        return {
+          success: false,
+          message: `Esiste già ${strayCopy}: avvia il CMS, che completa lo spostamento dei file, e poi ripeti.`
+        }
+      }
+    }
+
     const dataFolder = getPluginDataFolder.ensure(pathPluginFolder)
     const userAccountPath = path.join(dataFolder, 'userAccount.json5')
     const userRolePath = path.join(dataFolder, 'userRole.json5')

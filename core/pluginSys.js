@@ -422,8 +422,18 @@ class pluginSys{
 
     for( const nameFile of Afiles ){
       let pluginConfig;
+      let descriptorPath;
       try {
-        pluginConfig = loadJson5(liveDescriptorOf(nameFile));
+        descriptorPath = liveDescriptorOf(nameFile);
+      } catch (e) {
+        // pluginDescription.json5 illeggibile: è lui a dire dove stanno i file vivi,
+        // quindi il plugin non può partire. Va detto per quello che è: « non installato,
+        // manca pluginConfig.json5 » manderebbe a cercare un file che c'è.
+        this.#pluginStates.set(nameFile, { state: 'incomplete', reason: 'load-error', detail: e && e.message });
+        continue;
+      }
+      try {
+        pluginConfig = loadJson5(descriptorPath);
       } catch (e) {
         // pluginConfig.json5 assente → 'available' (codice presente, mai preso in
         // carico); illeggibile → segnalato, comunque non bloccante.

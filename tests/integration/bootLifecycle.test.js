@@ -389,6 +389,25 @@ describe('boot — ciclo di vita config (integration)', () => {
     expect(res.output).toMatch(/zzBrokenDep/);       // cita il plugin problematico
   });
 
+  // `pluginDescription.json5` dice dove stanno i file vivi del plugin: se non si legge, il
+  // plugin non può partire. Ma è un problema SUO — un marcatore di conflitto git in un
+  // plugin non essenziale non deve togliere il sito — e va nominato per quello che è.
+  test('descrizione illeggibile: un plugin qualsiasi è saltato, un essenziale ferma il boot', async () => {
+    const { dir } = await buildFixture();
+    const conflict = '<<<<<<< HEAD\n{ "name": "x" }\n';
+    fs.writeFileSync(path.join(dir, 'plugins/sentinel/pluginDescription.json5'), conflict);
+
+    const optional = await runBoot(dir);
+    expectBootListening(optional);
+    expect(optional.output).toMatch(/\[PLUGINS\].*sentinel.*pluginDescription\.json5/);
+    await killProc(optional.proc);
+
+    fs.writeFileSync(path.join(dir, 'plugins/adminUsers/pluginDescription.json5'), conflict);
+    const essential = await runBoot(dir);
+    expect(essential.code).toBe(1);
+    expect(essential.output).toMatch(/\[FATAL\].*adminUsers.*pluginDescription\.json5/);
+  });
+
   test('plugin essenziale non caricabile → box [FATAL] + exit 1, server NON avviato', async () => {
     const { dir } = await buildFixture();
 

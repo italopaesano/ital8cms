@@ -162,7 +162,8 @@ function formatFailuresBox(headerLine, failures, footerLines) {
 
 /**
  * Raccoglie e valida le data dir dichiarate da UN plugin via getWritablePaths().
- * Non sonda, non lancia: risolve i path (assoluti o relativi a pathPluginFolder)
+ * Non sonda, non lancia: risolve i path (assoluti, o relativi alla cartella dei file
+ * vivi del plugin: core/pluginDataFolder.js)
  * e scarta le voci malformate con un warning. Condivisa dal preflight bloccante
  * e dall'advisory d'installazione.
  *
@@ -192,7 +193,7 @@ function resolveDeclaredDirs(plugin, pluginSys, warn) {
     }
     const dir = path.isAbsolute(rawPath)
       ? rawPath
-      : path.resolve(plugin.pathPluginFolder || process.cwd(), rawPath);
+      : path.resolve(getPluginDataFolder(plugin.pathPluginFolder) || process.cwd(), rawPath);
     dirs.push({
       plugin: plugin.pluginName,
       dir,

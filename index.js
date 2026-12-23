@@ -108,9 +108,12 @@ function warnSentinelEngineMissing(pluginState) {
   ].join('\n'));
 }
 
-// Dove sta il descrittore vivo di sentinel, per il messaggio qui sopra.
+// Dove sta il descrittore vivo di sentinel, per il messaggio qui sopra. Un avviso non
+// deve mai fermare il boot: se la descrizione del plugin è illeggibile (è proprio uno dei
+// motivi per cui manca il motore) si indica la cartella del codice.
 function sentinelConfigPath() {
-  const folder = require('./core/pluginDataFolder')(path.join(__dirname, 'plugins', 'sentinel'));
+  let folder = path.join(__dirname, 'plugins', 'sentinel');
+  try { folder = require('./core/pluginDataFolder')(folder); } catch (_) { /* lo dice il box [PLUGINS] */ }
   return path.relative(__dirname, path.join(folder, 'pluginConfig.json5'));
 }
 

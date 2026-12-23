@@ -38,9 +38,12 @@
  *   getPluginDataFolder.dataFolderOf(pathPluginFolder)   → where they SHOULD be
  *   getPluginDataFolder.otherFolderOf(pathPluginFolder)  → the place NOT in use, or null
  *   getPluginDataFolder.ensure(pathPluginFolder)         → same as the first, creating it
+ *   getPluginDataFolder.strayCopyOf(pathPluginFolder, file) → the file, if it is ONLY in the other place
  *
- * Themes use the same config modules and have no `pluginDescription.json5`: for
- * them every answer is their own folder.
+ * Only a folder inside `plugins/` is a plugin. Themes use the same config modules, and
+ * for them every answer is their own folder — also for a theme that ships a
+ * `pluginDescription.json5`: believing it, installing a theme named like a plugin would
+ * have replaced that plugin's data.
  */
 
 'use strict';
@@ -49,26 +52,32 @@ const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('./loadJson5');
 
+const PLUGINS_ROOT_NAME = 'plugins';
 const DATA_ROOT_NAME = 'data';
 const DESCRIPTION_FILE = 'pluginDescription.json5';
 const LIVE_DESCRIPTOR = 'pluginConfig.json5';
 const DEFAULT_SUFFIX = '.default.json5';
 
+// A folder inside `plugins/` that has a description.
+function isPlugin(pathPluginFolder) {
+  return path.basename(path.dirname(path.resolve(pathPluginFolder))) === PLUGINS_ROOT_NAME
+    && fs.existsSync(path.join(pathPluginFolder, DESCRIPTION_FILE));
+}
+
 /**
  * Whether the plugin declares that it follows the standard.
  *
- * Only a literal `true` counts. A MISSING description means "no" (a theme, or a
- * folder that is not a plugin); an UNREADABLE one throws: falling back to the old
- * place would look for the files where they no longer are.
+ * Only a literal `true` counts. A MISSING description means "no"; an UNREADABLE one
+ * throws: falling back to the old place would look for the files where they no longer
+ * are.
  *
  * @param {string} pathPluginFolder
  * @returns {boolean}
  * @throws {Error} if `pluginDescription.json5` exists but cannot be parsed.
  */
 function usesDataFolder(pathPluginFolder) {
-  const descriptionPath = path.join(pathPluginFolder, DESCRIPTION_FILE);
-  if (!fs.existsSync(descriptionPath)) return false;
-  const description = loadJson5(descriptionPath);
+  if (!isPlugin(pathPluginFolder)) return false;
+  const description = loadJson5(path.join(pathPluginFolder, DESCRIPTION_FILE));
   return !!description && description.usesDataFolder === true;
 }
 
@@ -122,9 +131,25 @@ function getPluginDataFolder(pathPluginFolder) {
  * @returns {string|null} `null` for a folder that is not a plugin (a theme).
  */
 function otherFolderOf(pathPluginFolder) {
-  if (!fs.existsSync(path.join(pathPluginFolder, DESCRIPTION_FILE))) return null;
+  if (!isPlugin(pathPluginFolder)) return null;
   const dataFolder = dataFolderOf(pathPluginFolder);
   return getPluginDataFolder(pathPluginFolder) === dataFolder ? pathPluginFolder : dataFolder;
+}
+
+/**
+ * A live file that is missing from the place in use and exists in the other one: what an
+ * interrupted move leaves behind. Whoever is about to CREATE a live file asks first,
+ * because a second copy would hide the real one.
+ *
+ * @param {string} pathPluginFolder
+ * @param {string} fileName - Relative to the data folder, e.g. `userAccount.json5`
+ * @returns {string|null} The path of the stray copy, or `null`.
+ */
+function strayCopyOf(pathPluginFolder, fileName) {
+  const other = otherFolderOf(pathPluginFolder);
+  if (!other || fs.existsSync(path.join(getPluginDataFolder(pathPluginFolder), fileName))) return null;
+  const copy = path.join(other, fileName);
+  return fs.existsSync(copy) ? copy : null;
 }
 
 /**
@@ -146,4 +171,5 @@ module.exports = getPluginDataFolder;
 module.exports.usesDataFolder = usesDataFolder;
 module.exports.dataFolderOf = dataFolderOf;
 module.exports.otherFolderOf = otherFolderOf;
+module.exports.strayCopyOf = strayCopyOf;
 module.exports.ensure = ensure;

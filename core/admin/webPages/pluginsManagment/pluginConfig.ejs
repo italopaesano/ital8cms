@@ -262,7 +262,7 @@ async function loadPluginConfig() {
         // Popola editor
         document.getElementById('plugin-name-title').innerText = pluginName;
         document.getElementById('view-link').href = `/${adminPrefix}/pluginsManagment/pluginView.ejs?plugin=${pluginName}`;
-        document.getElementById('config-filename').innerText = `plugins/${pluginName}/pluginConfig.json`;
+        document.getElementById('config-filename').innerText = plugin.configPath;
         document.getElementById('config-editor').value = JSON.stringify(plugin.config, null, 2);
 
         // Info plugin

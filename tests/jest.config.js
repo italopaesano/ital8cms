@@ -35,18 +35,18 @@ function getInactivePaths(parentDir, configFileName) {
   const inactive = [];
   for (const entry of fs.readdirSync(absoluteParent, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    let configPath = path.join(getPluginDataFolder(path.join(absoluteParent, entry.name)), configFileName);
-    if (!fs.existsSync(configPath)) {
-      configPath = path.join(absoluteParent, entry.name, defaultFileName);
-      if (!fs.existsSync(configPath)) continue;
-    }
     try {
+      let configPath = path.join(getPluginDataFolder(path.join(absoluteParent, entry.name)), configFileName);
+      if (!fs.existsSync(configPath)) {
+        configPath = path.join(absoluteParent, entry.name, defaultFileName);
+        if (!fs.existsSync(configPath)) continue;
+      }
       const config = loadJson5(configPath);
       if (!config || config.active === 0) {
         inactive.push(`/${parentDir}/${entry.name}/`);
       }
     } catch (_err) {
-      // Se il config è corrotto, non escludiamo: sarà un test fallito più chiaro
+      // Se il config o la descrizione sono corrotti, non escludiamo: sarà un test fallito più chiaro
     }
   }
   return inactive;
