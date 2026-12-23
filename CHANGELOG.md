@@ -14,6 +14,9 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.76.2 (2026-12-23): **Seguendo il README il CMS non partiva** - « Quick Start » saltava `npm run start-configure`: `npm install` + `npm start` esce con errore (misurato in una copia pulita). Aggiunto il passaggio, con l'avviso che la home risponde 404 finché non si crea `www/index.ejs`.
+  - Corretti anche: stadio del progetto (**beta**, non alpha), versioni (solo le major), ruolo 3 (`selfEditor`, non « viewer »), stato di `dbApi` (sviluppo iniziale), link all'indice della documentazione.
+
 - v3.76.1 (2026-12-23): **La skill `ital8cms-plugin-creator` descriveva male gli errori di rotta** - Diceva che senza `access` il boot fallisce e che `method` minuscolo o `func` sono ignorati in silenzio. In tutti e tre i casi il boot prosegue, la rotta non viene registrata e un warning lo segnala.
 
 - v3.76.0 (2026-12-23): **Chi cambiava il proprio username finiva su un sito inesistente** - Riprodotto nel browser: dopo il cambio, il profilo portava a `http://adminusers/login.ejs`.

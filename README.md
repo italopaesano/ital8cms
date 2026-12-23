@@ -2,7 +2,7 @@
 
 **Modular, plugin-based Content Management System** built on Node.js and Koa.js
 
-- **Version:** 0.0.1-alpha.0 (Early Alpha)
+- **Version:** Beta (`0.0.1-beta.x`, exact version in [`package.json`](./package.json))
 - **Author:** Italo Paesano (italopaesano@protonmail.com)
 - **License:** ISC
 
@@ -19,7 +19,7 @@
 - **File-based storage** - no database installation required
 - **JSON5 configuration** with comments and trailing commas support
 - **Modular theme system** with EJS templates and automatic customization injection
-- **Modern stack** - Koa v3.2.0, Node.js >=22.13
+- **Modern stack** - Koa 3, Node.js >=22.13
 - **Session-based authentication** with RBAC
 - **Bootstrap 5.3** integration
 
@@ -29,17 +29,24 @@
 # Install dependencies
 npm install
 
-# Start development server
+# First-run setup (required): config files, session keys, first user
+npm run start-configure
+
+# Start the server
 npm start
 ```
 
-Server runs on: `http://localhost:3000`
+Server runs on: `http://localhost:3000` — admin panel at `/admin`.
+
+Without the setup step the server does not start. The home page answers 404 until
+you create your own `www/index.ejs`: the `www/` folder ships empty on purpose.
 
 ## Documentation
 
 ### For Developers & AI Assistants
 
 - **[CLAUDE.md](./CLAUDE.md)** - Complete guide for AI assistants and developers (root)
+- **[docs/](./docs/README.md)** - Documentation index: guides, architecture, decision records (Italian)
 
 **[docs/archive/](./docs/archive/)** - Materiale archiviato (storico / spunto):
 
@@ -54,14 +61,16 @@ Server runs on: `http://localhost:3000`
 ## Technology Stack
 
 **Backend:**
-- Koa.js v3.2.0 (web framework)
-- EJS v7.0.2 (templating)
-- JSON5 v2.2.3 (config with comments)
-- bcryptjs v3.0.3 (authentication)
-- Bootstrap v5.3.8 (UI)
+- Koa 3 (web framework)
+- EJS 7 (templating)
+- JSON5 2 (config with comments)
+- bcryptjs 3 (authentication)
+- Bootstrap 5.3 (UI)
+
+Exact versions are in [`package.json`](./package.json).
 
 **Optional:**
-- better-sqlite3 (SQLite database via dbApi plugin)
+- SQLite, PostgreSQL or MariaDB via the `dbApi` plugin (early development, disabled by default)
 
 The `ccxt` plugin (cryptocurrency exchanges) now lives in its own repository:
 [ital8cms-plugin-ccxt](https://github.com/italopaesano/ital8cms-plugin-ccxt).
@@ -72,7 +81,7 @@ ital8cms features a sophisticated plugin system:
 
 - **Dynamic loading** with dependency resolution
 - **Inter-plugin communication** via shared objects
-- **Lifecycle hooks** (load, install, uninstall, upgrade)
+- **Lifecycle hooks** (load, install, uninstall, upgrade, shutdown)
 - **Middleware registration**
 - **Custom API routes** with automatic prefixing
 - **Page hooks** for content injection
@@ -124,13 +133,13 @@ themes/myTheme/
 - User roles: `plugins/adminUsers/userRole.json5`
 - Plugin configs: `*/pluginConfig.json5`
 
-**Optional:** SQLite database via dbApi plugin (currently disabled)
+**Optional:** a database via the `dbApi` plugin (early development, disabled by default)
 
 ## Authentication
 
 Session-based authentication with role-based access control (RBAC):
 
-- **Roles:** root (0), admin (1), editor (2), viewer (3)
+- **Roles:** root (0), admin (1), editor (2), selfEditor (3), plus custom roles (100+)
 - **Protected paths:** `/reserved`, `/private`, `/lib`
 - **Admin panel:** `/admin` (requires authentication)
 
@@ -159,12 +168,10 @@ npm start
 
 # Run tests
 npm test
-
-# Enable optional SQLite database
-# 1. Edit plugins/dbApi/pluginConfig.json5: "active": 1
-# 2. npm install better-sqlite3
-# 3. Restart server
 ```
+
+Optional database: see [`plugins/dbApi/README.it.md`](./plugins/dbApi/README.it.md)
+(early development, its API may change).
 
 ### Operating a running instance (CLI control plane)
 
@@ -202,4 +209,4 @@ ISC License - See package.json for details
 
 ---
 
-**Note:** This project is in early alpha (v0.0.1-alpha.0). APIs and architecture may change.
+**Note:** This project is in beta (`0.0.1-beta.x`). APIs and architecture may change.
