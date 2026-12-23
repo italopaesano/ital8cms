@@ -2,28 +2,29 @@
 'use strict';
 
 /**
- * Sweep del CONTRATTO DELLE ROTTE su tutti i plugin attivi.
+ * Sweep del CONTRATTO DEI PLUGIN (rotte, hook, middleware) su TUTTI i plugin
+ * presenti, attivi e disattivi.
  *
  * PERCHÉ ESISTE
  * -------------
- * CLAUDE.md descrive tre modi di sbagliare una rotta, e due sono SILENZIOSI:
+ * CLAUDE.md descrive tre modi di sbagliare una rotta:
  *
  *   • `method` minuscolo ('get')      → pluginSys.loadRoutes() non la registra
  *   • `func` invece di `handler`      → idem
- *   • `access` mancante               → errore FATALE al boot
+ *   • `access` mancante               → idem
  *
- * Nei primi due casi non c'è né errore né warning: la rotta semplicemente non
- * esiste, e la richiesta cade sul server statico restituendo HTML dove il
- * chiamante si aspetta JSON. Un difetto che si nota solo dal browser.
+ * Oggi il boot stampa un warning, ma la rotta comunque non esiste: un difetto che
+ * si nota solo leggendo il log o dal browser.
  *
  * `validateRoute()` (core/testHelpers/routeRunner.js) sa già riconoscere queste
  * forme, ma nessun test lo applicava a TUTTI i plugin: veniva usato solo dentro
  * la suite di adminCsrfProtection. Questo file colma il buco e copre, gratis,
  * anche i plugin che verranno scritti in futuro.
  *
- * NOTA SUL VALORE: al momento della scrittura lo sweep passa su 135 rotte di 22
- * plugin attivi. Non serve a trovare un difetto oggi — serve a far fallire la
- * PRIMA rotta scritta storta, invece di lasciarla sparire in silenzio.
+ * PERCHÉ ANCHE I DISATTIVI: lo sweep li saltava, e `exampleComplete` — spedito
+ * disattivo, ma indicato come esempio da copiare — è rimasto con 7 rotte su 7
+ * senza `access` e con un middleware che, una volta attivato, impediva al CMS di
+ * avviarsi. Un plugin disattivo è proprio quello che nessun altro test esegue.
  */
 
 const fs = require('fs');
@@ -36,10 +37,10 @@ const PLUGINS_ROOT = path.join(__dirname, '..', '..', 'plugins');
 const PLUGIN_SYS_SOURCE = path.join(__dirname, '..', '..', 'core', 'pluginSys.js');
 
 /**
- * Raccoglie le rotte dichiarate dai plugin ATTIVI, così come le vede pluginSys:
+ * Raccoglie le rotte dichiarate da ogni plugin, così come le vede pluginSys:
  * `plugin.getRouteArray()` invocata SENZA argomenti (vedi core/pluginSys.js).
  */
-function collectActivePluginRoutes() {
+function collectPluginRoutes() {
   const plugins = [];
 
   for (const entry of fs.readdirSync(PLUGINS_ROOT, { withFileTypes: true })) {
@@ -52,18 +53,19 @@ function collectActivePluginRoutes() {
     } catch (_) {
       continue; // nessun config vivo → plugin mai preso in carico
     }
-    if (!pluginConfig || pluginConfig.active !== 1) continue;
+    if (!pluginConfig) continue;
+    const active = pluginConfig.active === 1;
 
     let pluginModule;
     try {
       pluginModule = require(path.join(pluginDir, 'main.js'));
     } catch (error) {
-      plugins.push({ name: entry.name, loadError: error.message, routes: [] });
+      plugins.push({ name: entry.name, active, loadError: error.message, routes: [] });
       continue;
     }
 
     if (typeof pluginModule.getRouteArray !== 'function') {
-      plugins.push({ name: entry.name, routes: [], declaresRoutes: false });
+      plugins.push({ name: entry.name, active, routes: [], declaresRoutes: false, module: pluginModule });
       continue;
     }
 
@@ -71,11 +73,11 @@ function collectActivePluginRoutes() {
     try {
       routes = pluginModule.getRouteArray();
     } catch (error) {
-      plugins.push({ name: entry.name, routeArrayError: error.message, routes: [] });
+      plugins.push({ name: entry.name, active, routeArrayError: error.message, routes: [], module: pluginModule });
       continue;
     }
 
-    plugins.push({ name: entry.name, routes: Array.isArray(routes) ? routes : null, declaresRoutes: true, module: pluginModule });
+    plugins.push({ name: entry.name, active, routes: Array.isArray(routes) ? routes : null, declaresRoutes: true, module: pluginModule });
   }
 
   return plugins;
@@ -104,9 +106,9 @@ function inspectHooksContract(plugins) {
     });
 }
 
-const inspected = collectActivePluginRoutes();
+const inspected = collectPluginRoutes();
 
-describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
+describe('contratto delle rotte — sweep su tutti i plugin', () => {
   // ANTI-VACUITÀ: se la scansione si rompesse e trovasse zero plugin, tutti i
   // test sotto passerebbero senza aver guardato niente. Le soglie sono basse di
   // proposito: servono a distinguere «ho controllato» da «non ho trovato nulla»,
@@ -118,7 +120,13 @@ describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
     expect(totalRoutes).toBeGreaterThanOrEqual(50);
   });
 
-  test('il main.js di ogni plugin attivo è caricabile', () => {
+  test('lo sweep include i plugin DISATTIVI (anti-vacuità)', () => {
+    // Senza questo, ripristinare il filtro su `active` lascerebbe tutto verde.
+    const inactiveWithRoutes = inspected.filter((p) => !p.active && p.routes && p.routes.length > 0);
+    expect(inactiveWithRoutes.map((p) => p.name)).toContain('exampleComplete');
+  });
+
+  test('il main.js di ogni plugin è caricabile', () => {
     const broken = inspected.filter((p) => p.loadError).map((p) => `${p.name}: ${p.loadError}`);
     expect(broken).toEqual([]);
   });
@@ -152,7 +160,7 @@ describe('contratto delle rotte — sweep su tutti i plugin attivi', () => {
   });
 });
 
-describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
+describe('contratto di getHooksPage — sweep su tutti i plugin', () => {
   // PERCHÉ QUESTO CENSIMENTO ESISTE
   // --------------------------------
   // `pluginSys` invoca `getHooksPage()` senza argomenti e pretende una `Map`:
@@ -168,7 +176,7 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
   // Un test sul solo `mailer` avrebbe chiuso quel caso e lasciato aperta la
   // classe: il prossimo autore che legge il doc sbagliato — o un plugin
   // aggiunto fra sei mesi — ricadrebbe nello stesso punto a suite verde. Qui si
-  // verificano TUTTI i plugin attivi, e un membro nuovo entra da sé.
+  // verificano TUTTI i plugin, e un membro nuovo entra da sé.
   const hooks = inspectHooksContract(inspected);
 
   test('lo sweep ha davvero ispezionato dei plugin (anti-vacuità)', () => {
@@ -178,7 +186,7 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
     expect(hooks.length).toBeGreaterThanOrEqual(5);
   });
 
-  test('getHooksPage() restituisce una Map in ogni plugin attivo', () => {
+  test('getHooksPage() restituisce una Map in ogni plugin', () => {
     const wrong = hooks.filter((h) => !h.isMap);
 
     if (wrong.length > 0) {
@@ -199,7 +207,7 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
   test('le sezioni dichiarate sono fra quelle che hookPage() sa servire', () => {
     // Una sezione scritta storta («scripts» per «script») è silenziosa quanto il
     // tipo sbagliato: la Map è valida, la chiave non viene mai chiesta.
-    const SEZIONI_NOTE = ['head', 'header', 'body', 'footer', 'script'];
+    const SEZIONI_NOTE = ['head', 'header', 'nav', 'body', 'main', 'aside', 'footer', 'script'];
     const unknown = [];
 
     for (const h of hooks) {
@@ -215,6 +223,65 @@ describe('contratto di getHooksPage — sweep su tutti i plugin attivi', () => {
         `\n\nLe sezioni servite sono: ${SEZIONI_NOTE.join(', ')}.\n` +
         'Una chiave fuori da questo elenco non produce errori: la Map è valida e\n' +
         "l'hook semplicemente non viene mai invocato."
+      );
+    }
+  });
+});
+
+describe('contratto di getMiddlewareToAdd — sweep su tutti i plugin', () => {
+  // index.js passes every element straight to app.use(), OUTSIDE the graceful
+  // per-plugin loading: anything but a function throws "middleware must be a
+  // function!" and the whole CMS fails to boot, not just the plugin.
+  //
+  // Declared exemptions: plugins that build their middleware only after
+  // loadPlugin(), which this static sweep does not call. Allowed only for plugins
+  // shipped ACTIVE, because the real-boot tests exercise those for real.
+  const NEEDS_LOAD_PLUGIN = {
+    adminAccessControl: 'accessManager nasce in loadPlugin(); plugin essenziale, montato a ogni avvio vero',
+  };
+
+  const withMiddleware = inspected.filter((p) => p.module && typeof p.module.getMiddlewareToAdd === 'function');
+
+  test('lo sweep ha davvero ispezionato dei plugin (anti-vacuità)', () => {
+    expect(withMiddleware.length).toBeGreaterThanOrEqual(5);
+  });
+
+  test('ogni esenzione è ancora necessaria e riguarda un plugin attivo', () => {
+    for (const name of Object.keys(NEEDS_LOAD_PLUGIN)) {
+      const plugin = withMiddleware.find((p) => p.name === name);
+      expect({ name, active: plugin && plugin.active }).toEqual({ name, active: true });
+      expect(() => plugin.module.getMiddlewareToAdd({ use() {} })).toThrow();
+    }
+  });
+
+  test('getMiddlewareToAdd() restituisce un array di sole funzioni', () => {
+    const wrong = [];
+    for (const p of withMiddleware) {
+      if (NEEDS_LOAD_PLUGIN[p.name]) continue;
+      let returned;
+      try {
+        returned = p.module.getMiddlewareToAdd({ use() {} });
+      } catch (error) {
+        wrong.push(`${p.name}: throw ${error.message}`);
+        continue;
+      }
+      if (!Array.isArray(returned)) {
+        wrong.push(`${p.name}: ricevuto ${typeof returned}, atteso un array`);
+        continue;
+      }
+      returned.forEach((mw, i) => {
+        if (typeof mw === 'function') return;
+        const keys = mw && typeof mw === 'object' ? ` con chiavi { ${Object.keys(mw).join(', ')} }` : '';
+        wrong.push(`${p.name}: elemento #${i} è ${typeof mw}${keys}, attesa una funzione (ctx, next)`);
+      });
+    }
+
+    if (wrong.length > 0) {
+      throw new Error(
+        'getMiddlewareToAdd() non restituisce solo funzioni in questi plugin:\n' +
+        wrong.map((w) => `  • ${w}`).join('\n') +
+        '\n\nConseguenza: app.use() lancia e il CMS intero NON SI AVVIA.\n' +
+        'La forma giusta è `return [async (ctx, next) => { await next() }]`, senza { func }.'
       );
     }
   });
@@ -245,7 +312,7 @@ describe('contratto delle rotte — il guard riconosce le forme sbagliate', () =
     expect(validateRoute(route).join(' ')).toMatch(/handler/);
   });
 
-  test('access mancante → segnalato (al boot sarebbe fatale)', () => {
+  test('access mancante → segnalato (al boot la rotta viene scartata)', () => {
     const route = validRoute();
     delete route.access;
     expect(validateRoute(route).join(' ')).toMatch(/access/);

@@ -136,6 +136,8 @@
 
   <script src="<%= bootstrapJsUrl %>"></script>
   <script>
+    const csrfToken = '<%= csrfToken %>';
+
     async function incrementCounter() {
       const amount = parseInt(document.getElementById('increment-amount').value) || 1;
       const resultDiv = document.getElementById('result-message');
@@ -143,7 +145,7 @@
       try {
         const response = await fetch('/api/exampleComplete/increment', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
           body: JSON.stringify({ amount })
         });
 

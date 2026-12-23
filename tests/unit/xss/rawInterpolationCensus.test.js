@@ -82,7 +82,7 @@ const ESENZIONI = {
   'plugins/admin/themesInstall.js  ::  repoPrefix': 'idem',
   'plugins/adminUsers/main.js  ::  ital8Conf.pluginPagesPrefix': 'chiave di ital8Config.json5, non input utente',
   'plugins/bootstrap/main.js  ::  ital8Conf.apiPrefix': 'idem',
-  'plugins/exampleComplete/main.js  ::  pluginData.counter': 'contatore numerico del plugin di esempio',
+  'plugins/exampleComplete/main.js  ::  pluginData.counter': 'contatore numerico del plugin di esempio (la premessa è verificata in fondo al file)',
 
   // ── Nomi che vengono dal filesystem o dal codice, non da una richiesta
   'plugins/bootstrap/main.js  ::  pluginName': 'nome della cartella del plugin (path.basename(__dirname))',
@@ -346,5 +346,37 @@ describe('censimento delle interpolazioni grezze nei plugin (lato server)', () =
         );
       }
     }
+  });
+});
+
+describe('la premessa di una esenzione: il contatore di exampleComplete resta un numero', () => {
+  // The census exempts `pluginData.counter` because it is a number, but a PUBLIC
+  // route changes it: if the route accepted a string, the sum would become a
+  // concatenation and the payload would reach every page through the header hook.
+  const plugin = require('../../../plugins/exampleComplete/main.js');
+  const increment = plugin.getRouteArray().find((r) => r.path === '/increment');
+  const header = () => plugin.getHooksPage().get('header')({});
+  const post = async (body) => {
+    const ctx = { request: { body } };
+    await increment.handler(ctx);
+    return ctx;
+  };
+
+  test.each([
+    ['HTML', '<img src=x onerror=alert(1)>'],
+    ['stringa numerica', '5'],
+    ['array', ['<b>']],
+    ['null', null],
+    ['decimale', 1.5],
+  ])('amount %s → 400 e la pagina non cambia', async (_, amount) => {
+    const before = header();
+    const ctx = await post({ amount });
+    expect({ status: ctx.status, header: header() }).toEqual({ status: 400, header: before });
+  });
+
+  test('amount intero o assente → il contatore avanza', async () => {
+    const start = (await post({ amount: 0 })).body.newValue;
+    expect((await post({ amount: 2 })).body.newValue).toBe(start + 2);
+    expect((await post({})).body.newValue).toBe(start + 3);
   });
 });

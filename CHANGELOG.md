@@ -14,6 +14,13 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v3.74.0 (2026-12-23): **L'esempio da copiare impediva al CMS di avviarsi** - `exampleComplete` è indicato come riferimento completo ed è spedito disattivo: nessun test lo eseguiva. Attivandolo (misurato): boot fallito.
+  - **🐞 Boot fallito:** `getMiddlewareToAdd()` restituiva `[{ func }]`, mentre `index.js` passa ogni elemento ad `app.use()` → `middleware must be a function!`. Ora restituisce funzioni.
+  - **🐞 7 rotte su 7 senza `access`:** scartate al boot. Ora `/protected` richiede il login e il controllo lo fa il core; le altre sono pubbliche.
+  - **🔒 XSS che la correzione avrebbe aperto:** `/increment` sommava `amount` senza verificarlo e il contatore finisce non escapato nell'hook `header`. Una stringa avrebbe trasformato la somma in concatenazione, portando HTML in ogni pagina. Ora solo interi, altrimenti 400.
+  - **🐞 Due difetti minori:** `/protected` salutava `user.name`, che la sessione non ha (è `username`); la pagina demo non inviava il token CSRF, quindi il suo pulsante avrebbe ricevuto 403.
+  - **Presidio di classe:** `tests/integration/routeContract.test.js` ora censisce **anche i plugin disattivi** e verifica la forma di `getMiddlewareToAdd()` (un'esenzione dichiarata: `adminAccessControl`). `rawInterpolationCensus.test.js` verifica la premessa dell'esenzione « contatore numerico ». Quattro mutazioni provate, tutte rosse.
+
 - v3.73.0 (2026-12-23): **`CLAUDE.md` insegnava una rotta che il CMS scarta: 21 affermazioni smentite dal codice, corrette** - Audit del documento contro il codice. Sola documentazione, nessun cambiamento di comportamento.
   - **Esempi che non funzionavano:** « Creazione di nuove rotte » non dichiarava `access` (rotta non registrata); la scrittura di `userAccount.json5` non era né atomica né in coda (ora `updateJson5Serialized`); le query usavano `db.prepare().all()`, che `dbApi` non espone; `pluginSys.hookPage` senza `passData.` nei template; `passData.plugin.dbApi.db` non esiste; la rotta protetta leggeva il campo grezzo della sessione invece di `isAuthenticated(ctx)`.
   - **Fatti superati:** ordine dei priority middleware (mancavano gate canonico, header di sicurezza e i tre gate a runtime), `GET /api/adminUsers/login` e `/logout` (sono pagine, non rotte), temi e `debugMode` di default, struttura di `userAccount.json5`, sezioni degli hook, cartella dei media, formato dei log, chiavi di sessione (con i segnaposto il CMS non parte, non solo « in produzione »), versioni dello stack (ora solo le major) e del progetto (**beta**, non alpha).

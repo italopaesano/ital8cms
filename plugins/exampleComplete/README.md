@@ -32,15 +32,21 @@ exampleComplete/
 
 ### 2. Route API
 
-| Metodo | Path | Descrizione |
-|--------|------|-------------|
-| GET | `/demo` | Pagina HTML demo |
-| GET | `/info` | Info plugin (JSON) |
-| GET | `/search` | Query parameters |
-| POST | `/increment` | Body JSON |
-| POST | `/create` | Validazione |
-| GET | `/protected` | Auth required |
-| GET | `/style.css` | File statico |
+| Metodo | Path | Accesso | Descrizione |
+|--------|------|---------|-------------|
+| GET | `/demo` | pubblico | Pagina HTML demo |
+| GET | `/info` | pubblico | Info plugin (JSON) |
+| GET | `/search` | pubblico | Query parameters |
+| POST | `/increment` | pubblico | Body JSON (`amount` intero, altrimenti 400) |
+| POST | `/create` | pubblico | Validazione |
+| GET | `/protected` | utente autenticato | Il controllo lo fa il core, da `access` |
+| GET | `/style.css` | pubblico | File statico |
+
+Il campo `access` è **obbligatorio**: una rotta che non lo dichiara non viene
+registrata (warning al boot).
+
+I POST richiedono il token CSRF (plugin `csrfProtection`): `demo.ejs` mostra come
+passarlo da una pagina che non usa i partial del tema. Senza token la risposta è 403.
 
 ### 3. Page Hooks
 
@@ -52,6 +58,7 @@ exampleComplete/
 
 - Header `X-Plugin-Example`
 - Logging richieste
+- `getMiddlewareToAdd()` restituisce un array di **funzioni** Koa, non di oggetti `{ func }`
 
 ### 5. Object Sharing
 
