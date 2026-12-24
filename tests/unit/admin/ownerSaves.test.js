@@ -76,7 +76,7 @@ const adminOf = (service) => `admin${service[0].toUpperCase()}${service.slice(1)
 const FILES = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'plugins')).map((name) => {
   const main = path.join(ROOT, 'plugins', name, 'main.js');
   const store = /createConfigStore\(\{[\s\S]*?\n\}\);/.exec(fs.existsSync(main) ? fs.readFileSync(main, 'utf8') : '');
-  return [name, Object.fromEntries([...(store ? store[0] : '').matchAll(/^\s+(\w+): \{ file: '([^']+)'/gm)].map((m) => [m[1], m[2]]))];
+  return [name, Object.fromEntries([...(store ? store[0] : '').matchAll(/^\s+(\w+): \{\s*file: '([^']+)'/gm)].map((m) => [m[1], m[2]]))];
 }).filter(([, entries]) => Object.keys(entries).length > 0));
 
 let root;

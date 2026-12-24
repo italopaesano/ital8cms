@@ -53,7 +53,7 @@ Il riavvio è sicuro: i blocchi attivi vengono persistiti dallo `stateStore` di
 - **Impostazioni**: si modifica **solo** il blocco `custom` di
   `pluginConfig.json5` (sostituzione chirurgica della chiave `custom`), così
   `active`/`isInstalled`/`weight`/`dependency` e i loro commenti **restano intatti**.
-  I commenti che non è stato possibile conservare sono dichiarati nella risposta.
+  I commenti che non è stato possibile conservare compaiono fra gli avvisi della pagina.
 
 Tutte le scritture le fa `core/configStore.js`: **copia a rotazione** in
 `/data/rateLimiter/backups/` (`maxBackupsPerFile`) → scrittura **atomica** → `reload*()`.

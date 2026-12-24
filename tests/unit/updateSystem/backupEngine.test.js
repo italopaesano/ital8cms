@@ -124,6 +124,25 @@ describe('backupEngine', () => {
     expect(fs.readlinkSync(path.join(root, 'sub', 'link.txt'))).toBe('../file.txt');
   });
 
+  test('the locks of who is at work now are not in it, and do not come back', async () => {
+    for (const lock of ['.update.lock', 'ital8cms.lock']) fs.writeFileSync(path.join(root, lock), '1');
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    expect(fs.readdirSync(path.join(b.dir, 'tree')).filter((f) => f.endsWith('.lock'))).toEqual([]);
+    fs.rmSync(path.join(root, '.update.lock'));
+    fs.writeFileSync(path.join(b.dir, 'tree', '.update.lock'), '1'); // made by an older version
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.existsSync(path.join(root, '.update.lock'))).toBe(false);
+  });
+
+  test('the links of an older snapshot, written with the path of this folder, come back relative', async () => {
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    const links = path.join(b.dir, 'tree', 'sub');
+    fs.symlinkSync(path.join(root, 'file.txt'), path.join(links, 'inside.txt'));
+    fs.symlinkSync('/altrove/x', path.join(links, 'outside.txt'));
+    await backupEngine.restoreBackup(root, b.name);
+    expect(['inside.txt', 'outside.txt'].map((f) => fs.readlinkSync(path.join(root, 'sub', f)))).toEqual(['../file.txt', '/altrove/x']);
+  });
+
   // git keeps its packs read-only, and .git is the first folder to be restored: on a cloned
   // installation the restore had never worked.
   test('a read-only file does not stop the restore half way', async () => {

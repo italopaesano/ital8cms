@@ -301,9 +301,9 @@ class TrialClient {
   }
 }
 
-/** Every GET route of every plugin and every page, as the site itself declares them. */
-function everyAddress(site) {
-  const routes = JSON.parse(execFileSync(process.execPath, ['-e', `
+/** Every route of every plugin, as the site itself declares them: [{ method, path }]. */
+function declaredRoutes(site) {
+  return JSON.parse(execFileSync(process.execPath, ['-e', `
     const fs = require('fs'), path = require('path');
     const write = process.stdout.write.bind(process.stdout);
     console.log = console.warn = console.error = () => {};
@@ -313,11 +313,36 @@ function everyAddress(site) {
       if (!fs.existsSync(main)) continue;
       const plugin = require(main);
       const list = typeof plugin.getRouteArray === 'function' ? plugin.getRouteArray() : [];
-      for (const r of list) if (r.method === 'GET') found.push('/api/' + name + r.path);
+      for (const r of list) found.push({ method: r.method, path: '/api/' + name + r.path });
     }
     write(JSON.stringify(found), () => process.exit(0));
   `], { cwd: site.dir, encoding: 'utf8' }))
-    .map((r) => r.replace('/themes/:name', '/themes/defaultAdminTheme').replace(':name', 'seo').replace(':installId', 'nessuna'));
+    .map(({ method, path: p }) => ({ method, path: p.replace('/themes/:name', '/themes/defaultAdminTheme').replace(':name', 'seo').replace(':installId', 'nessuna') }));
+}
+
+// They end the process, or the session of whoever is knocking.
+const NOT_KNOCKED = /\/(restart|logout)$/;
+
+/**
+ * Knocks at every route that writes, with an empty request: most refuse it, and none may
+ * answer with a server error. `useEverything` uses the ones a person uses; this one finds
+ * the others, also those that somebody will add tomorrow.
+ *
+ * @returns {Promise<{tried: number, broken: string[]}>}
+ */
+async function knockEverywhere(site, client) {
+  const routes = declaredRoutes(site).filter(({ method, path: p }) => method !== 'GET' && !NOT_KNOCKED.test(p));
+  const broken = [];
+  for (const { method, path: p } of routes) {
+    const { status, text } = await client.request({ DEL: 'DELETE', ALL: 'POST' }[method] || method, p, { json: {} });
+    if (status >= 500) broken.push(`${method} ${p} → ${status} ${text.slice(0, 200)}`);
+  }
+  return { tried: routes.length, broken };
+}
+
+/** Every GET route of every plugin and every page. */
+function everyAddress(site) {
+  const routes = declaredRoutes(site).filter(({ method }) => method === 'GET').map((r) => r.path);
 
   const pages = listFiles(site.dir, 'plugins').concat(listFiles(site.dir, 'core/admin/webPages'))
     .filter((f) => f.endsWith('.ejs'))
@@ -415,6 +440,7 @@ module.exports = {
   createTrialSite,
   everyAddress,
   expectStarted,
+  knockEverywhere,
   listFiles,
   pluginNamesOf,
   recordedAccesses,

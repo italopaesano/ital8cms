@@ -217,11 +217,14 @@ function createConfigStore({ getFolder, entries }) {
  *
  * @param {object} ctx - Koa context
  * @param {object} result - What `save()` returned
- * @param {object} [extra] - Fields to add when the save succeeded
+ * @param {object} [extra] - Fields to add when the save succeeded. With `droppedComments`
+ *   the page shows the lost comments itself; otherwise they become warnings, which every
+ *   page shows.
  */
 function sendSaveResult(ctx, result, extra = {}) {
   if (result.ok) {
-    ctx.body = { success: true, warnings: result.warnings, ...extra };
+    const lost = 'droppedComments' in extra ? [] : (result.droppedComments || []).map(({ path: where, text }) => `Commento non conservato (${where}): ${text}`);
+    ctx.body = { success: true, warnings: [...result.warnings, ...lost], ...extra };
     return;
   }
   ctx.status = { conflict: 409, 'write-failed': 500 }[result.status] || 400;

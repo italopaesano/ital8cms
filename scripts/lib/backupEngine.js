@@ -98,7 +98,12 @@ function makeDeepFilter(withNodeModules) {
   };
 }
 
+// Dicono che un processo è al lavoro ADESSO. Dentro uno snapshot — quello di `npm run update`
+// si fa a lock già preso — tornerebbero col ripristino, e nessuno li toglierebbe più.
+const LOCKS = new Set(['.update.lock', 'ital8cms.lock']);
+
 function isExcludedTopLevel(name, { withNodeModules, includeGit }) {
+  if (LOCKS.has(name)) return true;
   if (name === BACKUP_DIRNAME) return true;              // mai copiare i backup dentro un backup
   if (!includeGit && name === '.git') return true;
   if (!withNodeModules && name === 'node_modules') return true;
@@ -278,6 +283,13 @@ async function restoreBackup(projectRoot, name) {
   const replace = (src, dest) => {
     const there = fs.lstatSync(dest, { throwIfNoEntry: false });
     if (there && !there.isDirectory()) fs.rmSync(dest, { force: true });
+    // Gli snapshot fatti fino alla v3 hanno i collegamenti col percorso assoluto di questa
+    // cartella: uno è tracciato da git, e bloccherebbe l'aggiornamento successivo.
+    const target = fs.lstatSync(src).isSymbolicLink() ? fs.readlinkSync(src) : '';
+    if (path.isAbsolute(target) && !path.relative(projectRoot, target).startsWith('..')) {
+      fs.symlinkSync(path.relative(path.dirname(dest), target), dest);
+      return false;
+    }
     // Le ultime scritture di un database SQLite stanno in file accanto. Quelli di adesso,
     // applicati al database di allora, lo rovinerebbero.
     if (dest.endsWith('.db')) for (const beside of ['-wal', '-shm', '-journal']) if (!fs.existsSync(src + beside)) fs.rmSync(dest + beside, { force: true });
@@ -286,6 +298,7 @@ async function restoreBackup(projectRoot, name) {
 
   const restored = [];
   for (const ent of fs.readdirSync(treeDir, { withFileTypes: true })) {
+    if (LOCKS.has(ent.name)) continue;
     copyEntry(path.join(treeDir, ent.name), path.join(projectRoot, ent.name), replace);
     restored.push(ent.name);
   }

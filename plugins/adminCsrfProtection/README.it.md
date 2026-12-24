@@ -6,7 +6,7 @@ GUI **admin gemella** del servizio [`csrfProtection`](../csrfProtection/README.i
 
 > 📖 Deep-dive (come comunica col servizio, propagazione hot vs riavvio, note implementative): vedi [`EXPLAIN.it.md`](./EXPLAIN.it.md).
 
-Gira nello **stesso processo** di `csrfProtection`: tira dati/azioni live via oggetto condiviso (`pluginSys.getSharedObject('csrfProtection')`) e risolve la cartella del servizio per il file di config via `pluginSys.getPlugin('csrfProtection').pathPluginFolder`. Se il servizio è presente ma disabilitato (`custom.enabled=false`), la GUI mostra un banner "disattivato".
+Gira nello **stesso processo** di `csrfProtection`: dati, azioni e configurazione passano dal suo oggetto condiviso (`pluginSys.getSharedObject('csrfProtection', 'adminCsrfProtection')`). I file del servizio non li apre. Se il servizio è presente ma disabilitato (`custom.enabled=false`), la GUI mostra un banner "disattivato".
 
 ## Le due viste (una sezione, due pagine)
 

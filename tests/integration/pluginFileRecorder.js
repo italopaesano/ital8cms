@@ -1,6 +1,7 @@
 /**
  * Preloaded with `node --require` into a REAL server (see trialSite.js): writes down
- * every access to something inside `plugins/` that is not part of the code.
+ * every access to something inside `plugins/` that is not part of the code, and every
+ * plugin that opens a file in the data folder of ANOTHER one (`foreign`).
  *
  * `plugins/<name>/` holds only code, so with the standard in force nobody has a reason to
  * look for anything else there. Listing the files afterwards would show who WRITES in the
@@ -9,7 +10,7 @@
  *
  * Environment:
  *   PLUGIN_FILES_SHIPPED  JSON file: the paths that belong to the code, relative to the root
- *   PLUGIN_FILES_LOG      where to append one JSON line per access { op, file, by }
+ *   PLUGIN_FILES_LOG      where to append one JSON line per access { op, file, by, foreign }
  */
 
 'use strict';
@@ -20,6 +21,7 @@ const { fileURLToPath } = require('url');
 
 const ROOT = process.cwd();
 const PLUGINS = path.join(ROOT, 'plugins') + path.sep;
+const DATA = path.join(ROOT, 'data') + path.sep;
 const SHIPPED = new Set(JSON.parse(fs.readFileSync(process.env.PLUGIN_FILES_SHIPPED, 'utf8')));
 const append = fs.appendFileSync;
 const seen = new Set();
@@ -46,16 +48,27 @@ function projectFrames() {
     .map((m) => `${path.relative(ROOT, m[1])}:${m[2]}`);
 }
 
+/** The plugin that is opening a file, if it is not its owner nor passes through what the owner offers. */
+function strangerTo(file, by) {
+  const owner = file.split(path.sep)[1];
+  const first = by.findIndex((frame) => frame.startsWith('plugins/'));
+  if (first < 0 || by.slice(0, first).some((frame) => frame.startsWith('core/configStore.js:'))) return null;
+  const plugin = by[first].split('/')[1];
+  return plugin === owner ? null : plugin;
+}
+
 function note(op, target) {
   if (typeof target !== 'string' && !(target instanceof URL) && !Buffer.isBuffer(target)) return;
   const full = path.resolve(target instanceof URL ? fileURLToPath(target) : String(target));
-  if (!full.startsWith(PLUGINS) || /\/node_modules(\/|$)/.test(full)) return;
+  const inData = full.startsWith(DATA);
+  if (!inData && (!full.startsWith(PLUGINS) || /\/node_modules(\/|$)/.test(full))) return;
   const file = path.relative(ROOT, full);
   if (SHIPPED.has(file)) return;
 
   const by = projectFrames();
-  if (by.length && ALLOWED_CALLERS.test(by[0])) return;
-  const line = JSON.stringify({ op, file, by: by.slice(0, 4) });
+  const foreign = inData ? strangerTo(file, by) : null;
+  if (inData ? !foreign : by.length && ALLOWED_CALLERS.test(by[0])) return;
+  const line = JSON.stringify({ op, file, by: by.slice(0, 4), foreign });
   if (seen.has(line)) return;
   seen.add(line);
   append(process.env.PLUGIN_FILES_LOG, `${line}\n`);

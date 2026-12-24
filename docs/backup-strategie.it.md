@@ -11,10 +11,13 @@ Questo documento li mette a confronto e descrive per intero quello **meno noto**
 backup che il wizard di installazione fa da solo. Per gli snapshot a comando la
 guida completa resta [`self-update.it.md`](./self-update.it.md).
 
-> **Un'altra cosa sono i `backups/` dei plugin.** Ogni volta che si salva una
-> configurazione dal pannello, il plugin che la possiede ne tiene una copia in
-> `/data/<plugin>/backups/`, e ne conserva un numero fisso. Non riguarda l'installazione: è il
-> modo di tornare al salvataggio di prima, a mano. Accanto c'è `/data/_relocation/`, il
+> **Un'altra cosa sono i `backups/` dei plugin.** Quando si salva dal pannello una
+> configurazione di `analytics`, `csrfProtection`, `rateLimiter`, `sentinel`, `seo` o
+> `urlRedirect`, il plugin tiene una copia della versione di prima in
+> `/data/<plugin>/backups/`, e ne conserva un numero fisso; per le navbar lo fa
+> `adminBootstrapNavbar`. È il modo di tornare al salvataggio precedente, a mano. **Non ce
+> l'hanno** le regole di accesso, la singola regola di `sentinel` modificata dal form, e le
+> impostazioni salvate dalla gestione plugin. Accanto c'è `/data/_relocation/`, il
 > registro dello spostamento dei file in `/data`
 > ([`self-update.it.md`](./self-update.it.md#il-primo-avvio-dopo-il-passaggio-a-data)).
 

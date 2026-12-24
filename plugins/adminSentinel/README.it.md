@@ -111,8 +111,9 @@ eventi non deve stare in memoria nemmeno qui. Vedi *Il costo della panoramica*.
 I file stanno in `/data/sentinel/` e li apre **solo `sentinel`**: il lettore
 (`plugins/sentinel/lib/dataReader.js`) è suo, come le regole, che si leggono e si
 salvano col suo `configStore`. Così questa GUI non deve sapere né dove sono né come
-sono fatti. Entrambi restano disponibili anche con `custom.enabled: false`: il log su
-disco non smette di esistere quando il filtro si spegne.
+sono fatti. Con `custom.enabled: false` i dati storici restano consultabili — il log su disco
+non smette di esistere quando il filtro si spegne — mentre le regole tornano modificabili
+dal pannello solo riaccendendolo.
 
 ### Fusione degli shard
 

@@ -658,17 +658,18 @@ Certe domande non hanno risposta in un test di una funzione: dove finiscono i fi
 sito che gira davvero? chi li cerca ancora nel posto sbagliato? Per queste c'è un sito di
 prova: `createTrialSite()` lo costruisce in una cartella temporanea dai file del repository
 (`git ls-files`, quindi mai con i file vivi di chi lancia i test), ci crea un utente col
-wizard, lo avvia, e lo **usa**: login, tutte le rotte GET, tutte le pagine, un salvataggio da
-ogni GUI.
+wizard, lo avvia, e lo **usa**: login, tutte le rotte GET, tutte le pagine, i salvataggi
+delle GUI. Alle altre rotte che scrivono **bussa** con una richiesta vuota
+(`knockEverywhere`): quasi tutte la rifiutano, nessuna deve rispondere 5xx.
 
 Con `record: true` il server parte con `pluginFileRecorder.js` precaricato, che annota ogni
-accesso a qualcosa dentro `plugins/` che non è codice, con la catena di chi l'ha chiesto. È
-il presidio dello standard `/data/<plugin>/`: una lettura rimasta indietro non trova
+accesso a qualcosa dentro `plugins/` che non è codice, e ogni plugin che apre un file di un
+altro in `/data`, con la catena di chi l'ha chiesto. È il presidio dello standard `/data/<plugin>/`: una lettura rimasta indietro non trova
 nulla, ripiega su un valore di default e tace — solo osservandola la si vede.
 
 | Test | Cosa verifica |
 |---|---|
-| `tests/integration/pluginDataFolder.test.js` | sito nuovo: nessuno scrive, legge o cerca dati in `plugins/`, da nessuna GUI |
+| `tests/integration/pluginDataFolder.test.js` | sito nuovo: nessuno scrive, legge o cerca dati in `plugins/`, e nessun plugin apre i file di un altro |
 | `tests/integration/pluginRelocation.test.js` | sito vecchio: i file si spostano, gli utenti entrano, nulla si perde |
 | `tests/integration/updateSystem/wayBack.test.js` | ritorno a una versione che non conosce `/data` |
 

@@ -26,7 +26,7 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
   - **Impostazioni sparite:** `dataPath` (`analytics`, `sentinel`, `exampleComplete`) e `SQLitePath` (`dbApi`). Se puntavano fuori dal progetto, i file vengono copiati e gli originali restano.
   - **🐞 Difetti trovati per strada e corretti:**
     - `npm run restore --latest` poteva scegliere uno snapshot interrotto a metà, e un database SQLite ripristinato restava accanto alle ultime scritture di un altro momento, che lo rovinano.
-    - `npm run restore` non era **mai** riuscito su un'installazione clonata con git: si fermava sui file di sola lettura di `.git`. E avrebbe bloccato l'aggiornamento successivo, perché riscriveva un collegamento tracciato da git.
+    - `npm run restore` non era **mai** riuscito su un'installazione clonata con git: si fermava sui file di sola lettura di `.git`. E avrebbe bloccato l'aggiornamento successivo: riscriveva un collegamento tracciato da git, e rimetteva il blocco `.update.lock` preso mentre si faceva la copia.
     - `dbApi` con PostgreSQL metteva le tabelle di tutti i plugin nello schema `public`, invece che ognuna nel suo. Chi lo usava le sposta con `ALTER TABLE public.<tabella> SET SCHEMA "<plugin>"`.
     - Il form delle impostazioni di `analytics` rifiutava ogni salvataggio; le regole distribuite di `sentinel` non si potevano salvare dal pannello, e il messaggio di conferma del suo editor non si vedeva.
     - Un file di regole illeggibile azzerava le regole in vigore di `rateLimiter` e `urlRedirect`; ora restano quelle di prima.

@@ -40,10 +40,11 @@ const {
   isRoleIdAbsent,
 } = require('../../roleManagement');
 
-const PLUGIN_DIR = path.join(__dirname, '..', '..');
+// Where the accounts of whoever runs the tests really are.
+const DATA_DIR = require('../../../../core/pluginDataFolder')(path.join(__dirname, '..', '..'));
 const DATA_FILES = [
-  path.join(PLUGIN_DIR, 'userRole.json5'),
-  path.join(PLUGIN_DIR, 'userAccount.json5'),
+  path.join(DATA_DIR, 'userRole.json5'),
+  path.join(DATA_DIR, 'userAccount.json5'),
 ];
 
 const digest = (file) => (fs.existsSync(file)

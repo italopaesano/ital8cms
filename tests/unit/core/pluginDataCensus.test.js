@@ -165,7 +165,7 @@ function foreignAccesses() {
     // A path that walks out of its own folder. `require('../../other/lib/x')` is code,
     // and stays legitimate.
     for (const other of pluginNames.filter((n) => n !== plugin)) {
-      const walks = new RegExp(`(['"\`/]\\.\\./${other}(['"\`/])|['"\`]\\.\\.['"\`]\\s*,\\s*['"\`]${other}['"\`]|plugins/${other}/|['"\`]plugins['"\`]\\s*,\\s*['"\`]${other}['"\`])`, 'g');
+      const walks = new RegExp(`(['"\`/]\\.\\./${other}(['"\`/])|['"\`]\\.\\.['"\`]\\s*,\\s*['"\`]${other}['"\`]|(plugins|data)/${other}/|['"\`](plugins|data)['"\`]\\s*,\\s*['"\`]${other}['"\`])`, 'g');
       for (const m of code.matchAll(walks)) {
         if (!/\brequire\([^)]*$/.test(code.slice(Math.max(0, m.index - 80), m.index + 1))) found.push(m.index);
       }
@@ -237,7 +237,7 @@ const DOC_EXEMPTIONS = {
 
 function oldPlacesInDocuments() {
   const oldPlace = new RegExp(`plugins/[\\w<>{}*]+/(${[...LIVE_NAMES, 'data'].map((n) => n.replace('.', '\\.')).join('|')})(?![\\w.])`);
-  return execFileSync('git', ['ls-files', '*.md'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((rel) => rel && !HISTORY.test(rel))
+  return execFileSync('git', ['ls-files', '*.md', '*.ejs', '*.default.json5'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((rel) => rel && !HISTORY.test(rel))
     .flatMap((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n').map((text, i) => ({ rel, line: i + 1, text: text.trim() })))
     .filter(({ text }) => oldPlace.test(text));
 }
@@ -291,7 +291,7 @@ describe('plugin data census', () => {
     // a refused value is reported as saved. tests/unit/sharedAsyncCensus.test.js cannot
     // see it, because the function lives inside the store.
     const offenders = files.flatMap(({ rel, lines }) => lines.map((text, i) => ({ rel, line: i + 1, text: text.trim() })))
-      .filter(({ text }) => /(configStore|serviceConfig\(\)|[cC]onfig)\.save\(/.test(text) && !/\b(await|return)\b/.test(text));
+      .filter(({ text }) => /([sS]tore|serviceConfig\(\)|[cC]onfig)\.save\(/.test(text) && !/\b(await|return)\b/.test(text));
     judge('Saves that nobody waits for:', offenders, {}, 'Put `await` (or `return`) in front of the call.');
   });
 

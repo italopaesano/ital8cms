@@ -130,7 +130,8 @@ module.exports = {
         },
         handler: async (ctx) => {
           // Rileggi configurazione e regole
-          this._reload();
+          this._reloadConfig();
+          this._reloadPageRules();
 
           // Rigenera file
           const report = this._generateFiles();

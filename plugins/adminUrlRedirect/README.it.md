@@ -6,7 +6,7 @@ GUI **admin gemella** del servizio [`urlRedirect`](../urlRedirect/README.it.md):
 
 > 📖 Deep-dive (coordinamento fra le due viste, commenti persi, contatori orfani, perché il reload è obbligatorio): vedi [`EXPLAIN.it.md`](./EXPLAIN.it.md).
 
-Gira nello **stesso processo** di `urlRedirect`: tira dati, validazione e azioni via oggetto condiviso (`pluginSys.getSharedObject('urlRedirect')`) e risolve la cartella del servizio per i suoi `.json5` via `pluginSys.getPlugin('urlRedirect').pathPluginFolder`. Se il servizio è assente o disattivato la GUI mostra un banner « disattivato » e le route che scrivono rispondono **409** invece di esplodere.
+Gira nello **stesso processo** di `urlRedirect`: dati, validazione, azioni e configurazioni passano dal suo oggetto condiviso (`pluginSys.getSharedObject('urlRedirect', 'adminUrlRedirect')`). I file del servizio non li apre. Se il servizio è assente o disattivato la GUI mostra un banner « disattivato » e le route che scrivono rispondono **409** invece di esplodere.
 
 ## Le tre viste (una sezione, tre pagine)
 

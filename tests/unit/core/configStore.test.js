@@ -126,6 +126,16 @@ describe('save — what is accepted', () => {
     expect(calls).toEqual(['config']);
   });
 
+  test('a comment that could not be kept is told to the page, once', async () => {
+    fs.writeFileSync(file('pluginConfig.json5'), '{\n  "custom": {\n    "list": [\n      1, // perché uno\n      2,\n    ],\n  },\n}\n');
+    const answer = (result, extra) => { const ctx = {}; createConfigStore.sendSaveResult(ctx, result, extra); return ctx.body; };
+    const result = await store.save('config', '{ "limit": 1, "list": [1, 2, 3] }');
+    expect(result.ok).toBe(true);
+    expect(answer(result).warnings).toEqual([expect.stringContaining('perché uno')]);
+    // The page that shows them by itself does not get them twice.
+    expect(answer(result, { droppedComments: result.droppedComments }).warnings).toEqual([]);
+  });
+
   test('old copies are pruned, per file', async () => {
     for (let i = 0; i < 4; i += 1) {
       await store.save('rules', `{ "rules": [${i}] }`, { maxBackups: 2 });

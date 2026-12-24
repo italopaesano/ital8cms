@@ -36,9 +36,10 @@ plugin resta snello e senza UI, il twin possiede la GUI
 Una sola sezione admin: **`dbApiManagement`**, servita via symlink su
 `/admin/dbApiManagement/`.
 
-**Dipende da `dbApi`** (`dependency: { "dbApi": "^2.0.0" }`), ne risolve la
-cartella con `pluginSys.getPlugin('dbApi').pathPluginFolder` per leggerne il
-config, e ne ottiene i dati vivi con `pluginSys.getSharedObject('dbApi')`.
+**Dipende da `dbApi`** (`dependency: { "dbApi": "^2.0.0" }`), e ne ottiene dati vivi e
+configurazione dall'oggetto condiviso: `dbApi` dovrà offrirgli un `configStore`
+(`core/configStore.js`). I suoi file non li apre
+([`plugin-data-folder.it.md`](../../docs/decisions/plugin-data-folder.it.md), regola 5).
 
 ### Perché `dbApi` resta utilizzabile senza di lui
 
@@ -122,8 +123,7 @@ Tre vincoli, tutti già convenzioni del progetto:
 1. **Validazione lato server prima di ogni salvataggio**, riusando i moduli di
    `dbApi` e non una copia: `spaceResolver.ENGINES` per il motore,
    `engineGate.validateDeclaration` per le dichiarazioni.
-2. **Scrittura atomica + backup** — `core/safeConfigWrite.js`, che esiste
-   esattamente per questo.
+2. **Scrittura atomica + backup** — le fa il `configStore` di `dbApi`.
 3. **Scrittura chirurgica, non riserializzazione.** `core/setJson5Key.js` /
    `editJson5.js`: il `pluginConfig.default.json5` di `dbApi` è **fittamente
    commentato** (quasi cento righe, con i due blocchi dei motori-server

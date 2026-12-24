@@ -16,7 +16,8 @@ const { createCtxMock, runRoute } = require('../../../../core/testHelpers');
 
 const ROOT = path.join(__dirname, '../../../..');
 let base;
-let folder;
+let code;   // where the plugin is
+let folder; // where its files are
 let service;
 let admin;
 
@@ -27,8 +28,10 @@ const rulesText = () => fs.readFileSync(path.join(folder, 'sentinelRules.json5')
 
 async function start({ enabled = true } = {}) {
   base = fs.mkdtempSync(path.join(os.tmpdir(), 'ital8-adminSentinel-'));
-  folder = path.join(base, 'plugins', 'sentinel');
-  fs.mkdirSync(folder, { recursive: true });
+  code = path.join(base, 'plugins', 'sentinel');
+  folder = path.join(base, 'data', 'sentinel');
+  for (const dir of [code, folder]) fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'plugins/sentinel/pluginDescription.json5'), path.join(code, 'pluginDescription.json5'));
   for (const name of ['pluginConfig', 'sentinelRules']) {
     fs.copyFileSync(path.join(ROOT, 'plugins/sentinel', `${name}.default.json5`), path.join(folder, `${name}.json5`));
   }
@@ -41,12 +44,12 @@ async function start({ enabled = true } = {}) {
   jest.resetModules();
   service = require('../../../sentinel/main.js');
   admin = require('../../main.js');
-  await service.loadPlugin({ getSharedObject: () => null }, folder);
+  await service.loadPlugin({ getSharedObject: () => null }, code);
   await admin.loadPlugin({ getSharedObject: (name, caller) => service.getObjectToShareToOthersPlugin(caller) });
 }
 
 afterEach(async () => {
-  await service.shutdownPlugin({}, folder, { reason: 'test' });
+  await service.shutdownPlugin({}, code, { reason: 'test' });
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -82,11 +85,23 @@ test('an unknown placeholder is refused and named', async () => {
   expect(rulesText()).toBe(before);
 });
 
-test('switched off by its own config: history and rules stay readable, nobody else sees it', async () => {
+/** What sentinel had written in its folder, one event. */
+const writeEvent = () => fs.writeFileSync(path.join(folder, `sentinel-${new Date().toLocaleDateString('sv')}.jsonl`),
+  `${JSON.stringify({ timestamp: new Date().toISOString(), path: '/wp-login.php', method: 'GET', ruleName: 'wp-probe' })}\n`);
+
+test('the panel reads the events from the folder where sentinel writes them', async () => {
+  await start();
+  writeEvent();
+  expect((await get('/events')).body.events).toEqual([expect.objectContaining({ path: '/wp-login.php' })]);
+});
+
+test('switched off by its own config: the history stays readable, the rules do not, nobody else sees it', async () => {
   await start({ enabled: false });
   expect(service.getObjectToShareToOthersPlugin('rateLimiter')).toBeNull();
   expect(Object.keys(service.getObjectToShareToOthersPlugin('adminSentinel')).sort()).toEqual(['configStore', 'dataReader']);
-  expect((await get('/events')).body).toMatchObject({ enabled: false, events: [] });
+  writeEvent();
+  expect((await get('/events')).body).toMatchObject({ enabled: false, events: [expect.objectContaining({ path: '/wp-login.php' })] });
+  expect((await get('/rules/raw')).body).toMatchObject({ enabled: false, content: '' });
   expect((await get('/status')).body.enabled).toBe(false);
   expect((await post('/rules/save', { content: '{ rules: [] }' })).status).toBe(503);
 });

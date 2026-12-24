@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  TrialClient, createTrialSite, everyAddress, expectStarted, listFiles, pluginNamesOf,
+  TrialClient, createTrialSite, everyAddress, expectStarted, knockEverywhere, listFiles, pluginNamesOf,
   recordedAccesses, removeTrialSite, startTrialSite, strangersInPlugins, useEverything,
 } = require('./trialSite');
 
@@ -21,6 +21,12 @@ const OPTIONAL_CODE = /^plugins\/[^/]+\/(package\.json|webPages|migrations(\/.*)
 
 const KNOWN_500 = {
   '/pluginPages/exampleComplete/demo.ejs': 'a template rendered by its own route, /api/exampleComplete/demo, which passes the variables it needs',
+};
+
+// Approved exceptions to « no plugin opens the files of another » (rule 5).
+const OPENS_OTHERS = {
+  admin: 'activates and configures plugins, and installs them',
+  dbApi: 'reads `dbEngines` of the plugin that asks for a database, and is a guest in its folder',
 };
 
 /** Throws with the whole list: `toEqual([])` would show a few lines of it. */
@@ -33,6 +39,7 @@ describe('a site whose plugins follow the standard', () => {
   let loggedIn;
   let refused;
   let broken;
+  let knocked;
 
   beforeAll(async () => {
     jest.spyOn(console, 'log').mockImplementation(() => {}); // saveJson5 names every file it writes
@@ -43,7 +50,7 @@ describe('a site whose plugins follow the standard', () => {
     const client = new TrialClient(site);
     loggedIn = await client.login();
     refused = await useEverything(site, client);
-    broken = [];
+    ({ tried: knocked, broken } = await knockEverywhere(site, client));
     for (const address of everyAddress(site)) {
       const { status, text } = await client.get(address);
       if (status >= 500 && !(address in KNOWN_500)) broken.push(`${address} → ${status} ${text.slice(0, 200)}`);
@@ -59,6 +66,7 @@ describe('a site whose plugins follow the standard', () => {
   test('it works: the root user of the wizard gets in, and everything can be saved', () => {
     expect(loggedIn).toBe(true);
     expectNone('Steps refused by the site:', refused);
+    expect(knocked).toBeGreaterThan(60);
     expectNone('Addresses that answer with a server error:', broken);
   });
 
@@ -67,12 +75,21 @@ describe('a site whose plugins follow the standard', () => {
   });
 
   test('nobody looks in plugins/ for something that is not code', () => {
-    const accesses = recordedAccesses(site);
+    const accesses = recordedAccesses(site).filter(({ foreign }) => !foreign);
     // The optional pieces of code are always looked for: without them the recorder is off.
     expect(accesses.filter(({ file }) => OPTIONAL_CODE.test(file)).length).toBeGreaterThan(20);
     expectNone('Live files looked for in the code folders:', accesses
       .filter(({ file }) => !OPTIONAL_CODE.test(file))
       .map(({ op, file, by }) => `${op} ${file}\n      ${by.join(' ← ')}`));
+  });
+
+  test('no plugin opens the files of another one', () => {
+    const accesses = recordedAccesses(site).filter(({ foreign }) => foreign);
+    // The exceptions are really there: without them the recorder would be off.
+    expect([...new Set(accesses.map(({ foreign }) => foreign))]).toEqual(expect.arrayContaining(Object.keys(OPENS_OTHERS)));
+    expectNone('Files opened by a plugin that does not own them:', accesses
+      .filter(({ foreign }) => !(foreign in OPENS_OTHERS))
+      .map(({ op, file, by, foreign }) => `${foreign}: ${op} ${file}\n      ${by.join(' ← ')}`));
   });
 
   test('every configuration has its live copy in the data folder of its plugin, and only there', () => {
