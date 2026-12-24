@@ -19,6 +19,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 
+const LEGACY_PATHS = require('../../core/legacyPluginDataPaths');
 const editJson5 = require('../../core/editJson5');
 const removeJson5Key = require('../../core/removeJson5Key');
 const setJson5Key = require('../../core/setJson5Key');
@@ -27,6 +28,8 @@ const { reservePort } = require('./reservePort');
 const PROJECT_ROOT = path.join(__dirname, '..', '..');
 const RECORDER = path.join(__dirname, 'pluginFileRecorder.js');
 const ROOT_USER = { username: 'trialRoot', email: 'root@example.com', password: 'Trialroot1' };
+// Created from the panel, with a custom role that gives access to nothing.
+const LIMITED_USER = { username: 'limitato', email: 'limitato@example.com', password: 'Limitato1' };
 const GUEST = 'trialGuest';
 
 // ── Building it ──────────────────────────────────────────────────────────────
@@ -37,12 +40,20 @@ function pluginNamesOf(dir) {
   return fs.readdirSync(plugins).filter((n) => fs.existsSync(path.join(plugins, n, 'pluginDescription.json5')));
 }
 
-/** Adds or removes `usesDataFolder`, for the given plugins or for all of them. */
+/**
+ * Makes the plugins follow the standard or, with `false`, turns them into those of an old
+ * version: no flag, and the setting that says where their data are.
+ */
 async function setDataFolderFlag(dir, value, names = pluginNamesOf(dir)) {
   for (const name of names) {
-    const file = path.join(dir, 'plugins', name, 'pluginDescription.json5');
-    await removeJson5Key(file, 'usesDataFolder');
-    if (value) await setJson5Key(file, 'usesDataFolder', true);
+    const description = path.join(dir, 'plugins', name, 'pluginDescription.json5');
+    const config = path.join(dir, 'plugins', name, 'pluginConfig.default.json5');
+    await removeJson5Key(description, 'usesDataFolder');
+    if (value) await setJson5Key(description, 'usesDataFolder', true);
+    for (const { setting, from } of (LEGACY_PATHS[name] || []).filter((rule) => rule.setting)) {
+      await removeJson5Key(config, ['custom', setting]);
+      if (!value) await setJson5Key(config, ['custom', setting], `./${from}`);
+    }
   }
 }
 
@@ -127,6 +138,16 @@ async function createTrialSite({ usesDataFolder }) {
   return site;
 }
 
+/** A copy of a site that is not running, on a port of its own. */
+async function copyTrialSite(site) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ital8trial-'));
+  const copy = { ...site, base, dir: path.join(base, 'site'), port: await reservePort() };
+  fs.cpSync(site.dir, copy.dir, { recursive: true, verbatimSymlinks: true });
+  fs.writeFileSync(path.join(base, 'shipped.json'), JSON.stringify(site.shipped));
+  await editJson5(path.join(copy.dir, 'ital8Config.json5'), 'httpPort', copy.port);
+  return copy;
+}
+
 /** Paths relative to the site, sorted; dependencies and symlinks excluded. */
 function listFiles(dir, inside, { folders = false } = {}) {
   const found = [];
@@ -153,6 +174,13 @@ function strangersInPlugins(site) {
 }
 
 // ── Running it ───────────────────────────────────────────────────────────────
+
+const running = new Set();
+
+/** Stops every site still running. */
+async function stopTrialSites() {
+  await Promise.all([...running].map((run) => run.stop()));
+}
 
 /**
  * Starts `node index.js` in the site and waits until it listens, or exits.
@@ -194,6 +222,9 @@ function startTrialSite(site, { record = false, nodeArgs = [], env = {} } = {}) 
       return result;
     },
   };
+
+  running.add(run);
+  closed.then(() => running.delete(run));
 
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(run), 45000);
@@ -319,8 +350,7 @@ async function useEverything(site, client) {
 
   // Users, roles, permissions
   await step('create a role', client.post('/api/adminUsers/createCustomRole', { name: 'redattore', description: 'di prova' }));
-  const limited = { username: 'limitato', email: 'limitato@example.com', password: 'Limitato1', roleIds: [100] };
-  await step('create a user', client.post('/api/adminUsers/usertUser', { ...limited, isNewUser: true }));
+  await step('create a user', client.post('/api/adminUsers/usertUser', { ...LIMITED_USER, roleIds: [100], isNewUser: true }));
   await step('change own profile', client.post('/api/adminUsers/updateUserProfile', { newEmail: 'nuova@example.com', currentPassword: ROOT_USER.password }));
   await step('save access rules', client.post('/api/adminAccessControl/rules', {
     jsonContent: (await client.get('/api/adminAccessControl/rules-json')).data?.data,
@@ -378,8 +408,10 @@ function removeTrialSite(site) {
 
 module.exports = {
   GUEST,
+  LIMITED_USER,
   ROOT_USER,
   TrialClient,
+  copyTrialSite,
   createTrialSite,
   everyAddress,
   expectStarted,
@@ -389,6 +421,7 @@ module.exports = {
   removeTrialSite,
   setDataFolderFlag,
   startTrialSite,
+  stopTrialSites,
   strangersInPlugins,
   useEverything,
 };

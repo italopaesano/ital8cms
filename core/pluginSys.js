@@ -103,6 +103,7 @@ class pluginSys{
   #reservedRoutePaths = new Set();// path completi delle rotte che appartengono alla superficie riservata (popolato da loadRoutes)
   #ital8Conf = null;// configurazione principale del sistema (per whitelist funzioni globali)
   #pluginStates = new Map();// stato runtime per plugin: 'available'|'disabled'|'incomplete'|'installed' (+ reason/detail)
+  #blockedPlugins = new Set();// plugins with two different copies of their configuration (set by index.js)
   #pluginsRootPath = null;// cartella da cui si risolvono i plugin (default: <progetto>/plugins)
 
   /**
@@ -421,6 +422,10 @@ class pluginSys{
     const candidateConfigs = new Map();    // nome → pluginConfig (vivo)
 
     for( const nameFile of Afiles ){
+      if (this.#blockedPlugins.has(nameFile)) {
+        this.#pluginStates.set(nameFile, { state: 'incomplete', reason: 'two-copies' });
+        continue;
+      }
       let pluginConfig;
       let descriptorPath;
       try {
@@ -666,6 +671,7 @@ class pluginSys{
       case 'dep-version': return `dipendenza "${d.dep}" incompatibile (richiesta ${d.range}, presente ${d.version})`;
       case 'dep-incomplete': return `dipende da "${d.dep}" che non è disponibile`;
       case 'circular': return 'dipendenza circolare';
+      case 'two-copies': return 'due copie diverse della sua configurazione, in plugins/ e in /data/: vedi il box [RELOCATE]';
       case 'load-error': return `errore durante il caricamento: ${(st && st.detail) || 'vedi log'}`;
       default: return st.reason || 'motivo sconosciuto';
     }
@@ -893,6 +899,17 @@ class pluginSys{
    */
   setReservedGate(reservedGate) {
     this.#reservedGate = reservedGate;
+  }
+
+  /**
+   * Plugins that must not start: core/relocatePluginData.js found two different copies of
+   * their configuration, and loading either one would be a choice nobody has made.
+   * To be called before initialize().
+   *
+   * @param {string[]} names
+   */
+  setBlockedPlugins(names) {
+    this.#blockedPlugins = new Set(names);
   }
 
   /**

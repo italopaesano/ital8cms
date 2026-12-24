@@ -146,8 +146,8 @@ descrittore si legge a ogni chiamata, senza cache.
 ## 5. Cosa si sposta
 
 Per **ogni** plugin, senza elencarlo: i `x.json5` che hanno un `x.default.json5`, le
-copie `*.backup-v*` lasciate dalle migrazioni del CMS, e `scripts/initState.json5`, che
-va al primo livello.
+copie `*.backup-v*` lasciate dalle migrazioni del CMS, la cartella `backups/`, e
+`scripts/initState.json5`, che va al primo livello.
 
 In più, dichiarati uno per uno (N4):
 
@@ -160,7 +160,6 @@ In più, dichiarati uno per uno (N4):
 | `urlRedirect` | `redirectHitCount.json5` | invariato |
 | `mailer` | `mailerQueue.json5`, `mailerLog.json5`, `mailerFakeOutbox.json5` | invariati |
 | `admin` | `pluginInstallLog.json5`, `themeInstallLog.json5` | invariati |
-| `adminAnalytics`, `adminBootstrapNavbar`, `adminCsrfProtection`, `adminRateLimiter`, `adminSentinel`, `adminSeo`, `adminUrlRedirect` | `backups/` | invariato |
 | `exampleComplete` | contenuto di `data/` | primo livello |
 | `dbApi` | `/data/dbApi/<plugin>/` *(già fuori dal plugin)*, con i file `-wal` e `-shm` | `/data/<plugin>/dbApi/` |
 
@@ -403,7 +402,8 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 1 | chiusa | `il core chiede dove sono i file di un plugin` | nessuna verifica esistente modificata; gli 8 rilievi della rilettura sono corretti in `802321c` |
 | 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea; i 7 rilievi della rilettura sono corretti in `il censimento guardava i nomi delle variabili` |
 | 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; rilettura in corso |
-| 4-10 | non iniziata | — | |
+| 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 19 mutazioni rosse; rilettura in corso |
+| 5-10 | non iniziata | — | |
 
 ---
 

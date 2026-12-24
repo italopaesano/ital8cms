@@ -119,6 +119,7 @@ function sentinelConfigPath() {
 
 const materializeFromDefault = require('./core/materializeFromDefault');
 const materializeMissingConfigs = require('./core/materializeMissingConfigs');
+const relocatePluginData = require('./core/relocatePluginData');
 const reconcileSchemaVersions = require('./core/reconcileSchemaVersions');
 const { reportPendingMigrations } = require('./core/migrationRunner');
 const ensureThemesInstalled = require('./core/ensureThemesInstalled');
@@ -313,6 +314,14 @@ async function startApp() {
     path.join(__dirname, 'core/admin/adminConfig.json5'),
   );
 
+  // ── The live files of the plugins go to /data/<plugin>/ ─────────────────────
+  // BEFORE creating the missing configs: seen from the new place, a userAccount.json5
+  // that has not been moved yet is missing, and it would be born again, empty. And
+  // after the single-instance lock, taken above: two processes never move the same
+  // files. It never throws: if a move is impossible the CMS runs from the old place.
+  // See core/relocatePluginData.js.
+  const relocation = await relocatePluginData(__dirname);
+
   // ── Materializzazione dei config di plugin/temi dai loro .default ──────────
   // Clone fresco o post-reset: i x.json5 vivi mancanti vengono rigenerati dai
   // rispettivi x.default.json5 PRIMA che pluginSys/themeSys leggano i config
@@ -387,6 +396,10 @@ async function startApp() {
   // Iniettato PRIMA di initialize() cosi le rotte registrate lo trovano gia
   // disponibile. Vedi core/priorityMiddlewares/runtimeGate.js.
   pluginSys.setReservedGate(reservedGate);
+
+  // Two different copies of the same configuration: until somebody chooses, the plugin
+  // does not start (the [RELOCATE] box says how).
+  pluginSys.setBlockedPlugins([...relocation.blocked.keys()]);
 
   // Carica/installa/aggiorna i plugin risolvendo le dipendenze. await: i lifecycle hook
   // dei plugin (loadPlugin/installPlugin/upgradePlugin) possono essere async → questo
