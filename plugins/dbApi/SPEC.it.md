@@ -258,30 +258,33 @@ che questo renda lo spazio una finzione.
 
 ### Dove stanno i file, su SQLite
 
-**Fuori dalla cartella del plugin**, sotto una `/data/` nella radice del progetto:
+**Accanto agli altri dati del plugin che lo chiede**, in una sottocartella col nome di
+`dbApi`:
 
 ```
-/data/<sottosistema>/<plugin>/<file>
-         │              │
-         │              └── il plugin PROPRIETARIO dei dati: due plugin non si sovrappongono
-         └── il SOTTOSISTEMA che gestisce quello spazio: due sottosistemi non si contendono un nome
+/data/<plugin>/dbApi/<plugin>.db
+        │        │
+        │        └── chi la scrive: il solo caso in cui un plugin scrive nella cartella di un altro
+        └── il plugin PROPRIETARIO dei dati
 
-/data/dbApi/analytics/analytics.db
-/data/dbApi/seo/seo.db
+/data/analytics/dbApi/analytics.db
+/data/seo/dbApi/seo.db
 ```
 
-Il primo livello è `dbApi` perché è il sottosistema che possiede quei file. La
-scelta è **in previsione** del secondo sottosistema già in programma —
-`/data/settings/<plugin>/<file>.json5` — registrato in [`TODO.md`](../../TODO.md)
-§2 come cantiere separato.
+I dati sono del plugin che ospita la sottocartella, non di `dbApi`: rimuovere `dbApi` non
+cancella i database degli altri, e salvare o spostare i dati di un plugin riguarda una
+cartella sola. → [`plugin-data-folder.it.md`](../../docs/decisions/plugin-data-folder.it.md),
+regola 6. *(Fino alla v3 il primo livello era `dbApi` e la radice si sceglieva con
+`SQLitePath`: le installazioni esistenti vengono spostate al primo avvio.)*
 
 **Il gate di scrivibilità si sonda UNA volta sola.** Decisione del maintainer:
-`dbApi` dichiara `/data/dbApi/` con `getWritablePaths(pluginSys, pathPluginFolder)`
+`dbApi` dichiara `/data`, la radice di tutti gli spazi, con
+`getWritablePaths(pluginSys, pathPluginFolder)`
 e il boot la verifica **una volta**, non una per plugin consumatore. Se non è
 scrivibile (FS read-only, sandbox systemd senza `ReadWritePaths=`, permessi, disco
 pieno), `dbApi` è saltato in modo graceful con un box `[STORAGE]` e i plugin che
-dipendono da lui cascata a `incomplete`. Il path va risolto **offline dal config**,
-perché il gate gira **prima** di `loadPlugin`. Riferimento reale: `analytics`.
+dipendono da lui cascata a `incomplete`. Il path va risolto **offline**, perché
+il gate gira **prima** di `loadPlugin`. Riferimento reale: `analytics`.
 
 ### Chi crea lo spazio, e quando
 

@@ -143,7 +143,7 @@ This plugin follows the **strongly recommended** `webPages/` directory conventio
 ```
 plugins/adminUsers/
 ├── main.js                    # Plugin logic
-├── pluginConfig.json5         # Configuration
+├── pluginConfig.default.json5 # Configuration to start from
 ├── pluginDescription.json5    # Metadata
 ├── webPages/                  # ⭐ Templates directory (RECOMMENDED)
 │   ├── login.ejs              # Login page template
@@ -156,11 +156,18 @@ plugins/adminUsers/
 │   │   └── userDelete.ejs
 │   └── rolesManagment/        # Admin section (symlinked to /core/admin/webPages/)
 │       └── index.ejs
-├── userAccount.json5          # User data storage
-├── userRole.json5             # Role definitions
+├── userAccount.default.json5  # No users: the first one is created by the wizard
+├── userRole.default.json5     # The four built-in roles
 ├── userManagement.js          # User management logic
 └── roleManagement.js          # Role management logic
+
+/data/adminUsers/              # The live files, readable only by the user running the CMS
+├── pluginConfig.json5
+├── userAccount.json5          # User data storage
+└── userRole.json5             # Role definitions
 ```
+
+No other plugin opens these files: roles are given by `getRoles()` of the shared object.
 
 ### Why webPages/ Directory?
 

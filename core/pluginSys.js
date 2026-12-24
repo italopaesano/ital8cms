@@ -8,6 +8,7 @@ const loadJson5 = require('./loadJson5');
 const saveJson5 = require('./saveJson5');
 const editJson5 = require('./editJson5');
 const setJson5Key = require('./setJson5Key');
+const getPluginDataFolder = require('./pluginDataFolder');
 const installPluginNpmDeps = require('./installPluginNpmDeps');
 const { checkNpmDeps, resolvePluginStates } = require('./pluginStateResolver');
 const resolveLoadOrder = require('./pluginLoadOrder');
@@ -102,6 +103,7 @@ class pluginSys{
   #reservedRoutePaths = new Set();// path completi delle rotte che appartengono alla superficie riservata (popolato da loadRoutes)
   #ital8Conf = null;// configurazione principale del sistema (per whitelist funzioni globali)
   #pluginStates = new Map();// stato runtime per plugin: 'available'|'disabled'|'incomplete'|'installed' (+ reason/detail)
+  #blockedPlugins = new Set();// plugins whose files are in two places, and nobody could choose (set by index.js)
   #pluginsRootPath = null;// cartella da cui si risolvono i plugin (default: <progetto>/plugins)
 
   /**
@@ -146,7 +148,10 @@ class pluginSys{
 
       try {
         //console.log(pluginConfig);
-        const pluginConfig = loadJson5(path.join(this.#pluginsRootPath, pluginName, 'pluginConfig.json5'));
+        // Il codice sta in pathPluginFolder; il descrittore vivo dove dice
+        // core/pluginDataFolder.js (`/data/<nome>/` per chi dichiara usesDataFolder).
+        const livePluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
+        const pluginConfig = loadJson5(livePluginConfigPath);
 
         // TRANSIZIONE D'INSTALLAZIONE: il plugin diventa "installed" la prima volta
         // quando isInstalled non era già 1 (clone fresco: il campo può mancare →
@@ -259,7 +264,6 @@ class pluginSys{
         const pluginDescription = loadJson5(path.join(this.#pluginsRootPath, pluginName, 'pluginDescription.json5'));
         const newVersion = pluginDescription.version;
         const oldVersion = pluginConfig.version || '0.0.0'; // mai eseguito prima → 0.0.0
-        const livePluginConfigPath = path.join(pathPluginFolder, 'pluginConfig.json5');
 
         if (!wasInstalled) {
           // Installazione fresca: allinea il segnaposto senza eseguire l'upgrade.
@@ -344,7 +348,7 @@ class pluginSys{
         // altrimenti lo aggiorna — preservando i commenti.
         if( !wasInstalled ){
           try {
-            await setJson5Key(path.join(pathPluginFolder, 'pluginConfig.json5'), 'isInstalled', 1, { afterKey: 'schemaVersion' });
+            await setJson5Key(livePluginConfigPath, 'isInstalled', 1, { afterKey: 'schemaVersion' });
           } catch (writeErr) {
             logger.warn('pluginSys', `isInstalled non persistito per ${pluginName}: ${writeErr.message}`);
           }
@@ -412,13 +416,29 @@ class pluginSys{
       }
     };
 
+    const liveDescriptorOf = (name) => path.join(getPluginDataFolder(path.join(baseDir, name)), 'pluginConfig.json5');
+
     const candidates = [];                 // plugin active:1 da valutare
     const candidateConfigs = new Map();    // nome → pluginConfig (vivo)
 
     for( const nameFile of Afiles ){
+      if (this.#blockedPlugins.has(nameFile)) {
+        this.#pluginStates.set(nameFile, { state: 'incomplete', reason: 'two-places' });
+        continue;
+      }
       let pluginConfig;
+      let descriptorPath;
       try {
-        pluginConfig = loadJson5(path.join(baseDir, nameFile, 'pluginConfig.json5'));
+        descriptorPath = liveDescriptorOf(nameFile);
+      } catch (e) {
+        // pluginDescription.json5 illeggibile: è lui a dire dove stanno i file vivi,
+        // quindi il plugin non può partire. Va detto per quello che è: « non installato,
+        // manca pluginConfig.json5 » manderebbe a cercare un file che c'è.
+        this.#pluginStates.set(nameFile, { state: 'incomplete', reason: 'load-error', detail: e && e.message });
+        continue;
+      }
+      try {
+        pluginConfig = loadJson5(descriptorPath);
       } catch (e) {
         // pluginConfig.json5 assente → 'available' (codice presente, mai preso in
         // carico); illeggibile → segnalato, comunque non bloccante.
@@ -467,7 +487,7 @@ class pluginSys{
         const cfg = candidateConfigs.get(c.name);
         if (cfg.isInstalled !== 0) {
           try {
-            await setJson5Key(path.join(baseDir, c.name, 'pluginConfig.json5'), 'isInstalled', 0, { afterKey: 'schemaVersion' });
+            await setJson5Key(liveDescriptorOf(c.name), 'isInstalled', 0, { afterKey: 'schemaVersion' });
           } catch (e) { logger.warn('pluginSys', `isInstalled non persistito per ${c.name}: ${e.message}`); }
         }
       }
@@ -504,7 +524,7 @@ class pluginSys{
       const cfg = candidateConfigs.get(name);
       if (cfg && cfg.isInstalled !== 0) {
         try {
-          await setJson5Key(path.join(baseDir, name, 'pluginConfig.json5'), 'isInstalled', 0, { afterKey: 'schemaVersion' });
+          await setJson5Key(liveDescriptorOf(name), 'isInstalled', 0, { afterKey: 'schemaVersion' });
         } catch (e) { logger.warn('pluginSys', `isInstalled non persistito per ${name}: ${e.message}`); }
       }
     };
@@ -537,6 +557,16 @@ class pluginSys{
 
     // ── BOX [WEIGHT]: i pesi che le dipendenze hanno reso impossibili ─────────
     this.#printWeightInversions(weightInversions);
+
+    // ── Plugins that still keep their files among their code ─────────────────
+    // They work, and until 1.0 nothing changes for them; from 1.0 they are not loaded
+    // (docs/decisions/plugin-data-folder.it.md, rules 9 and 13). Said here, once, to
+    // whoever can ask the author for a new version.
+    const inTheOldWay = [...this.#activePlugins.keys()].filter((name) => !getPluginDataFolder.usesDataFolder(path.join(baseDir, name)));
+    if (inTheOldWay.length > 0) {
+      logger.warn('pluginSys', `non seguono ancora lo standard /data/<plugin>/ (usesDataFolder in pluginDescription.json5): ${inTheOldWay.join(', ')}. `
+        + 'Funzionano come prima, ma dalla versione 1.0 non verranno caricati');
+    }
 
     // ── BOX DI RIEPILOGO degli stati non-installed ───────────────────────────
     this.#printPluginSummary();
@@ -651,6 +681,7 @@ class pluginSys{
       case 'dep-version': return `dipendenza "${d.dep}" incompatibile (richiesta ${d.range}, presente ${d.version})`;
       case 'dep-incomplete': return `dipende da "${d.dep}" che non è disponibile`;
       case 'circular': return 'dipendenza circolare';
+      case 'two-places': return 'i suoi file sono in due posti, plugins/ e /data/: vedi il box [RELOCATE]';
       case 'load-error': return `errore durante il caricamento: ${(st && st.detail) || 'vedi log'}`;
       default: return st.reason || 'motivo sconosciuto';
     }
@@ -677,6 +708,7 @@ class pluginSys{
       const st = this.#pluginStates.get(name);
       const why = !st ? 'assente (cartella plugin non trovata)'
         : st.state === 'disabled' ? 'disattivato (active:0)'
+        : st.state === 'available' && st.reason === 'config-error' ? `pluginConfig.json5 non leggibile: ${st.detail}`
         : st.state === 'available' ? 'non installato (pluginConfig.json5 assente)'
         : this.#describeReason(st);
       out.push(`[FATAL]    • ${name} — ${why}`);
@@ -761,6 +793,8 @@ class pluginSys{
       if (!this.#activePlugins.has(pluginName)) {
         if (isRequired) {
           // REQUIRED: Plugin mancante → CRASH STARTUP (fail-fast)
+          const descriptorPath = path.relative(path.join(__dirname, '..'),
+            path.join(getPluginDataFolder(path.join(this.#pluginsRootPath, pluginName)), 'pluginConfig.json5'));
           const errorMsg =
             `\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
             `🚨 FATAL: REQUIRED GLOBAL FUNCTION NOT AVAILABLE\n` +
@@ -770,7 +804,7 @@ class pluginSys{
             `  Status: Plugin NOT active\n\n` +
             `Description: ${config.description || 'N/A'}\n\n` +
             `Fix options:\n` +
-            `  1. Activate plugin "${pluginName}" in plugins/${pluginName}/pluginConfig.json5\n` +
+            `  1. Activate plugin "${pluginName}" in ${descriptorPath}\n` +
             `  2. Set "required": false in ital8Config.json5 (uses fallback)\n` +
             `  3. Remove "${functionName}" from globalFunctionsWhitelist\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
@@ -876,6 +910,17 @@ class pluginSys{
    */
   setReservedGate(reservedGate) {
     this.#reservedGate = reservedGate;
+  }
+
+  /**
+   * Plugins that must not start: core/relocatePluginData.js found two different copies of
+   * their configuration, or could not bring their files together. Loading what is in one
+   * place would be a choice nobody has made. To be called before initialize().
+   *
+   * @param {string[]} names
+   */
+  setBlockedPlugins(names) {
+    this.#blockedPlugins = new Set(names);
   }
 
   /**

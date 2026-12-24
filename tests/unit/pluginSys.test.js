@@ -523,6 +523,67 @@ describe('pluginSys.initialize() — boot graceful', () => {
   });
 });
 
+describe('initialize() — dove i plugin tengono i loro file (plugin-data-folder)', () => {
+  const setFlag = (root, name) => {
+    const file = path.join(root, name, 'pluginDescription.json5');
+    fs.writeFileSync(file, JSON.stringify({ ...require('json5').parse(fs.readFileSync(file, 'utf8')), usesDataFolder: true }));
+  };
+  /** Una cartella che si chiama davvero `plugins`: solo lì dentro un plugin è un plugin. */
+  const realPluginsRoot = () => {
+    const root = path.join(makePluginsRoot(), 'plugins');
+    fs.mkdirSync(root);
+    return root;
+  };
+
+  test('chi non segue lo standard funziona, e un avviso solo nomina tutti', async () => {
+    const root = realPluginsRoot();
+    for (const name of ['zzVecchioA', 'zzVecchioB', 'zzNuovo']) writePlugin(root, name);
+    setFlag(root, 'zzNuovo');
+    fs.mkdirSync(path.join(root, '../data/zzNuovo'), { recursive: true });
+    fs.renameSync(path.join(root, 'zzNuovo/pluginConfig.json5'), path.join(root, '../data/zzNuovo/pluginConfig.json5'));
+    const warn = jest.spyOn(require('../../core/logger'), 'warn').mockImplementation(() => {});
+
+    const sys = new pluginSys({}, root);
+    await sys.initialize();
+
+    for (const name of ['zzVecchioA', 'zzVecchioB', 'zzNuovo']) expect(sys.isPluginActive(name)).toBe(true);
+    const said = warn.mock.calls.map((c) => c[1]).filter((m) => m.includes('usesDataFolder'));
+    warn.mockRestore();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('zzVecchioA, zzVecchioB');
+    expect(said[0]).not.toContain('zzNuovo');
+  });
+
+  test('un plugin coi file in due posti non parte, chi ne dipende nemmeno, gli altri sì', async () => {
+    const root = realPluginsRoot();
+    writePlugin(root, 'zzDiviso');
+    writePlugin(root, 'zzDipende', { dependency: { zzDiviso: '^1.0.0' } });
+    writePlugin(root, 'zzSano');
+
+    const sys = new pluginSys({}, root);
+    sys.setBlockedPlugins(['zzDiviso']);
+    await sys.initialize();
+
+    expect(sys.getPluginState('zzDiviso')).toMatchObject({ state: 'incomplete', reason: 'two-places' });
+    expect(sys.isPluginActive('zzDipende')).toBe(false);
+    expect(sys.isPluginActive('zzSano')).toBe(true);
+  });
+
+  test('un essenziale con la configurazione illeggibile non è « assente »', async () => {
+    const root = realPluginsRoot();
+    writePlugin(root, 'zzEssenziale');
+    fs.writeFileSync(path.join(root, 'zzEssenziale/pluginConfig.json5'), '{ rotto');
+    const exit = jest.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(new pluginSys({ essentialPlugins: ['zzEssenziale'] }, root).initialize()).rejects.toThrow('exit');
+    const box = error.mock.calls.flat().join('\n');
+    exit.mockRestore();
+    error.mockRestore();
+    expect(box).toMatch(/zzEssenziale — pluginConfig\.json5 non leggibile/);
+  });
+});
+
 describe('pluginSys.initialize() — ordine di caricamento', () => {
   /** Nomi dei plugin nell'ordine in cui loadPlugin() è stato invocato. */
   const loadOrder = (logFile) => fs.readFileSync(logFile, 'utf8').trim().split('\n')

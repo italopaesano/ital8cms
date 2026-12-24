@@ -162,6 +162,8 @@ un'eventuale pagina di blocco).
 
 ## Persistenza e log
 
+In `/data/rateLimiter/`, accanto alle configurazioni vive:
+
 - **Stato attivo:** in memoria + snapshot periodico (atomico) in
   `state/activeBlocks.json5` → i blocchi sopravvivono ai riavvii. Flush anche su
   `SIGTERM`/`SIGINT`.
@@ -169,7 +171,7 @@ un'eventuale pagina di blocco).
   `logs/archive/` oltre `rotateWhenBytes`; archivi più vecchi di `retentionDays`
   cancellati automaticamente.
 
-Le directory `state/` e `logs/` sono runtime e **gitignored** (ricreate al boot).
+Le directory `state/` e `logs/` sono ricreate al boot, se mancano. Tutta `/data` è **gitignored**.
 
 ---
 

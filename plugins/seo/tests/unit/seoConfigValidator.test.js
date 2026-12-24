@@ -19,7 +19,7 @@ const {
   VALID_TWITTER_CARD_TYPES,
   VALID_ROBOTS_DIRECTIVES,
   VALID_PAGE_RULE_FIELDS,
-} = require('../../../plugins/adminSeo/lib/seoConfigValidator');
+} = require('../../lib/seoConfigValidator');
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // CONSTANTS

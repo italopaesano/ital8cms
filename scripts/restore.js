@@ -45,7 +45,12 @@ const confirm = (q) => ask(q).then((a) => /^y(es)?$/i.test(a) || /^s(i|ì)?$/i.t
 function resolveTarget() {
   const all = backupEngine.listBackups(projectRoot);
   if (all.length === 0) throw new Error('nessun backup presente (usa: npm run backup)');
-  if (flags.latest) return all[0];
+  // Senza manifest la copia si era interrotta: ripristinarla metterebbe mezza installazione.
+  if (flags.latest) {
+    const complete = all.find((backup) => backup.manifest);
+    if (!complete) throw new Error('nessuno snapshot completo in backups/ (vedi: npm run backup-list)');
+    return complete;
+  }
   const name = typeof flags.name === 'string' ? flags.name : positional[0];
   if (!name) throw new Error('specifica --latest oppure --name <nome> (vedi: npm run backup-list)');
   const found = all.find((b) => b.name === name);
@@ -113,8 +118,11 @@ async function main() {
 
   // 4) Overlay.
   try {
-    const res = backupEngine.restoreBackup(projectRoot, target.name);
+    const res = await backupEngine.restoreBackup(projectRoot, target.name);
     process.stdout.write(`✓ ripristinate ${res.restored.length} entry top-level da ${target.name}\n`);
+    if (res.setAside.length > 0) {
+      process.stdout.write(`ℹ lo snapshot tiene i file dei plugin in un altro posto (plugins/ o data/): i ${res.setAside.length} di adesso sono conservati in data/_relocation/\n`);
+    }
   } catch (err) {
     process.stderr.write(`✗ ripristino fallito: ${err.message}\n`);
     process.exit(1);

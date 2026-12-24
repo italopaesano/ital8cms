@@ -73,6 +73,7 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 // Percorso alla cartella plugins
 const PLUGINS_PATH = path.join(__dirname, '../../plugins');
@@ -93,7 +94,7 @@ function getPluginsList() {
             const stat = fs.statSync(pluginDir, { throwIfNoEntry: false });
 
             if (stat && stat.isDirectory()) {
-                const configPath = path.join(pluginDir, 'pluginConfig.json5');
+                const configPath = path.join(getPluginDataFolder(pluginDir), 'pluginConfig.json5');
                 const descriptionPath = path.join(pluginDir, 'pluginDescription.json5');
                 const mainPath = path.join(pluginDir, 'main.js');
 
@@ -163,7 +164,7 @@ function getPluginDetails(pluginName) {
             return null;
         }
 
-        const configPath = path.join(pluginDir, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(pluginDir), 'pluginConfig.json5');
         const descriptionPath = path.join(pluginDir, 'pluginDescription.json5');
         const mainPath = path.join(pluginDir, 'main.js');
 
@@ -184,6 +185,7 @@ function getPluginDetails(pluginName) {
         return {
             name: pluginName,
             path: pluginDir,
+            configPath: path.relative(path.join(PLUGINS_PATH, '..'), configPath),
             config: config,
             description: description,
             files: files,
@@ -206,7 +208,7 @@ function getPluginDetails(pluginName) {
  */
 function togglePlugin(pluginName, active) {
     try {
-        const configPath = path.join(PLUGINS_PATH, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(PLUGINS_PATH, pluginName)), 'pluginConfig.json5');
 
         if (!fs.existsSync(configPath)) {
             return {
@@ -248,7 +250,7 @@ function togglePlugin(pluginName, active) {
  */
 function updatePluginConfig(pluginName, newConfig) {
     try {
-        const configPath = path.join(PLUGINS_PATH, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(PLUGINS_PATH, pluginName)), 'pluginConfig.json5');
 
         if (!fs.existsSync(configPath)) {
             return {

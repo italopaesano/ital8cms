@@ -265,6 +265,16 @@ describe('adminUrlRedirect — Vista B: editor JSON5', () => {
     expect(req.status).toBe(302);
   });
 
+  test('la copia di sicurezza sta nella cartella del PROPRIETARIO, non in quella della GUI', async () => {
+    await runRoute(rotta('POST', '/rules'), createCtxMock({
+      body: { content: '{ "schemaVersion": 1, "redirects": [] }' },
+    }));
+    const copie = fs.readdirSync(path.join(cartellaServizio, 'backups'));
+    expect(copie).toEqual([expect.stringMatching(/^redirectMap\.json5\..*\.bak$/)]);
+    expect(fs.readFileSync(path.join(cartellaServizio, 'backups', copie[0]), 'utf8')).toContain('/vecchia');
+    expect(fs.readdirSync(cartellaAdmin)).toEqual([]);
+  });
+
   test('POST /rules rifiuta un file senza array redirects e NON lo scrive', async () => {
     const prima = fs.readFileSync(path.join(cartellaServizio, 'redirectMap.json5'), 'utf8');
 

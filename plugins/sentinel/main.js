@@ -43,6 +43,8 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
 const { resolvePathZones, resolvePatternList } = require('../../core/pathZoneResolver');
 const logger = require('../../core/logger');
 const PatternMatcher = require('../../core/patternMatcher');
@@ -53,7 +55,7 @@ const { testRequest } = require('./lib/ruleTracer');
 const { validateRules, logValidationResults } = require('./lib/ruleValidator');
 const setJson5Key = require('../../core/setJson5Key');
 const { setRuleAction: editRuleAction, replaceRule } = require('./lib/rulesFileEditor');
-const { renderDecoy, resolveDecoyPath } = require('./lib/decoyRenderer');
+const { renderDecoy, resolveDecoyPath, userDecoysFolder } = require('./lib/decoyRenderer');
 const { CanaryRegistry, findCanary } = require('./lib/canaryRegistry');
 const { SessionCoherence } = require('./lib/sessionCoherence');
 const { Tarpit } = require('./lib/tarpit');
@@ -62,12 +64,15 @@ const { AlertDispatcher } = require('./lib/alertDispatcher');
 const { SentinelLog } = require('./lib/sentinelLog');
 const { FingerprintCensus, OutcomeCensus } = require('./lib/census');
 const RuleHitCounter = require('./lib/ruleHitCounter');
+const { createDataReader } = require('./lib/dataReader');
 const { normalizeIp } = require('./lib/ipMatcher');
 
 const LOG_PREFIX = 'sentinel';
 
 // ── Stato del modulo ─────────────────────────────────────────────────────────
-let pluginFolder = null;
+let pluginFolder = null;   // the code: shipped decoys
+let dataFolder = null;     // the live files (core/pluginDataFolder.js)
+let dataDir = null;        // events and aggregates: the first level of dataFolder
 let custom = null;
 let ital8Conf = {};
 let isDebugMode = false;
@@ -195,7 +200,7 @@ function resolveMatchPaths(rulesData, zoneMap) {
  * @returns {Array<object>} regole compilate
  */
 function loadRules() {
-  const rulesPath = path.join(pluginFolder, 'sentinelRules.json5');
+  const rulesPath = path.join(dataFolder, 'sentinelRules.json5');
 
   // Timbro PRIMA della lettura, non dopo. Se il file cambia nell'istante fra le
   // due operazioni, con questo ordine si legge il contenuto nuovo e si registra
@@ -269,6 +274,54 @@ function loadRules() {
 }
 
 /**
+ * Validates the content of sentinelRules.json5 exactly as loading it would: path
+ * placeholders are resolved FIRST. Without that step the validator rejects
+ * `{{api}}/adminUsers/login`, and no text containing the shipped rules could ever be
+ * saved from the admin panel.
+ *
+ * Works on a copy: resolving rewrites the patterns in place, and the caller still has to
+ * write what the admin typed.
+ *
+ * @param {object} rulesData
+ * @returns {{valid: boolean, rules: Array, errors: string[], warnings: string[]}}
+ */
+function validateRulesFile(rulesData) {
+  const candidate = rulesData && typeof rulesData === 'object' ? structuredClone(rulesData) : rulesData;
+  const problems = typeof ital8Conf.adminPrefix === 'string' && candidate && Array.isArray(candidate.rules)
+    ? resolveMatchPaths(candidate, resolvePathZones(ital8Conf))
+    : [];
+  const verdict = validateRules(candidate, {
+    knownRateLimiterRules: getRateLimiterRuleNames(),
+    allowedRedirectHosts: Array.isArray(custom.allowedRedirectHosts) ? custom.allowedRedirectHosts : [],
+    behindProxy: custom.trustProxy === true,
+  });
+  if (problems.length === 0) return verdict;
+  return {
+    ...verdict,
+    valid: false,
+    errors: [...verdict.errors, ...problems.map(({ rule, problem }) => `regola "${rule}": segnaposto non risolvibile in "${problem.pattern}" (${problem.kind})`)],
+  };
+}
+
+/** sentinelRules.json5 as text, for adminSentinel: it never opens our files. */
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    rules: { file: 'sentinelRules.json5', validate: validateRulesFile, afterSave: () => reloadRules() },
+  },
+});
+
+/** Events and aggregates on disk, for adminSentinel. */
+const dataReader = createDataReader(() => dataDir);
+
+/** Where a decoy is looked for, as whoever reads the log must write it. */
+function decoyPlaces() {
+  const projectRoot = path.join(pluginFolder, '..', '..');
+  return `né in ${path.relative(projectRoot, userDecoysFolder(pluginFolder, dataFolder))}/ `
+    + `né in ${path.relative(projectRoot, pluginFolder)}/decoys/default/`;
+}
+
+/**
  * Avvisa se una regola `decoy` punta a un file che non esiste.
  *
  * Il validatore non può accorgersene: non conosce la cartella del plugin, e
@@ -284,10 +337,10 @@ function warnMissingDecoyFiles(rules) {
   if (!pluginFolder) return;
   for (const rule of rules) {
     if (rule.action !== 'decoy' || !rule.decoy) continue;
-    if (resolveDecoyPath(pluginFolder, rule.decoy.file)) continue;
+    if (resolveDecoyPath(pluginFolder, rule.decoy.file, dataFolder)) continue;
     log('warn',
-      `regola "${rule.name}": il decoy "${rule.decoy.file}" non esiste né in ` +
-      'decoys/data/ né in decoys/default/ — l\'azione degraderà al 404 comune');
+      `regola "${rule.name}": il decoy "${rule.decoy.file}" non esiste ${decoyPlaces()}`
+      + ' — l\'azione degraderà al 404 comune');
   }
 }
 
@@ -317,7 +370,7 @@ function currentRules() {
   if (!isDebugMode) return compiledRules;
 
   try {
-    const mtimeMs = fs.statSync(path.join(pluginFolder, 'sentinelRules.json5')).mtimeMs;
+    const mtimeMs = fs.statSync(path.join(dataFolder, 'sentinelRules.json5')).mtimeMs;
     if (mtimeMs !== rulesFileMtimeMs) {
       compiledRules = loadRules();
       decoyCache.clear();
@@ -344,7 +397,7 @@ function reloadRules() {
 
 function reloadConfig() {
   try {
-    const cfg = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     custom = cfg.custom || {};
     compiledRules = loadRules();
     decoyCache.clear();
@@ -812,6 +865,7 @@ function recordCanaryTrigger(subject, rule, enforced, escalation) {
 function serveDecoy(ctx, spec, subject) {
   const rendered = renderDecoy({
     pluginFolder,
+    dataFolder,
     spec,
     vars: { path: subject.path, ip: subject.ip },
     useCache: !isDebugMode,
@@ -827,7 +881,7 @@ function serveDecoy(ctx, spec, subject) {
   // File sparito dopo il caricamento (cancellato, permessi cambiati): il gate
   // intercetta l'eccezione, logga una volta sola e ripiega sul 404 comune.
   if (!rendered) {
-    throw new Error(`decoy "${spec.file}" non trovato in decoys/data/ né in decoys/default/`);
+    throw new Error(`decoy "${spec.file}" non trovato ${decoyPlaces()}`);
   }
 
   ctx.status = rendered.status;
@@ -1142,10 +1196,12 @@ module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
     pluginFolder = pathPluginFolder;
+    dataFolder = getPluginDataFolder(pathPluginFolder);
     pluginSysRef = pluginSys;
 
-    const cfg = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     custom = cfg.custom || {};
+    dataDir = resolveDataDir(pathPluginFolder, custom);
 
     try {
       ital8Conf = loadJson5(path.join(pathPluginFolder, '..', '..', 'ital8Config.json5'));
@@ -1163,7 +1219,6 @@ module.exports = {
     // e crearne una per richiesta la vanificherebbe.
     matcher = new PatternMatcher();
 
-    const dataDir = resolveDataDir(pathPluginFolder, custom);
     const instanceId = custom.instanceId || '';
 
     // Il dispatcher va creato PRIMA di tutto ciò che può allertare: SentinelLog
@@ -1279,7 +1334,7 @@ module.exports = {
     let conf = custom;
     if (!conf) {
       try {
-        conf = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
+        conf = loadJson5(path.join(getPluginDataFolder(folder), 'pluginConfig.json5')).custom || {};
       } catch (_err) {
         return [];
       }
@@ -1316,8 +1371,12 @@ module.exports = {
    * plugin — in prospettiva il twin `adminSentinel` — è anche l'API di lettura e
    * di ricarica a caldo.
    */
-  getObjectToShareToOthersPlugin() {
-    if (!custom || custom.enabled === false) return null;
+  getObjectToShareToOthersPlugin(forPlugin) {
+    if (!custom || custom.enabled === false) {
+      // Spento: per tutti è come se non ci fosse. La GUI riceve comunque i dati storici
+      // e le regole: il log su disco non smette di esistere quando il filtro si spegne.
+      return custom && forPlugin === 'adminSentinel' ? { configStore, dataReader } : null;
+    }
 
     return {
       // ── Contratto del gate ──
@@ -1376,7 +1435,7 @@ module.exports = {
        * versione compilata riscriverebbe `["php"]` dove c'era `"php"`.
        */
       getRulesSource: () => {
-        const rulesData = loadJson5(path.join(pluginFolder, 'sentinelRules.json5'));
+        const rulesData = loadJson5(path.join(dataFolder, 'sentinelRules.json5'));
         return Array.isArray(rulesData.rules) ? rulesData.rules : [];
       },
 
@@ -1410,18 +1469,17 @@ module.exports = {
       ),
 
       // ── Validazione (prima di un salvataggio dalla GUI) ──
-      validateRules: (rulesData) => validateRules(rulesData, {
-        knownRateLimiterRules: getRateLimiterRuleNames(),
-        allowedRedirectHosts: Array.isArray(custom.allowedRedirectHosts) ? custom.allowedRedirectHosts : [],
-        behindProxy: custom.trustProxy === true,
-      }),
+      validateRules: validateRulesFile,
+
+      // ── Lettura e salvataggio dei propri file (core/configStore.js, lib/dataReader.js) ──
+      configStore,
+      dataReader,
 
       // ── Scrittura (usata dal twin adminSentinel) ──
       // Stanno QUI e non nel twin perché la conoscenza del formato del file e
       // l'obbligo di ricaricare dopo ogni scrittura appartengono al service:
       // se stessero di là, prima o poi qualcuno scriverebbe senza ricaricare e
       // la GUI direbbe "salvato" mentre il filtro continua col vecchio.
-      getRulesFilePath: () => path.join(pluginFolder, 'sentinelRules.json5'),
 
       /**
        * Promuove o retrocede una regola.
@@ -1431,7 +1489,7 @@ module.exports = {
        * JSON5 alle tre di notte, nessuno promuoverebbe niente.
        */
       setRuleAction: (ruleName, action) => {
-        const filePath = path.join(pluginFolder, 'sentinelRules.json5');
+        const filePath = path.join(dataFolder, 'sentinelRules.json5');
         const result = editRuleAction(filePath, ruleName, action);
         if (result.changed) {
           reloadRules();
@@ -1459,7 +1517,7 @@ module.exports = {
        * dichiara prima del salvataggio invece di lasciarlo scoprire dopo.
        */
       setRuleFields: (ruleName, fields) => {
-        const filePath = path.join(pluginFolder, 'sentinelRules.json5');
+        const filePath = path.join(dataFolder, 'sentinelRules.json5');
         const rulesData = loadJson5(filePath);
         const rules = Array.isArray(rulesData.rules) ? rulesData.rules : [];
         const index = rules.findIndex((r) => r && r.name === ruleName);
@@ -1469,11 +1527,7 @@ module.exports = {
         const updated = { ...fields, name: ruleName };
 
         const candidate = { ...rulesData, rules: rules.map((r, i) => (i === index ? updated : r)) };
-        const verdict = validateRules(candidate, {
-          knownRateLimiterRules: getRateLimiterRuleNames(),
-          allowedRedirectHosts: Array.isArray(custom.allowedRedirectHosts) ? custom.allowedRedirectHosts : [],
-          behindProxy: custom.trustProxy === true,
-        });
+        const verdict = validateRulesFile(candidate);
         if (!verdict.valid) {
           return { changed: false, valid: false, errors: verdict.errors, warnings: verdict.warnings };
         }
@@ -1498,7 +1552,7 @@ module.exports = {
         const previous = custom.mode;
         if (previous === mode) return { changed: false, previous };
 
-        await setJson5Key(path.join(pluginFolder, 'pluginConfig.json5'), ['custom', 'mode'], mode);
+        await setJson5Key(path.join(dataFolder, 'pluginConfig.json5'), ['custom', 'mode'], mode);
         custom.mode = mode; // effetto immediato, senza attendere un reload completo
         log('info', `modalità globale: ${previous} → ${mode}`);
         return { changed: true, previous };
@@ -1526,7 +1580,9 @@ module.exports = {
  * getWritablePaths, che gira prima di loadPlugin.
  */
 function resolveDataDir(folder, conf) {
-  return path.resolve(folder, (conf && conf.dataPath) || './data');
+  const live = getPluginDataFolder(folder);
+  // Finché il plugin non è stato spostato in /data, i dati stanno in `dataPath`.
+  return live === folder ? path.resolve(folder, (conf && conf.dataPath) || './data') : live;
 }
 
 /**

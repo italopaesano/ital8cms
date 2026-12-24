@@ -3,6 +3,12 @@
 
 > **Stato: IMPLEMENTATO** — design **APPROVATO** (2026-06-25), implementazione completata (2026-06-27). **Tutte le fasi 0–5** completate (la migrazione repo è completa; resta solo la *corsia trasversale*: doc/skill/EXPLAIN). Dettaglio in *Stato di implementazione* (in fondo).
 
+> **Aggiornamento (v4.0.0): i vivi dei plugin stanno in `/data/<plugin>/`**, non più accanto
+> al loro `.default`. Il modello qui sotto — sidecar, stati, reset, boot — non cambia: dove si
+> legge « presenza di `pluginConfig.json5` » si intende in quella cartella, e il reset toglie i
+> vivi **da lì**, lasciando stare i dati. Temi e config del core restano com'erano.
+> → [`plugin-data-folder.it.md`](./plugin-data-folder.it.md)
+
 ## Contesto
 
 Oggi i file di configurazione `.json5` sono committati come file "vivi": una volta modificati (a mano o via GUI admin) i valori di default originali vanno persi e non esiste un meccanismo per **conservarli** né per **ripristinarli**. Inoltre il concetto di "stato" di un plugin è parzialmente implementato e ambiguo:

@@ -11,16 +11,14 @@
 
 const path = require('path');
 const fs = require('fs');
-const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
-const seoFileManager = require('./lib/seoFileManager');
-const seoConfigValidator = require('./lib/seoConfigValidator');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { sendSaveResult } = require('../../core/configStore');
+const { generatePreview } = require('./lib/metaTagPreview');
 
 const pluginName = path.basename(__dirname);
 
 let myPluginSys = null;
-let seoPluginPath = null;
-let backupDir = null;
 let maxBackups = 10;
 
 // Access configuration for all routes: root (0), admin (1), editor (2)
@@ -29,19 +27,32 @@ const pluginAccess = {
   allowedRoles: [0, 1, 2],
 };
 
+/**
+ * The configurations of seo, offered by seo itself: this plugin does not open its files
+ * (docs/decisions/plugin-data-folder.it.md, rule 5). `null` when seo is not active.
+ */
+function serviceConfig() {
+  const shared = myPluginSys && myPluginSys.getSharedObject('seo', pluginName);
+  return (shared && shared.configStore) || null;
+}
+
+/** Answers and returns true when seo is not available. */
+function refuseIfServiceDown(ctx, body = { success: false, error: 'SEO plugin not available' }) {
+  if (serviceConfig()) return false;
+  ctx.status = 409;
+  ctx.body = body;
+  return true;
+}
+
 module.exports = {
   async loadPlugin(pluginSys, pathPluginFolder) {
     myPluginSys = pluginSys;
 
-    // Resolve path to the seo plugin directory
-    seoPluginPath = path.join(pathPluginFolder, '..', 'seo');
-    backupDir = path.join(pathPluginFolder, 'backups');
-
     // Load our own config for maxBackups
-    const ownConfig = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const ownConfig = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     maxBackups = ownConfig.custom?.maxBackupsPerFile || 10;
 
-    console.log(`[${pluginName}] Plugin loaded — managing SEO config at ${seoPluginPath}`);
+    console.log(`[${pluginName}] Plugin loaded`);
   },
 
   getRouteArray() {
@@ -56,13 +67,14 @@ module.exports = {
         path: '/load-settings',
         access: pluginAccess,
         handler: async (ctx) => {
-          const result = seoFileManager.readGlobalSettings(seoPluginPath);
-          if (!result.success) {
+          if (refuseIfServiceDown(ctx)) return;
+          const settings = serviceConfig().read('config');
+          if (!settings.ok) {
             ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
+            ctx.body = { success: false, error: settings.error };
             return;
           }
-          ctx.body = { success: true, data: result.data };
+          ctx.body = { success: true, data: settings.data || {} };
         },
       },
 
@@ -72,13 +84,13 @@ module.exports = {
         path: '/validate-settings',
         access: pluginAccess,
         handler: async (ctx) => {
+          if (refuseIfServiceDown(ctx, { valid: false, errors: ['SEO plugin not available'], warnings: [] })) return;
           const { data } = ctx.request.body;
           if (!data || typeof data !== 'object') {
             ctx.body = { valid: false, errors: ['Request body must contain a "data" object'], warnings: [] };
             return;
           }
-          const result = seoConfigValidator.validateGlobalSettings(data);
-          ctx.body = result;
+          ctx.body = serviceConfig().validate('config', data);
         },
       },
 
@@ -88,29 +100,14 @@ module.exports = {
         path: '/save-settings',
         access: pluginAccess,
         handler: async (ctx) => {
+          if (refuseIfServiceDown(ctx)) return;
           const { data } = ctx.request.body;
           if (!data || typeof data !== 'object') {
             ctx.status = 400;
             ctx.body = { success: false, error: 'Request body must contain a "data" object' };
             return;
           }
-
-          // Validate before save
-          const validation = seoConfigValidator.validateGlobalSettings(data);
-          if (!validation.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: validation.errors, warnings: validation.warnings };
-            return;
-          }
-
-          const result = await seoFileManager.saveGlobalSettings(seoPluginPath, data, backupDir, maxBackups);
-          if (!result.success) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
-            return;
-          }
-
-          ctx.body = { success: true, warnings: validation.warnings };
+          sendSaveResult(ctx, await serviceConfig().save('config', data, { maxBackups }));
         },
       },
 
@@ -124,13 +121,14 @@ module.exports = {
         path: '/load-page-rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const result = seoFileManager.readPageRules(seoPluginPath);
-          if (!result.success) {
+          if (refuseIfServiceDown(ctx)) return;
+          const rules = serviceConfig().read('pageRules');
+          if (!rules.ok || rules.data === undefined) {
             ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
+            ctx.body = { success: false, error: rules.error };
             return;
           }
-          ctx.body = { success: true, data: result.data, raw: result.raw };
+          ctx.body = { success: true, data: rules.data, raw: rules.content };
         },
       },
 
@@ -140,23 +138,8 @@ module.exports = {
         path: '/validate-page-rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const { content } = ctx.request.body;
-          if (typeof content !== 'string') {
-            ctx.body = { valid: false, errors: ['Request body must contain a "content" string (JSON5)'], warnings: [] };
-            return;
-          }
-
-          // Parse JSON5 first
-          let parsed;
-          try {
-            parsed = JSON5.parse(content);
-          } catch (err) {
-            ctx.body = { valid: false, errors: [`JSON5 syntax error: ${err.message}`], warnings: [] };
-            return;
-          }
-
-          const result = seoConfigValidator.validatePageRules(parsed);
-          ctx.body = result;
+          if (refuseIfServiceDown(ctx, { valid: false, errors: ['SEO plugin not available'], warnings: [] })) return;
+          ctx.body = serviceConfig().validate('pageRules', ctx.request.body.content);
         },
       },
 
@@ -166,39 +149,8 @@ module.exports = {
         path: '/save-page-rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const { content } = ctx.request.body;
-          if (typeof content !== 'string') {
-            ctx.status = 400;
-            ctx.body = { success: false, error: 'Request body must contain a "content" string (JSON5)' };
-            return;
-          }
-
-          // Parse JSON5
-          let parsed;
-          try {
-            parsed = JSON5.parse(content);
-          } catch (err) {
-            ctx.status = 400;
-            ctx.body = { success: false, error: `JSON5 syntax error: ${err.message}` };
-            return;
-          }
-
-          // Validate before save
-          const validation = seoConfigValidator.validatePageRules(parsed);
-          if (!validation.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: validation.errors, warnings: validation.warnings };
-            return;
-          }
-
-          const result = await seoFileManager.savePageRules(seoPluginPath, content, backupDir, maxBackups);
-          if (!result.success) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
-            return;
-          }
-
-          ctx.body = { success: true, warnings: validation.warnings };
+          if (refuseIfServiceDown(ctx)) return;
+          sendSaveResult(ctx, await serviceConfig().save('pageRules', ctx.request.body.content, { maxBackups }));
         },
       },
 
@@ -219,20 +171,20 @@ module.exports = {
             return;
           }
 
-          // Use provided config/pageRules or load from disk
+          if (refuseIfServiceDown(ctx)) return;
+
+          // Use provided config/pageRules or the ones in force
           let effectiveConfig = config;
           let effectivePageRules = pageRules;
 
           if (!effectiveConfig) {
-            const settingsResult = seoFileManager.readGlobalSettings(seoPluginPath);
-            effectiveConfig = settingsResult.success ? settingsResult.data : {};
+            effectiveConfig = serviceConfig().read('config').data || {};
           }
           if (!effectivePageRules) {
-            const rulesResult = seoFileManager.readPageRules(seoPluginPath);
-            effectivePageRules = rulesResult.success ? rulesResult.data : {};
+            effectivePageRules = serviceConfig().read('pageRules').data || {};
           }
 
-          const preview = seoFileManager.generatePreview(testUrl, effectiveConfig, effectivePageRules);
+          const preview = generatePreview(testUrl, effectiveConfig, effectivePageRules);
           ctx.body = { success: true, preview };
         },
       },

@@ -40,7 +40,7 @@ errore: rieseguirla su un vivo già migrato non rompe nulla.
 ## Cosa verificare dopo
 
 ```bash
-node -e "console.log(require('./core/loadJson5')('./plugins/dbApi/pluginConfig.json5').nodeModuleDependency)"
+node -e "console.log(require('./core/loadJson5')('./data/dbApi/pluginConfig.json5').nodeModuleDependency)"
 ```
 
 Deve stampare `{}`. Se stampa ancora `{ 'better-sqlite3': '^9.2.2' }` lo step non

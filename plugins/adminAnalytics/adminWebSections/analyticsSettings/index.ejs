@@ -331,32 +331,6 @@
         </div>
       </div>
 
-      <hr class="my-3">
-
-      <!-- dataPath -->
-      <div class="mb-4">
-        <h6 class="fw-semibold mb-3">
-          <i class="bi bi-folder"></i>
-          <%= __({it: 'Directory dati', en: 'Data directory'}, passData.ctx) %>
-          <span class="badge text-bg-warning restart-badge ms-1">
-            <i class="bi bi-arrow-clockwise"></i>
-            <%= __({it: 'riavvio', en: 'restart'}, passData.ctx) %>
-          </span>
-        </h6>
-        <label for="dataPath" class="form-label">
-          <%= __({it: 'Percorso relativo alla root del progetto', en: 'Path relative to project root'}, passData.ctx) %>
-        </label>
-        <input type="text" class="form-control font-monospace" id="dataPath"
-               name="dataPath" style="max-width: 400px;"
-               placeholder="plugins/analytics/data">
-        <div class="form-text">
-          <%= __({
-            it: 'Percorso relativo, senza "/" iniziale e senza "..".',
-            en: 'Relative path, no leading "/" and no "..".'
-          }, passData.ctx) %>
-        </div>
-      </div>
-
       <!-- Tab messages -->
       <div id="tabMessages-storage" class="messages-area mt-2"></div>
 

@@ -46,6 +46,8 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
 const logger = require('../../core/logger');
 const escapeHtml = require('../../core/escapeHtml');
 const PatternMatcher = require('../../core/patternMatcher');
@@ -167,7 +169,7 @@ function getRecentBlocks(limit) {
 /** Re-legge pluginConfig.json5 e aggiorna `custom` a caldo (hot-reload). */
 function reloadConfig() {
   try {
-    const cfg = loadJson5(path.join(pluginFolderRef, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(getPluginDataFolder(pluginFolderRef), 'pluginConfig.json5'));
     custom = cfg.custom || {};
     matcher = new PatternMatcher();
   } catch (err) {
@@ -238,6 +240,16 @@ function csrfTokenGlobal(passData) {
   return ensureToken(passData && passData.ctx) || '';
 }
 
+/**
+ * The `custom` block of this plugin, for adminCsrfProtection: it never opens our files.
+ */
+const configStore = createConfigStore({
+  getFolder: () => getPluginDataFolder(pluginFolderRef),
+  entries: {
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: (value) => validateConfig(value), afterSave: reloadConfig },
+  },
+});
+
 // ── Oggetto condiviso (singleton) ─────────────────────────────────────────
 function buildSharedApi() {
   if (sharedApi) return sharedApi;
@@ -255,6 +267,7 @@ function buildSharedApi() {
     getConfig: () => JSON.parse(JSON.stringify(custom || {})),
     validateConfig: (newCustom) => validateConfig(newCustom),
     reloadConfig,                                    // hot-reload dopo Save dell'editor
+    configStore,                                     // lettura e salvataggio delle impostazioni
   };
   return sharedApi;
 }
@@ -264,7 +277,7 @@ module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
     pluginFolderRef = pathPluginFolder;
-    const cfg = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
     custom = cfg.custom || {};
     matcher = new PatternMatcher();
 
@@ -366,8 +379,12 @@ module.exports = {
   },
 
   /** Oggetto condiviso (pull via pluginSys.getSharedObject('csrfProtection')). */
-  getObjectToShareToOthersPlugin(/* forPlugin */) {
-    if (custom && custom.enabled === false) return null;
+  getObjectToShareToOthersPlugin(forPlugin) {
+    if (custom && custom.enabled === false) {
+      // Spento: per tutti è come se non ci fosse. La sola GUI riceve le impostazioni,
+      // altrimenti non potrebbe nemmeno mostrarle.
+      return forPlugin === 'adminCsrfProtection' ? { configStore } : null;
+    }
     return buildSharedApi();
   },
 

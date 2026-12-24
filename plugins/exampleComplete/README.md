@@ -6,14 +6,18 @@ Plugin di riferimento che dimostra **tutte** le funzionalità del sistema plugin
 
 ```
 exampleComplete/
-├── main.js                 # Logica del plugin (required)
-├── pluginConfig.json5      # Configurazione (required)
-├── pluginDescription.json5 # Metadati (required)
-├── README.md               # Questa documentazione
-└── webPages/               # ⭐ STRONGLY RECOMMENDED per template EJS
-    ├── demo.ejs           # Pagina demo
-    └── style.css          # Stili
+├── main.js                     # Logica del plugin (required)
+├── pluginConfig.default.json5  # Configurazione di partenza (required)
+├── pluginDescription.json5     # Metadati, con `usesDataFolder: true` (required)
+├── README.md                   # Questa documentazione
+└── webPages/                   # ⭐ STRONGLY RECOMMENDED per template EJS
+    ├── demo.ejs               # Pagina demo
+    └── style.css              # Stili
 ```
+
+La cartella del plugin contiene **solo codice**. Ciò che nasce sul posto — la configurazione
+viva, `settings.json` — sta in `/data/exampleComplete/`, e il percorso lo dà
+`core/pluginDataFolder.js`: è la prima cosa da copiare per un plugin nuovo.
 
 **Nota:** La directory `webPages/` è una **convenzione fortemente raccomandata** per organizzare i template EJS nei plugin che servono pagine HTML. Fornisce:
 - ✅ **Organizzazione chiara** - Separazione tra logica e presentazione
@@ -28,7 +32,7 @@ exampleComplete/
 - `loadPlugin()` - Inizializzazione ad ogni avvio
 - `installPlugin()` - Prima installazione
 - `upgradePlugin()` - Aggiornamenti versione
-- `uninstallPlugin()` - Pulizia risorse
+- `uninstallPlugin()` - Cosa toglierebbe un plugin che ha lasciato qualcosa fuori dalle sue cartelle (oggi il CMS non la chiama)
 
 ### 2. Route API
 
@@ -68,20 +72,21 @@ passarlo da una pagina che non usa i partial del tema. Senza token la risposta �
 
 ### 6. Data dir scrivibili (`getWritablePaths`)
 
-- `getWritablePaths(pluginSys, pathPluginFolder)` - Dichiara le directory che il
-  plugin deve poter scrivere a runtime (`custom.dataPath`, default `./data`).
+- `getWritablePaths(pluginSys, pathPluginFolder)` - Dichiara le directory senza le
+  quali il plugin non ha senso che parta (qui `/data/exampleComplete/`).
 - Al boot `pluginSys` la sonda con una scrittura effettiva (crea la dir + write/
   delete di un file temporaneo) e la **pre-crea**; se non è scrivibile, il plugin
   è saltato in modo **graceful** con un box `[STORAGE]` e il boot prosegue (un
   essenziale resta fatale). Vedi `core/storageWritabilityCheck.js`.
-- Da implementare **solo** se il plugin scrive dati propri su disco. Il path va
-  risolto **offline dal config** (gira prima di `loadPlugin` e nel wizard) e le
+- Da implementare **solo** se scrivere è indispensabile: per tutti gli altri il core
+  si limita ad avvisare se `/data` non è scrivibile. Il path va risolto **offline**, con
+  `getPluginDataFolder(pathPluginFolder)` (gira prima di `loadPlugin` e nel wizard), e le
   scritture a runtime devono essere **fail-soft** (atomiche + try/catch, mai
   lanciare). Riferimento reale: plugin `analytics`.
 
 ## Attivazione
 
-1. In `pluginConfig.json5` imposta `"active": 1`
+1. In `/data/exampleComplete/pluginConfig.json5` imposta `"active": 1`
 2. Riavvia il server
 3. Visita `/api/exampleComplete/demo`
 

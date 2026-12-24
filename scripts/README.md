@@ -106,8 +106,10 @@ Descrizione dettagliata del plugin...
    */
   getFilesToBackup(pathPluginFolder) {
     const path = require('path')
+    // I file vivi stanno in /data/myPlugin/: pathPluginFolder è la cartella del codice
+    const getPluginDataFolder = require('../../../core/pluginDataFolder')
     return [
-      path.join(pathPluginFolder, 'config.json5')
+      path.join(getPluginDataFolder(pathPluginFolder), 'config.json5')
     ]
   },
 
@@ -141,12 +143,12 @@ Descrizione dettagliata del plugin...
 
 ### 3. Dichiara dipendenze (opzionale)
 
-In `plugins/myPlugin/pluginConfig.json5`:
+In `plugins/myPlugin/pluginConfig.default.json5`:
 
 ```json5
 {
+  "schemaVersion": 1,
   "active": 1,
-  "isInstalled": 1,
 
   // Se il tuo plugin dipende da altri plugin già inizializzati
   "initDependencies": ["adminUsers"],
@@ -191,7 +193,7 @@ Il wizard rileverà automaticamente il plugin e lo includerà nel processo.
 }
 ```
 
-### Stato Plugin (`plugins/{name}/scripts/initState.json5`)
+### Stato Plugin (`data/{name}/initState.json5`)
 
 ```json5
 {
@@ -218,7 +220,7 @@ In caso di problemi, ripristina i file da backup:
 cp backups/init-29-12-2025_10-30-15/global/ital8Config.json5 ./ital8Config.json5
 
 # Esempio: ripristina file plugin
-cp -r backups/init-29-12-2025_10-30-15/plugins/adminUsers/* ./plugins/adminUsers/
+cp -r backups/init-29-12-2025_10-30-15/plugins/adminUsers/* ./data/adminUsers/
 ```
 
 ## 🔍 Log

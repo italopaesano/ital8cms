@@ -2,6 +2,7 @@
 {
   "name": "adminSeo",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "Admin interface for managing SEO plugin settings: global configuration, per-page rules, sitemap and robots.txt generation",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

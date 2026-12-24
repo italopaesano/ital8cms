@@ -12,6 +12,7 @@
  */
 
 const RuleValidator = require('../../plugins/adminAccessControl/lib/ruleValidator');
+const loadJson5 = require('../../core/loadJson5');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -22,6 +23,7 @@ function createMockPluginSys(options = {}) {
   const plugins = options.plugins || new Map();
   return {
     getPlugin: (name) => plugins.get(name) || null,
+    getSharedObject: (name) => (plugins.get(name) || {}).shared || null,
     getAllPlugins: () => plugins,
   };
 }
@@ -328,7 +330,8 @@ describe('RuleValidator', () => {
       const roleData = { roles: { '0': { name: 'root' }, '1': { name: 'admin' } } };
       fs.writeFileSync(path.join(tmpDir, 'userRole.json5'), JSON.stringify(roleData));
 
-      const adminUsersPlugin = { pathPluginFolder: tmpDir };
+      // adminUsers offers the roles: the validator does not open its file.
+      const adminUsersPlugin = { shared: { getRoles: () => loadJson5(path.join(tmpDir, 'userRole.json5')).roles } };
       const plugins = new Map([['adminUsers', adminUsersPlugin]]);
       const ps = createMockPluginSys({ plugins });
       const v = new RuleValidator(ps, { apiPrefix: 'api' });
@@ -350,7 +353,8 @@ describe('RuleValidator', () => {
       const roleData = { roles: { '0': { name: 'root' } } };
       fs.writeFileSync(path.join(tmpDir, 'userRole.json5'), JSON.stringify(roleData));
 
-      const adminUsersPlugin = { pathPluginFolder: tmpDir };
+      // adminUsers offers the roles: the validator does not open its file.
+      const adminUsersPlugin = { shared: { getRoles: () => loadJson5(path.join(tmpDir, 'userRole.json5')).roles } };
       const plugins = new Map([['adminUsers', adminUsersPlugin]]);
       const ps = createMockPluginSys({ plugins });
       const v = new RuleValidator(ps, { apiPrefix: 'api' });
@@ -364,7 +368,7 @@ describe('RuleValidator', () => {
 
     test('skips role validation when userRole.json5 fails to load', () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
-      const adminUsersPlugin = { pathPluginFolder: '/nonexistent/path' };
+      const adminUsersPlugin = { shared: { getRoles: () => loadJson5('/nonexistent/path/userRole.json5').roles } };
       const plugins = new Map([['adminUsers', adminUsersPlugin]]);
       const ps = createMockPluginSys({ plugins });
       const v = new RuleValidator(ps, { apiPrefix: 'api' });

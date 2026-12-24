@@ -15,6 +15,7 @@ const PatternMatcher = require('../../../core/patternMatcher');
 const AccessDeniedError = require('../../../core/accessDeniedError');
 const { sessionUser } = require('../../../core/isAuthenticated');
 const loadJson5 = require('../../../core/loadJson5');
+const getPluginDataFolder = require('../../../core/pluginDataFolder');
 const { canonicalizePath } = require('../../../core/pathCanonicalizer');
 const {
   resolvePathZones,
@@ -106,7 +107,7 @@ class AccessManager {
    */
   loadRules() {
     try {
-      const configPath = path.join(this.pathPluginFolder, 'accessControl.json5');
+      const configPath = path.join(getPluginDataFolder(this.pathPluginFolder), 'accessControl.json5');
       const config = loadJson5(configPath);
 
       // Combina hardcodedRules e customRules in un unico oggetto
@@ -279,7 +280,7 @@ class AccessManager {
    * @private
    */
   #reportProblems(problems) {
-    const rulesFile = path.join(this.pathPluginFolder, 'accessControl.json5');
+    const rulesFile = path.join(getPluginDataFolder(this.pathPluginFolder), 'accessControl.json5');
     const fatal = !this.bootCompleted;
 
     // `rulesetProblems` descrive la configurazione IN VIGORE. A runtime un candidato
@@ -638,7 +639,7 @@ class AccessManager {
    * @returns {object} - { hardcodedRules, customRules, defaultPolicy }
    */
   getRulesForUI() {
-    const configPath = path.join(this.pathPluginFolder, 'accessControl.json5');
+    const configPath = path.join(getPluginDataFolder(this.pathPluginFolder), 'accessControl.json5');
     const config = loadJson5(configPath);
 
     return {
@@ -656,7 +657,7 @@ class AccessManager {
   saveRules(jsonString) {
     try {
       const fs = require('fs');
-      const configPath = path.join(this.pathPluginFolder, 'accessControl.json5');
+      const configPath = path.join(getPluginDataFolder(this.pathPluginFolder), 'accessControl.json5');
 
       // ── Gli STESSI controlli del boot, PRIMA di scrivere ──────────────────
       //

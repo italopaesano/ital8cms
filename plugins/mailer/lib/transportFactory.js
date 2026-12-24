@@ -33,11 +33,11 @@ function resolveTransportName(transportConfig, debugMode) {
  *
  * @param {object} custom       - Sezione custom di pluginConfig.json5
  * @param {number} debugMode    - Valore di ital8Config.debugMode
- * @param {string} pluginFolder - Path root del plugin (per FakeTransport)
+ * @param {string} dataFolder - Cartella dei file vivi del plugin (per FakeTransport)
  * @returns {BaseTransport}
  * @throws {Error} se il transport non è riconosciuto
  */
-function createTransport(custom, debugMode, pluginFolder) {
+function createTransport(custom, debugMode, dataFolder) {
   const transportName = resolveTransportName(custom.transport, debugMode);
 
   if (transportName === 'smtp') {
@@ -45,7 +45,7 @@ function createTransport(custom, debugMode, pluginFolder) {
   }
 
   if (transportName === 'fake') {
-    return new FakeTransport(custom.fake, pluginFolder);
+    return new FakeTransport(custom.fake, dataFolder);
   }
 
   // Estensioni future: aggiungere case qui

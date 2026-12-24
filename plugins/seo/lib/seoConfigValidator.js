@@ -4,9 +4,10 @@
  * Validates SEO plugin configuration (pluginConfig.json5 custom block)
  * and per-page rules (seoPages.json5).
  *
- * Used by adminSeo plugin for server-side validation before saving.
+ * Server-side validation before saving. It lives with the plugin that owns the files,
+ * which is also the one that writes them (see `configStore` in main.js): adminSeo asks.
  *
- * @module plugins/adminSeo/lib/seoConfigValidator
+ * @module plugins/seo/lib/seoConfigValidator
  */
 
 const PatternMatcher = require('../../../core/patternMatcher');

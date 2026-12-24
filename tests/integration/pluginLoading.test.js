@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 describe('Plugin Loading Integration', () => {
   const pluginsDir = path.join(__dirname, '../../plugins');
@@ -28,7 +29,7 @@ describe('Plugin Loading Integration', () => {
 
     test('tutti i plugin hanno pluginConfig.json', () => {
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         expect(fs.existsSync(configPath)).toBe(true);
       });
     });
@@ -42,7 +43,7 @@ describe('Plugin Loading Integration', () => {
 
     test('pluginConfig.json ha campi obbligatori', () => {
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         // Campi del descrittore (fonte di verità nel .default). NB: `isInstalled`
@@ -93,7 +94,7 @@ describe('Plugin Loading Integration', () => {
         .filter(dir => !dir.startsWith('OLD_'));
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         if (config.dependency) {
@@ -111,7 +112,7 @@ describe('Plugin Loading Integration', () => {
         .filter(dir => !dir.startsWith('OLD_'));
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         expect(typeof config.weight).toBe('number');
@@ -128,7 +129,7 @@ describe('Plugin Loading Integration', () => {
         .filter(dir => !dir.startsWith('OLD_'));
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         // Salta plugin disattivati che potrebbero richiedere dipendenze non installate
@@ -151,7 +152,7 @@ describe('Plugin Loading Integration', () => {
         .filter(dir => !dir.startsWith('OLD_'));
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         if (config.active === 1) {
@@ -173,7 +174,7 @@ describe('Plugin Loading Integration', () => {
         .filter(dir => !dir.startsWith('OLD_'));
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         if (config.nodeModuleDependency && config.active === 1) {
@@ -200,7 +201,7 @@ describe('Plugin Loading Integration', () => {
       const depGraph = new Map();
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         if (config.active === 1 && config.dependency) {
@@ -249,7 +250,7 @@ describe('Plugin Loading Integration', () => {
       const allPlugins = new Set(pluginDirs);
 
       pluginDirs.forEach(pluginName => {
-        const configPath = path.join(pluginsDir, pluginName, 'pluginConfig.json5');
+        const configPath = path.join(getPluginDataFolder(path.join(pluginsDir, pluginName)), 'pluginConfig.json5');
         const config = loadJson5(configPath);
 
         if (config.active === 1 && config.dependency) {

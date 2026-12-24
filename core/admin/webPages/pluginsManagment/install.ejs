@@ -108,6 +108,16 @@
           </div>
         </div>
 
+        <!-- Compare solo quando il server risponde che ci sono dati rimasti -->
+        <div class="form-check mb-3" id="reuseDataBox" style="display:none;">
+          <input class="form-check-input" type="checkbox" id="reuseData" name="reuseData">
+          <label class="form-check-label" for="reuseData">Riusa i dati rimasti</label>
+          <div class="form-text">
+            Configurazioni e dati del plugin che c'era prima passano a questo: sceglilo solo se è
+            <strong>lo stesso plugin</strong>.
+          </div>
+        </div>
+
         <button type="submit" class="btn btn-primary" id="submitBtn">
           <i class="bi bi-cloud-download"></i> Avvia installazione
         </button>
@@ -217,6 +227,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('installForm').addEventListener('submit', handleInstallSubmit);
   document.getElementById('copyNpmCmdBtn').addEventListener('click', copyNpmCommand);
   document.getElementById('restartBtn').addEventListener('click', handleRestart);
+  // La scelta vale per un plugin solo: cambiato l'indirizzo, si ricomincia.
+  document.getElementById('repoUrl').addEventListener('input', () => {
+    document.getElementById('reuseDataBox').style.display = 'none';
+    document.getElementById('reuseData').checked = false;
+  });
   document.getElementById('wantActiveHelpBtn').addEventListener('click', () => {
     const hint = document.getElementById('wantActiveHint');
     hint.style.display = (hint.style.display === 'none' || !hint.style.display) ? 'block' : 'none';
@@ -266,10 +281,11 @@ async function handleInstallSubmit(ev) {
     const r = await fetch(`/${apiPrefix}/admin/plugins/install`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ repoUrl, branchOrTag: branchOrTag || null, wantActive })
+      body: JSON.stringify({ repoUrl, branchOrTag: branchOrTag || null, wantActive, reuseData: document.getElementById('reuseData').checked })
     });
     const j = await r.json();
     if (!j.success) {
+      if (j.leftoverData) document.getElementById('reuseDataBox').style.display = 'block';
       showStatusError(j.error || 'Errore sconosciuto.');
       return;
     }

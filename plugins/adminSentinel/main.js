@@ -14,9 +14,10 @@
  * ─── DUE SORGENTI, NON UNA ────────────────────────────────────────────────────
  *   • oggetto condiviso di `sentinel` → stato VIVO (statistiche in memoria,
  *     nomi delle regole, censimenti a caldo). Stesso processo, costo nullo.
- *   • file su disco, via lib/sentinelDataReader → dati STORICI. Non passano per
- *     l'oggetto condiviso perché caricare un anno di eventi nella memoria del
- *     service per consegnarli al twin non avrebbe senso.
+ *   • `dataReader`, offerto dal service → dati STORICI, letti dal disco a ogni
+ *     richiesta: caricare un anno di eventi nella memoria del service per
+ *     consegnarli al twin non avrebbe senso. Dove stanno i file lo sa lui: questo
+ *     plugin non li apre (docs/decisions/plugin-data-folder.it.md, regola 5).
  *
  * A differenza di quella verso `rateLimiter` — deliberatamente assente — la
  * dipendenza da `sentinel` qui è dichiarata: un twin senza il proprio service
@@ -30,19 +31,17 @@
 const path = require('path');
 const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
-const reader = require('./lib/sentinelDataReader');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const aggregator = require('./lib/aggregator');
-const rulesFile = require('./lib/rulesFileManager');
 
 const pluginName = path.basename(__dirname);
 
 // Caricata a livello di modulo: serve già pronta in getObjectToShareToWebPages(),
 // che pluginSys invoca PRIMA di loadPlugin().
-const ownConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const ownConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const custom = ownConfig.custom || {};
 
 let myPluginSys = null;
-let ownFolder = null;
 
 /**
  * Riepiloghi già calcolati, indicizzati per `dataDir|giorni`.
@@ -50,8 +49,8 @@ let ownFolder = null;
  * Ogni voce: `{ stamp, computedAt, payload, pending }`.
  *
  * La data dir entra nella chiave anche se a runtime è una sola: un riepilogo
- * indicizzato per soli giorni sarebbe corretto per coincidenza, e la coincidenza
- * smette di valere al primo `custom.dataPath` cambiato a caldo.
+ * indicizzato per soli giorni sarebbe corretto per coincidenza: il posto dei dati lo
+ * decide il service, e questo plugin non deve contare sul fatto che non cambi.
  *
  * ─── PERCHE UN TETTO SU UNA MAPPA DI QUATTRO VOCI ─────────────────────────────
  * Le finestre del menu a tendina sono quattro, ma `days` è un parametro di query
@@ -98,28 +97,30 @@ const pluginAccess = {
   allowedRoles: [0, 1],
 };
 
-/** Oggetto condiviso di sentinel (null se il service è assente o disattivato). */
-function getSentinel() {
+/**
+ * Ciò che sentinel condivide con questo plugin. Spento dalla propria configurazione
+ * espone solo le regole (`configStore`) e i dati storici (`dataReader`); assente, è `null`.
+ */
+function sharedByService() {
   return myPluginSys ? myPluginSys.getSharedObject('sentinel', pluginName) : null;
 }
 
-/**
- * Data dir del service, risolta dalla SUA configurazione.
- *
- * Si passa da `pluginSys.getPlugin()` invece di cablare il percorso, così un
- * `custom.dataPath` personalizzato continua a funzionare — è la stessa strada
- * che gli altri twin usano per leggere i file del proprio service.
- */
-function sentinelDataDir() {
-  const plugin = myPluginSys && myPluginSys.getPlugin('sentinel');
-  const folder = plugin && plugin.pathPluginFolder;
-  if (!folder) return null;
-  try {
-    const conf = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
-    return path.resolve(folder, conf.dataPath || './data');
-  } catch (_err) {
-    return path.resolve(folder, 'data');
-  }
+/** L'API viva di sentinel (null se il service è assente o disattivato). */
+function getSentinel() {
+  const shared = sharedByService();
+  return shared && shared.getStats ? shared : null;
+}
+
+/** I dati storici del service (null se il service è assente). */
+function getDataReader() {
+  const shared = sharedByService();
+  return (shared && shared.dataReader) || null;
+}
+
+/** Il file di regole del service, letto e scritto da lui (null se è assente). */
+function getRulesStore() {
+  const shared = sharedByService();
+  return (shared && shared.configStore) || null;
 }
 
 /** Risposta comune quando il service non è disponibile. */
@@ -181,13 +182,13 @@ function serviceAvailable() {
  * giornaliero accanto agli altri censimenti — un intervento su `sentinel`, non
  * su questo plugin.
  *
- * @param {string} dataDir
+ * @param {object} reader - `dataReader` del service
  * @param {number} days
  * @returns {Promise<{ computedAt: number, payload: object }>}
  */
-async function summaryForWindow(dataDir, days) {
-  const stamp = reader.windowStamp(dataDir, days);
-  const cacheKey = `${dataDir}|${days}`;
+async function summaryForWindow(reader, days) {
+  const stamp = reader.windowStamp(days);
+  const cacheKey = `${reader.getDataDir()}|${days}`;
 
   let entry = summaryCache.get(cacheKey);
   if (!entry) {
@@ -213,8 +214,8 @@ async function summaryForWindow(dataDir, days) {
   if (!entry.pending) {
     entry.pending = (async () => {
       const accumulator = aggregator.createSummaryAccumulator();
-      const scan = await reader.forEachEventSince(dataDir, days, (event) => accumulator.add(event));
-      const census = reader.readFingerprintCensus(dataDir);
+      const scan = await reader.forEachEventSince(days, (event) => accumulator.add(event));
+      const census = reader.readFingerprintCensus();
 
       return {
         days,
@@ -264,14 +265,12 @@ function clearSummaryCache() {
  * salva come prima. Il client la manda sempre; chi chiama l'API da uno script
  * non si trova un contratto cambiato sotto i piedi, e sa di rinunciarci.
  *
- * @param {string} filePath
+ * @param {string|null} actual - l'mtime che il file ha adesso; null se non si legge
  * @param {*} knownMtime - l'istante che il client ha visto, o niente
  * @returns {object|null} il corpo del 409, oppure null se si può procedere
  */
-function staleWriteConflict(filePath, knownMtime) {
+function staleWriteConflict(actual, knownMtime) {
   if (typeof knownMtime !== 'string' || knownMtime === '') return null;
-
-  const actual = rulesFile.currentMtime(filePath);
   if (actual === null || actual === knownMtime) return null;
 
   return {
@@ -321,23 +320,9 @@ function validateText(content, sentinel) {
 
 module.exports = {
 
-  async loadPlugin(pluginSys, pathPluginFolder) {
+  async loadPlugin(pluginSys) {
     myPluginSys = pluginSys;
-    ownFolder = pathPluginFolder;
     console.log(`[${pluginName}] Plugin caricato — GUI di lettura per il filtro sentinel`);
-  },
-
-  /**
-   * I backup dell'editor raw vengono creati pigramente al primo salvataggio.
-   * Dichiararli qui li fa sondare al boot: una cartella non scrivibile diventa
-   * un box [STORAGE] azionabile invece di un errore al primo tentativo di
-   * salvare, cioè nel momento peggiore.
-   */
-  getWritablePaths(pluginSys, pathPluginFolder) {
-    return [{
-      path: path.join(pathPluginFolder || __dirname, rulesFile.BACKUP_DIR_NAME),
-      purpose: 'backups of sentinelRules.json5 before raw edits',
-    }];
   },
 
   /** Parametri UI letti dalla config, esposti ai template. */
@@ -372,7 +357,7 @@ module.exports = {
             // `mode: enforce` con il gate in `monitor` NON sta bloccando, e
             // mostrare solo il primo sarebbe una trappola diagnostica.
             effectivelyEnforcing: stats.mode === 'enforce' && stats.gateState === 'running',
-            dataDir: sentinelDataDir(),
+            dataDir: getDataReader() ? getDataReader().getDataDir() : null,
           };
         },
       },
@@ -383,8 +368,8 @@ module.exports = {
         path: '/summary',
         access: pluginAccess,
         handler: async (ctx) => {
-          const dataDir = sentinelDataDir();
-          if (!dataDir) {
+          const reader = getDataReader();
+          if (!reader) {
             ctx.body = serviceUnavailable({ summary: null });
             return;
           }
@@ -394,7 +379,7 @@ module.exports = {
             ? Math.min(requested, 365)
             : (custom.windowDays || 7);
 
-          const entry = await summaryForWindow(dataDir, days);
+          const entry = await summaryForWindow(reader, days);
 
           ctx.body = {
             enabled: serviceAvailable(),
@@ -414,13 +399,13 @@ module.exports = {
         path: '/rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const dataDir = sentinelDataDir();
+          const reader = getDataReader();
           const sentinel = getSentinel();
-          if (!dataDir) {
+          if (!reader) {
             ctx.body = serviceUnavailable({ rules: [] });
             return;
           }
-          const hits = reader.readRuleHits(dataDir);
+          const hits = reader.readRuleHits();
           // Le definizioni complete, non i soli nomi: la GUI ha bisogno
           // dell'`action` in vigore per proporre il gesto giusto.
           let definitions = null;
@@ -449,13 +434,13 @@ module.exports = {
         path: '/fingerprints',
         access: pluginAccess,
         handler: async (ctx) => {
-          const dataDir = sentinelDataDir();
-          if (!dataDir) {
+          const reader = getDataReader();
+          if (!reader) {
             ctx.body = serviceUnavailable({ fingerprints: [] });
             return;
           }
           const limit = Math.min(parseInt(ctx.query.limit, 10) || 50, 500);
-          const census = reader.readFingerprintCensus(dataDir);
+          const census = reader.readFingerprintCensus();
           ctx.body = {
             enabled: serviceAvailable(),
             ipMode: census.ipMode,
@@ -471,8 +456,8 @@ module.exports = {
         path: '/scanners',
         access: pluginAccess,
         handler: async (ctx) => {
-          const dataDir = sentinelDataDir();
-          if (!dataDir) {
+          const reader = getDataReader();
+          if (!reader) {
             ctx.body = serviceUnavailable({ scanners: [] });
             return;
           }
@@ -485,7 +470,7 @@ module.exports = {
             ? requested
             : (custom.scannerThreshold || 20);
 
-          const outcome = reader.readOutcomeCensus(dataDir);
+          const outcome = reader.readOutcomeCensus();
           ctx.body = {
             enabled: serviceAvailable(),
             threshold,
@@ -501,12 +486,12 @@ module.exports = {
         path: '/events',
         access: pluginAccess,
         handler: async (ctx) => {
-          const dataDir = sentinelDataDir();
-          if (!dataDir) {
+          const reader = getDataReader();
+          if (!reader) {
             ctx.body = serviceUnavailable({ events: [] });
             return;
           }
-          const result = reader.readRecentEvents(dataDir, {
+          const result = reader.readRecentEvents({
             limit: parseInt(ctx.query.limit, 10) || custom.eventLimit || 100,
             ruleName: ctx.query.ruleName ? String(ctx.query.ruleName) : undefined,
             category: ctx.query.category ? String(ctx.query.category) : undefined,
@@ -544,9 +529,7 @@ module.exports = {
               rules: sentinel.getRulesSource(),
               // Il client lo rimanda al salvataggio: è così che il server si
               // accorge che il file è cambiato mentre lo si modificava.
-              mtime: typeof sentinel.getRulesFilePath === 'function'
-                ? rulesFile.currentMtime(sentinel.getRulesFilePath())
-                : null,
+              mtime: getRulesStore().read('rules').mtime,
             };
           } catch (err) {
             ctx.status = 500;
@@ -578,13 +561,11 @@ module.exports = {
             return;
           }
 
-          if (typeof sentinel.getRulesFilePath === 'function') {
-            const conflict = staleWriteConflict(sentinel.getRulesFilePath(), body.knownMtime);
-            if (conflict) {
-              ctx.status = 409;
-              ctx.body = { ...conflict, ruleName };
-              return;
-            }
+          const conflict = staleWriteConflict(getRulesStore().read('rules').mtime, body.knownMtime);
+          if (conflict) {
+            ctx.status = 409;
+            ctx.body = { ...conflict, ruleName };
+            return;
           }
 
           try {
@@ -707,13 +688,13 @@ module.exports = {
         path: '/rules/raw',
         access: pluginAccess,
         handler: async (ctx) => {
-          const sentinel = getSentinel();
-          if (!sentinel || typeof sentinel.getRulesFilePath !== 'function') {
+          const store = getRulesStore();
+          if (!getSentinel() || !store) {
             ctx.body = serviceUnavailable({ content: '' });
             return;
           }
-          const result = rulesFile.readRaw(sentinel.getRulesFilePath());
-          ctx.body = { enabled: true, ...result, backups: rulesFile.listBackups(ownFolder || __dirname) };
+          const { ok, content, error = null, mtime } = store.read('rules');
+          ctx.body = { enabled: true, ok, content, error, mtime, backups: store.listBackups('rules') };
         },
       },
 
@@ -746,53 +727,52 @@ module.exports = {
         access: pluginAccess,
         handler: async (ctx) => {
           const sentinel = getSentinel();
-          if (!sentinel || typeof sentinel.getRulesFilePath !== 'function') {
+          const store = getRulesStore();
+          if (!sentinel || !store) {
             ctx.status = 503;
             ctx.body = serviceUnavailable();
             return;
           }
 
-          const body = ctx.request.body || {};
-          const content = body.content;
-          const filePath = sentinel.getRulesFilePath();
+          const { content, knownMtime } = ctx.request.body || {};
 
           // PRIMA della validazione: se il file è cambiato sotto i piedi, il
           // testo in pancia al browser è vecchio, e dirgli che è valido non
           // servirebbe a niente se non a incoraggiarlo a scriverlo sopra.
-          const conflict = staleWriteConflict(filePath, body.knownMtime);
+          const conflict = staleWriteConflict(store.read('rules').mtime, knownMtime);
           if (conflict) {
             ctx.status = 409;
             ctx.body = conflict;
             return;
           }
 
-          const check = validateText(content, sentinel);
-
           // Validazione LATO SERVER prima di ogni scrittura, con il validatore
           // del service: quella del browser è comodità, questa è la garanzia.
+          const check = validateText(content, sentinel);
           if (!check.ok) {
             ctx.status = 400;
             ctx.body = { ...check, saved: false };
             return;
           }
 
-          const backup = rulesFile.createBackup(filePath, ownFolder || __dirname, custom.maxBackupsPerFile);
-          const written = rulesFile.writeRaw(filePath, content);
-
-          if (!written.ok) {
-            ctx.status = 500;
-            ctx.body = { ok: false, saved: false, error: written.error };
+          // Copia, scrittura e ricarica le fa il service (core/configStore.js), che
+          // ricontrolla: fra qui e lì il file può cambiare ancora.
+          const result = await store.save('rules', content, { maxBackups: custom.maxBackupsPerFile, knownMtime });
+          if (!result.ok) {
+            ctx.status = { conflict: 409, 'write-failed': 500 }[result.status] || 400;
+            ctx.body = result.status === 'conflict'
+              ? { ok: false, saved: false, conflict: true, error: result.error, knownMtime, currentMtime: result.currentMtime }
+              : { ok: false, saved: false, error: result.error || result.errors.join('; ') };
             return;
           }
 
-          const ruleCount = sentinel.reloadRules();
           ctx.body = {
             ok: true,
             saved: true,
-            ruleCount,
-            warnings: check.warnings,
-            backup: backup.file,
-            backupError: backup.error,
+            ruleCount: result.reloaded,
+            warnings: result.warnings,
+            backup: result.backup,
+            backupError: result.backupError,
           };
         },
       },

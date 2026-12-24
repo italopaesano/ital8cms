@@ -196,6 +196,7 @@ La porta dedicata 19400 + `reuseExistingServer: false` in `playwright.config.js`
 ```
 npm test
   ├─ jest (unit + integration) — usa ital8Config.json5 originale
+  │   ├─ tests/preparePluginData.js porta i file vivi in /data/<plugin>/ (come farebbe il boot)
   │   └─ tests/setup.js ripristina config a versione git tra i test
   │
   └─ npx playwright test (E2E)
@@ -362,7 +363,7 @@ Oltre ai test del core in `/tests/`, **ogni plugin e ogni tema può dichiarare i
 ```
 plugins/myPlugin/
 ├── main.js
-├── pluginConfig.json5
+├── pluginConfig.default.json5
 ├── pluginDescription.json5
 └── tests/                     # ⭐ scoperta automatica da Jest
     ├── unit/                  # test di funzioni pure esportate
@@ -610,7 +611,7 @@ del codice di produzione, quindi una scelta a sé.
 
 ### Isolamento del filesystem (`createPluginSandbox`)
 
-**REGOLA CRITICA:** i test **NON devono mai scrivere** dentro la cartella reale del plugin (es. `plugins/myPlugin/data.json5`). Questo contaminerebbe l'ambiente di sviluppo e rompererebbe il determinismo dei test.
+**REGOLA CRITICA:** i test **NON devono mai scrivere** nelle cartelle reali del plugin, né in quella del codice né in `/data/<plugin>/`. Questo contaminerebbe l'ambiente di sviluppo e rompererebbe il determinismo dei test.
 
 Usare sempre `createPluginSandbox()` per operazioni su filesystem:
 
@@ -643,11 +644,35 @@ describe('myPlugin file operations', () => {
 
 **API del sandbox:**
 - `sandbox.path` — path assoluto della directory plugin isolata
-- `sandbox.pluginConfigPath`, `sandbox.pluginDescriptionPath` — path ai file generati
+- `sandbox.pluginConfigPath`, `sandbox.pluginDescriptionPath` — path ai file generati. Il
+  descrittore vivo sta nella cartella del sandbox, quindi `getPluginDataFolder(sandbox.path)`
+  risponde quella: codice e file vivi insieme, per comodità del test
 - `sandbox.writeFile(relativePath, content)` — scrive file arbitrario
 - `sandbox.writeJson5(relativePath, obj)` — scrive file JSON5 con header standard
 - `sandbox.readFile(relativePath)` / `sandbox.exists(relativePath)`
 - `sandbox.cleanup()` — **sempre** in `afterEach` / `afterAll`
+
+### Un sito intero, usa e getta (`tests/integration/trialSite.js`)
+
+Certe domande non hanno risposta in un test di una funzione: dove finiscono i file di un
+sito che gira davvero? chi li cerca ancora nel posto sbagliato? Per queste c'è un sito di
+prova: `createTrialSite()` lo costruisce in una cartella temporanea dai file del repository
+(`git ls-files`, quindi mai con i file vivi di chi lancia i test), ci crea un utente col
+wizard, lo avvia, e lo **usa**: login, tutte le rotte GET, tutte le pagine, i salvataggi
+delle GUI. Alle altre rotte che scrivono **bussa** con una richiesta vuota
+(`knockEverywhere`): quasi tutte la rifiutano, nessuna deve rispondere 5xx.
+
+Con `record: true` il server parte con `pluginFileRecorder.js` precaricato, che annota ogni
+accesso a qualcosa dentro `plugins/` che non è codice, e ogni plugin che apre un file di un
+altro in `/data`, con la catena di chi l'ha chiesto. È il presidio dello standard `/data/<plugin>/`: una lettura rimasta indietro non trova
+nulla, ripiega su un valore di default e tace — solo osservandola la si vede.
+
+| Test | Cosa verifica |
+|---|---|
+| `tests/integration/pluginSkillTemplates.test.js` | i plugin che scrive la skill `ital8cms-plugin-creator`, generati dai suoi modelli, funzionano e tengono i loro file in `/data` |
+| `tests/integration/pluginDataFolder.test.js` | sito nuovo: nessuno scrive, legge o cerca dati in `plugins/`, e nessun plugin apre i file di un altro |
+| `tests/integration/pluginRelocation.test.js` | sito vecchio: i file si spostano, gli utenti entrano, nulla si perde |
+| `tests/integration/updateSystem/wayBack.test.js` | ritorno a una versione che non conosce `/data` |
 
 ### Comandi npm
 
@@ -704,7 +729,7 @@ Eseguibile con: `npm run test:plugin --plugin=bootstrapNavbar`
 
 ### Come Jest filtra i plugin/temi inattivi
 
-Il file `tests/jest.config.js` legge all'avvio tutti i `pluginConfig.json5` e `themeConfig.json5`, e aggiunge dinamicamente a `testPathIgnorePatterns` i path dei plugin/temi con `active: 0`. Disattivando un plugin nel config, i suoi test vengono saltati automaticamente senza modifiche al codice.
+Il file `tests/jest.config.js` legge all'avvio tutti i `pluginConfig.json5` (in `/data/<plugin>/`) e `themeConfig.json5`, e aggiunge dinamicamente a `testPathIgnorePatterns` i path dei plugin/temi con `active: 0`. Disattivando un plugin nel config, i suoi test vengono saltati automaticamente senza modifiche al codice.
 
 ### File di riferimento
 

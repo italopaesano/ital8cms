@@ -22,6 +22,9 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
+const { validateGlobalSettings, validatePageRules } = require('./lib/seoConfigValidator');
 const { resolvePathZones, pathWithoutPrefix } = require('../../core/pathZoneResolver');
 const PatternMatcher = require('../../core/patternMatcher');
 const { generateMetaTags } = require('./lib/metaTagGenerator');
@@ -48,11 +51,11 @@ module.exports = {
     this.pathPluginFolder = pathPluginFolder;
 
     // Carica configurazione plugin
-    const pluginConfigPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const pluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     this.config = loadJson5(pluginConfigPath).custom;
 
     // Carica regole SEO per pagina
-    this.seoPagesPath = path.join(pathPluginFolder, 'seoPages.json5');
+    this.seoPagesPath = path.join(getPluginDataFolder(pathPluginFolder), 'seoPages.json5');
     this.seoPages = this._loadSeoPages();
 
     // Carica configurazione globale ital8cms (per indexFiles, hideExtension, wwwPath, debugMode)
@@ -127,9 +130,8 @@ module.exports = {
         },
         handler: async (ctx) => {
           // Rileggi configurazione e regole
-          const pluginConfigPath = path.join(this.pathPluginFolder, 'pluginConfig.json5');
-          this.config = loadJson5(pluginConfigPath).custom;
-          this.seoPages = this._loadSeoPages();
+          this._reloadConfig();
+          this._reloadPageRules();
 
           // Rigenera file
           const report = this._generateFiles();
@@ -149,6 +151,8 @@ module.exports = {
       getSeoPages: () => ({ ...this.seoPages }),
       regenerate: () => this._generateFiles(),
       findPageRule: (urlPath) => this._findPageRule(urlPath),
+      // Lettura e salvataggio delle configurazioni, per adminSeo (core/configStore.js)
+      configStore: this.configStore,
     };
   },
 
@@ -164,6 +168,17 @@ module.exports = {
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // METODI PRIVATI
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  // Dopo un salvataggio vale subito il file salvato, e SOLO quello. Rileggerli entrambi
+  // spegneva tutte le regole per pagina — `noindex` compresi — salvando il nome del sito
+  // mentre seoPages.json5 aveva un errore di sintassi, e il pannello diceva « salvato ».
+  _reloadConfig() {
+    this.config = loadJson5(path.join(getPluginDataFolder(this.pathPluginFolder), 'pluginConfig.json5')).custom;
+  },
+
+  _reloadPageRules() {
+    this.seoPages = loadJson5(this.seoPagesPath);
+  },
 
   /**
    * Carica seoPages.json5 con gestione errori.
@@ -265,3 +280,16 @@ module.exports = {
     return report;
   },
 };
+
+/**
+ * The configurations of this plugin, for adminSeo: it never opens our files.
+ *   config     the `custom` block of pluginConfig.json5
+ *   pageRules  seoPages.json5, the whole file as text
+ */
+module.exports.configStore = createConfigStore({
+  getFolder: () => getPluginDataFolder(module.exports.pathPluginFolder),
+  entries: {
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateGlobalSettings, afterSave: () => module.exports._reloadConfig() },
+    pageRules: { file: 'seoPages.json5', validate: validatePageRules, afterSave: () => module.exports._reloadPageRules() },
+  },
+});

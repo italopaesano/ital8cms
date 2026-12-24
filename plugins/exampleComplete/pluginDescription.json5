@@ -2,6 +2,7 @@
 {
   "name": "exampleComplete",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "Plugin di esempio completo che dimostra tutte le funzionalità del sistema plugin di ital8cms",
   "author": "ital8cms Team",
   "email": "italopaesano@protonmail.com",

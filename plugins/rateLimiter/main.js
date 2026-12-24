@@ -31,6 +31,8 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
 const logger = require('../../core/logger');
 const PatternMatcher = require('../../core/patternMatcher');
 
@@ -54,9 +56,10 @@ const globalPrefix = ital8Conf.globalPrefix || '';
 // e non cambiano a caldo (cambiarli richiede un riavvio comunque).
 const zoneMap = resolvePathZones(ital8Conf);
 
-let pluginFolder = null;
+let dataFolder = null;   // where the live files are (core/pluginDataFolder.js)
 let custom = null; // pluginConfig.custom
 let cachedRules = null; // Map<string, object> ruleName → override
+let lastReadRules = new Map(); // the last ones that could be read
 let engine = null;
 let stateStore = null;
 let attemptLog = null;
@@ -72,18 +75,21 @@ function loadRules() {
   }
   const map = new Map();
   try {
-    const data = loadJson5(path.join(pluginFolder, 'protectedRoutes.json5'));
+    const data = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
     const rules = Array.isArray(data.rules) ? data.rules : [];
     for (const rule of rules) {
       if (rule && typeof rule.name === 'string' && !map.has(rule.name)) {
         map.set(rule.name, rule);
       }
     }
+    lastReadRules = map;
   } catch (err) {
-    logger.warn(LOG_PREFIX, `Lettura protectedRoutes.json5 fallita: ${err.message}`);
+    // Un file illeggibile non spegne le regole in vigore: basterebbe un errore di
+    // sintassi e un salvataggio delle impostazioni, che azzera la cache.
+    logger.warn(LOG_PREFIX, `Lettura protectedRoutes.json5 fallita, restano le regole di prima: ${err.message}`);
   }
-  cachedRules = map;
-  return map;
+  cachedRules = lastReadRules;
+  return cachedRules;
 }
 
 /** Risolve la policy effettiva per una regola: default + override. */
@@ -164,7 +170,7 @@ function resolveExemptPaths(customConfig) {
  */
 function reloadConfig() {
   try {
-    const cfg = loadJson5(path.join(pluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     custom = cfg.custom || {};
     resolveExemptPaths(custom);
     cachedRules = null; // le policy effettive dipendono anche dai defaults
@@ -174,12 +180,34 @@ function reloadConfig() {
   return JSON.parse(JSON.stringify(custom));
 }
 
+/** Validates a candidate `custom` block together with the rules in force. */
+function validateCustom(newCustom) {
+  let rulesData = {};
+  try {
+    rulesData = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
+  } catch (e) { /* file assente: validazione solo del custom */ }
+  return validate(newCustom, rulesData);
+}
+
+/**
+ * The configurations of this plugin, for adminRateLimiter: it never opens our files.
+ *   rules   protectedRoutes.json5, the whole file as text
+ *   config  the `custom` block of pluginConfig.json5
+ */
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    rules: { file: 'protectedRoutes.json5', validate: (rulesData) => validate(custom, rulesData), afterSave: reloadRules },
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateCustom, afterSave: reloadConfig },
+  },
+});
+
 module.exports = {
 
   async loadPlugin(pluginSys, pathPluginFolder) {
-    pluginFolder = pathPluginFolder;
+    dataFolder = getPluginDataFolder(pathPluginFolder);
 
-    const cfg = loadJson5(path.join(pathPluginFolder, 'pluginConfig.json5'));
+    const cfg = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
     custom = cfg.custom || {};
     resolveExemptPaths(custom);
 
@@ -191,7 +219,7 @@ module.exports = {
     // Validazione configurazione + regole
     let rulesData = {};
     try {
-      rulesData = loadJson5(path.join(pathPluginFolder, 'protectedRoutes.json5'));
+      rulesData = loadJson5(path.join(dataFolder, 'protectedRoutes.json5'));
     } catch (err) {
       logger.warn(LOG_PREFIX, `protectedRoutes.json5 non leggibile: ${err.message}`);
     }
@@ -207,7 +235,7 @@ module.exports = {
 
     // Audit log (opzionale)
     if (custom.log && custom.log.enabled) {
-      attemptLog = new AttemptLog(pathPluginFolder, custom.log);
+      attemptLog = new AttemptLog(dataFolder, custom.log);
       attemptLog.init();
     }
 
@@ -232,7 +260,7 @@ module.exports = {
     // Persistenza stato
     // `normalizeClientId` è iniettata qui e non vive nello store: la semantica
     // degli IP appartiene al plugin, lo store sa solo di file.
-    stateStore = new StateStore(pathPluginFolder, engine, {
+    stateStore = new StateStore(dataFolder, engine, {
       ...(custom.state || {}),
       normalizeClientId: normalizeIpForKey,
     });
@@ -389,7 +417,9 @@ module.exports = {
    * grazie al fallback `if (rl)`.
    */
   getObjectToShareToOthersPlugin(forPlugin) {
-    if (!engine) return null;
+    // Spento: per tutti è come se non ci fosse. La sola GUI riceve le configurazioni,
+    // altrimenti non potrebbe nemmeno mostrarle.
+    if (!engine) return forPlugin === 'adminRateLimiter' ? { configStore } : null;
 
     const trustProxy = custom.trustProxy === true;
     // Restituisce una CHIAVE già normalizzata, non un indirizzo: vedi la nota
@@ -460,13 +490,10 @@ module.exports = {
 
       // Validazione (riuso del validator del plugin) — usata prima del salvataggio
       validateRules: (rulesData) => validate(custom, rulesData),
-      validateConfig: (newCustom) => {
-        let rulesData = {};
-        try {
-          rulesData = loadJson5(path.join(pluginFolder, 'protectedRoutes.json5'));
-        } catch (e) { /* file assente: validazione solo del custom */ }
-        return validate(newCustom, rulesData);
-      },
+      validateConfig: validateCustom,
+
+      // Lettura e salvataggio delle configurazioni (core/configStore.js)
+      configStore,
 
       // Hot-reload (dopo che adminRateLimiter ha scritto i file .json5)
       reloadRules,

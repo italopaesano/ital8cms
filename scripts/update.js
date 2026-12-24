@@ -12,6 +12,8 @@
  *   FETCH      git fetch --tags (rete, PRIMA dello stop: un errore qui non ferma il server)
  *   BACKUP     snapshot pre-update (backupEngine)
  *   STOP       ferma il server self-managed (SIGTERM)
+ *   BACK       solo verso una versione che non conosce /data/<plugin>/: i file dei
+ *              plugin tornano in plugins/, dove quella versione li cerca
  *   APPLY      salva node_modules per il rollback offline · git checkout <tag>
  *   DEPS       npm install (o --clean → npm ci); il postinstall del target
  *              sincronizza le dipendenze di plugin/temi e riallinea i config vivi
@@ -33,6 +35,8 @@ const { execFileSync } = require('child_process');
 const updateEngine = require('./lib/updateEngine');
 const serverControl = require('./lib/serverControl');
 const backupEngine = require('./lib/backupEngine');
+const relocatePluginData = require('../core/relocatePluginData');
+const { acquireSingleProcessLock, releaseSingleProcessLock } = require('../core/singleProcessLock');
 const { parseArgs } = require('./lib/cliArgs');
 
 const projectRoot = process.env.ITAL8CMS_PROJECT_ROOT
@@ -163,6 +167,30 @@ async function main() {
       fail('il server non si è fermato entro il timeout. Fermalo a mano e riprova.');
     }
     if (stop.stopped) process.stdout.write('ℹ server fermato (SIGTERM).\n');
+
+    // BACK — la versione di arrivo non conosce /data/<plugin>/: cercherebbe gli
+    // account in plugins/, non li troverebbe e li ricreerebbe vuoti. Se poi
+    // l'aggiornamento fallisce e si torna qui, il prossimo avvio li riporta in /data.
+    if (!updateEngine.existsAt(projectRoot, target.tag, 'core/pluginDataFolder.js')) {
+      process.stdout.write(`⇩ ${target.tag} non conosce /data/<plugin>/: riporto i file dei plugin in plugins/...\n`);
+      const lock = acquireSingleProcessLock({ projectRoot });
+      if (!lock.acquired) { fs.rmSync(LOCK_FILE, { force: true }); fail(`il CMS è ancora in esecuzione (PID ${lock.heldBy.pid}): fermalo e riprova. Nessuna modifica applicata.`); }
+      try {
+        const back = await relocatePluginData.goBack(projectRoot);
+        process.stdout.write(`  ✓ ${back.moved} file di ${back.plugins.length} plugin${back.archive ? ` (registro in ${back.archive})` : ''}\n`);
+        if (back.discarded.length > 0) process.stdout.write(`  ℹ in plugins/ c'erano ${back.discarded.length} altre versioni di questi file: sono conservate in ${back.archive}/discarded/\n`);
+        if (back.left.length > 0) {
+          process.stdout.write('  ⚠ la cartella di prima di questi file è fuori dal progetto, dove non si scrive: restano in data/, e la versione vecchia non li vedrà\n');
+          for (const file of back.left.slice(0, 15)) process.stdout.write(`      ${file}\n`);
+          if (back.left.length > 15) process.stdout.write(`      … e altri ${back.left.length - 15}\n`);
+        }
+      } catch (err) {
+        fs.rmSync(LOCK_FILE, { force: true });
+        fail(`i file dei plugin non si possono riportare in plugins/, e senza la versione ${target.tag} partirebbe senza utenti: ${err.message}\n  Nessuna modifica applicata.`);
+      } finally {
+        releaseSingleProcessLock({ projectRoot });
+      }
+    }
 
     // Record rollback ref + move node_modules aside (rollback offline).
     const rollbackRef = updateEngine.currentRef(projectRoot);

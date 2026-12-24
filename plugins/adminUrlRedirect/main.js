@@ -21,10 +21,12 @@
  *    regole a mano è esattamente il lavoro che una GUI deve togliere.
  *
  * 2. SALVARE NON BASTA, BISOGNA RICARICARE. `urlRedirect` mette in cache le
- *    regole quando `debugMode` è 0 — che è il default spedito. Ogni rotta che
- *    scrive chiama quindi `reloadRules()` / `reloadConfig()`: senza, la regola
+ *    regole quando `debugMode` è 0 — che è il default spedito. Dopo ogni
+ *    scrittura servono quindi `reloadRules()` / `reloadConfig()`: senza, la regola
  *    finirebbe su disco mentre il sito continua a servire quelle lette al boot.
- *    Chi sviluppa con `debugMode: 1` non vedrebbe mai il problema.
+ *    Chi sviluppa con `debugMode: 1` non vedrebbe mai il problema. Per questo la
+ *    ricarica la fa il proprietario, dentro lo stesso salvataggio: questo plugin
+ *    non scrive i file di `urlRedirect`, gli chiede di farlo (`configStore`).
  *
  * Vedi la convenzione "Twin Admin Plugin" e "The Three Views" in CLAUDE.md.
  */
@@ -32,22 +34,20 @@
 'use strict';
 
 const path = require('path');
-const JSON5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
-const editJson5 = require('../../core/editJson5');
-const safeConfigWrite = require('../../core/safeConfigWrite');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { sendSaveResult } = require('../../core/configStore');
 
 const pluginName = path.basename(__dirname);
 
 // Config caricata a livello di modulo: serve già pronta in
 // getObjectToShareToWebPages(), che pluginSys invoca PRIMA di loadPlugin().
-const ownConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const ownConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const custom = ownConfig.custom || {};
 const maxBackups = custom.maxBackupsPerFile || 10;
 const maxChainHops = custom.maxChainHops || 10;
 
 let myPluginSys = null;
-let ownFolder = null; // cartella di questo plugin (per i backup)
 
 // I redirect decidono dove va il traffico del sito: accesso riservato a
 // root (0) e admin (1), come per le altre configurazioni sensibili.
@@ -61,27 +61,19 @@ function getUrlRedirect() {
   return myPluginSys ? myPluginSys.getSharedObject('urlRedirect') : null;
 }
 
-/** Cartella del plugin di servizio urlRedirect (per leggere/scrivere i suoi .json5). */
-function urlRedirectFolder() {
-  const p = myPluginSys && myPluginSys.getPlugin('urlRedirect');
-  return (p && p.pathPluginFolder) ? p.pathPluginFolder : null;
+/**
+ * Le configurazioni di urlRedirect, offerte da lui: questo plugin non apre i suoi file
+ * (docs/decisions/plugin-data-folder.it.md, regola 5). `null` se non è disponibile.
+ */
+function serviceConfig() {
+  const service = getUrlRedirect();
+  return (service && service.configStore) || null;
 }
 
-/** Cartella backup di questo plugin admin. */
-function backupDir() {
-  return path.join(ownFolder || __dirname, 'backups');
-}
-
-/** Path del file delle regole del servizio. */
-function redirectMapPath() {
-  const folder = urlRedirectFolder();
-  return folder ? path.join(folder, 'redirectMap.json5') : null;
-}
-
-/** Path del descrittore del servizio (per il blocco custom). */
-function servicePluginConfigPath() {
-  const folder = urlRedirectFolder();
-  return folder ? path.join(folder, 'pluginConfig.json5') : null;
+/** Salva passando dal proprietario, che valida, fa la copia, scrive e ricarica. */
+async function saveAndReply(ctx, name, payload, extraOf) {
+  const result = await serviceConfig().save(name, payload, { maxBackups });
+  sendSaveResult(ctx, result, result.ok ? extraOf(result) : undefined);
 }
 
 /**
@@ -89,25 +81,15 @@ function servicePluginConfigPath() {
  * Accentra la risposta così ogni rotta la dà identica.
  */
 function refuseIfServiceDown(ctx, body) {
-  if (getUrlRedirect() && urlRedirectFolder()) return false;
+  if (serviceConfig()) return false;
   ctx.status = 409;
   ctx.body = Object.assign({ success: false, enabled: false, error: 'urlRedirect disattivato' }, body || {});
   return true;
 }
 
-/**
- * Parsifica una stringa JSON5 arrivata dall'editor.
- * @returns {{ ok: true, value: * }|{ ok: false, error: string }}
- */
-function parseEditorPayload(content) {
-  if (typeof content !== 'string') {
-    return { ok: false, error: 'content (stringa) obbligatorio' };
-  }
-  try {
-    return { ok: true, value: JSON5.parse(content) };
-  } catch (e) {
-    return { ok: false, error: 'JSON5 non valido: ' + e.message };
-  }
+/** L'editor manda testo: qualunque altra cosa è un payload malformato, non un valore. */
+function asText(content) {
+  return typeof content === 'string' ? content : undefined;
 }
 
 /**
@@ -130,9 +112,8 @@ function normalizeFormRule(raw) {
 }
 
 module.exports = {
-  async loadPlugin(pluginSys, pathPluginFolder) {
+  async loadPlugin(pluginSys) {
     myPluginSys = pluginSys;
-    ownFolder = pathPluginFolder;
     console.log(`[${pluginName}] Plugin loaded`);
   },
 
@@ -208,19 +189,13 @@ module.exports = {
         path: '/rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          const file = redirectMapPath();
-          if (!file) {
+          const config = serviceConfig();
+          if (!config) {
             ctx.status = 409;
             ctx.body = { enabled: false, error: 'urlRedirect non disponibile' };
             return;
           }
-          let content = '';
-          try {
-            content = safeConfigWrite.readRaw(file);
-          } catch (e) {
-            content = '';
-          }
-          ctx.body = { enabled: !!getUrlRedirect(), content };
+          ctx.body = { enabled: true, content: config.read('rules').content };
         },
       },
 
@@ -231,12 +206,7 @@ module.exports = {
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx, { valid: false, errors: ['urlRedirect disattivato'], warnings: [] })) return;
 
-          const parsed = parseEditorPayload((ctx.request.body || {}).content);
-          if (!parsed.ok) {
-            ctx.body = { valid: false, errors: [parsed.error], warnings: [] };
-            return;
-          }
-          ctx.body = getUrlRedirect().validateRules(parsed.value);
+          ctx.body = serviceConfig().validate('rules', (ctx.request.body || {}).content);
         },
       },
 
@@ -246,33 +216,7 @@ module.exports = {
         access: pluginAccess,
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx)) return;
-
-          const parsed = parseEditorPayload((ctx.request.body || {}).content);
-          if (!parsed.ok) {
-            ctx.status = 400;
-            ctx.body = { success: false, error: parsed.error };
-            return;
-          }
-
-          const ur = getUrlRedirect();
-          const esito = ur.validateRules(parsed.value);
-          if (!esito.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: esito.errors, warnings: esito.warnings };
-            return;
-          }
-
-          const file = redirectMapPath();
-          try {
-            safeConfigWrite.backup(file, backupDir(), maxBackups);
-            safeConfigWrite.writeAtomic(file, (ctx.request.body || {}).content);
-            // Senza questo il file è nuovo e il sito serve ancora le regole vecchie.
-            const ruleCount = ur.reloadRules();
-            ctx.body = { success: true, warnings: esito.warnings, ruleCount };
-          } catch (e) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: 'Scrittura fallita: ' + e.message };
-          }
+          await saveAndReply(ctx, 'rules', (ctx.request.body || {}).content, (result) => ({ ruleCount: result.reloaded }));
         },
       },
 
@@ -303,42 +247,15 @@ module.exports = {
             return;
           }
 
-          const normalizzate = rules.map(normalizeFormRule);
-
-          // Si valida la stessa struttura che il file avrà, non il payload del
-          // form: è l'invariante che guiConfigRoundTrip presidia — ciò che una
-          // GUI salva deve essere ciò che la stessa GUI potrà ricaricare.
-          const ur = getUrlRedirect();
-          const esito = ur.validateRules({ redirects: normalizzate });
-          if (!esito.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: esito.errors, warnings: esito.warnings };
-            return;
-          }
-
-          const file = redirectMapPath();
-          try {
-            safeConfigWrite.backup(file, backupDir(), maxBackups);
-
-            // editJson5 sostituisce SOLO la chiave "redirects": l'intestazione
-            // del file — una ventina di righe che documentano i tipi di pattern
-            // — e `schemaVersion` sopravvivono. I commenti INTERNI all'array
-            // non sempre si possono preservare, e `droppedComments` dice quali
-            // sono andati persi: li rimandiamo alla GUI perché li mostri,
-            // invece di tacere una perdita.
-            const risultato = await editJson5(file, 'redirects', normalizzate);
-            const ruleCount = ur.reloadRules();
-
-            ctx.body = {
-              success: true,
-              warnings: esito.warnings,
-              ruleCount,
-              droppedComments: risultato.droppedComments || [],
-            };
-          } catch (e) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: 'Scrittura fallita: ' + e.message };
-          }
+          // Il proprietario valida la stessa struttura che il file avrà, e sostituisce
+          // la sola chiave "redirects": l'intestazione del file — una ventina di righe
+          // che documentano i tipi di pattern — e `schemaVersion` sopravvivono. I
+          // commenti INTERNI all'array non sempre si possono preservare:
+          // `droppedComments` dice quali, e la GUI li mostra.
+          await saveAndReply(ctx, 'redirects', rules.map(normalizeFormRule), (result) => ({
+            ruleCount: result.reloaded,
+            droppedComments: result.droppedComments,
+          }));
         },
       },
 
@@ -350,19 +267,13 @@ module.exports = {
         path: '/config',
         access: pluginAccess,
         handler: async (ctx) => {
-          const file = servicePluginConfigPath();
-          if (!file) {
+          const config = serviceConfig();
+          if (!config) {
             ctx.status = 409;
             ctx.body = { enabled: false, error: 'urlRedirect non disponibile' };
             return;
           }
-          let content = '{}';
-          try {
-            content = JSON.stringify(loadJson5(file).custom || {}, null, 2);
-          } catch (e) {
-            content = '{}';
-          }
-          ctx.body = { enabled: !!getUrlRedirect(), content };
+          ctx.body = { enabled: true, content: config.read('config').content || '{}' };
         },
       },
 
@@ -373,12 +284,7 @@ module.exports = {
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx, { valid: false, errors: ['urlRedirect disattivato'], warnings: [] })) return;
 
-          const parsed = parseEditorPayload((ctx.request.body || {}).content);
-          if (!parsed.ok) {
-            ctx.body = { valid: false, errors: [parsed.error], warnings: [] };
-            return;
-          }
-          ctx.body = getUrlRedirect().validateConfig(parsed.value);
+          ctx.body = serviceConfig().validate('config', asText((ctx.request.body || {}).content));
         },
       },
 
@@ -388,35 +294,7 @@ module.exports = {
         access: pluginAccess,
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx)) return;
-
-          const parsed = parseEditorPayload((ctx.request.body || {}).content);
-          if (!parsed.ok) {
-            ctx.status = 400;
-            ctx.body = { success: false, error: parsed.error };
-            return;
-          }
-
-          const ur = getUrlRedirect();
-          const esito = ur.validateConfig(parsed.value);
-          if (!esito.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: esito.errors, warnings: esito.warnings };
-            return;
-          }
-
-          const file = servicePluginConfigPath();
-          try {
-            // editJson5 sostituisce SOLO il blocco "custom", preservando il
-            // resto del file (active/isInstalled/weight/dependency e i loro
-            // commenti).
-            safeConfigWrite.backup(file, backupDir(), maxBackups);
-            await editJson5(file, 'custom', parsed.value);
-            const stato = await ur.reloadConfig();   // async dalla fase 2 (v3.71.0)
-            ctx.body = { success: true, warnings: esito.warnings, ...stato };
-          } catch (e) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: 'Scrittura fallita: ' + e.message };
-          }
+          await saveAndReply(ctx, 'config', asText((ctx.request.body || {}).content), (result) => result.reloaded);
         },
       },
 

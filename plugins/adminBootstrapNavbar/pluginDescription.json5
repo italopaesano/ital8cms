@@ -2,6 +2,7 @@
 {
   "name": "adminBootstrapNavbar",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "Admin plugin for creating and managing bootstrapNavbar navigation menus through a GUI editor",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

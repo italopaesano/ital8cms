@@ -73,8 +73,8 @@ core/admin/
 ```
 plugins/adminUsers/
 ├── main.js                    # Logica plugin (standard)
-├── pluginConfig.json5         # Config plugin (with adminSections array)
-├── pluginDescription.json5    # Metadata plugin (standard)
+├── pluginConfig.default.json5 # Config di partenza (con l'array adminSections)
+├── pluginDescription.json5    # Metadata plugin (con usesDataFolder: true)
 ├── adminWebSections/          # Admin sections container directory
 │   ├── usersManagment/        # Directory sezione (nome = sectionId)
 │   │   ├── index.ejs          # Pagina principale sezione
@@ -83,20 +83,20 @@ plugins/adminUsers/
 │   │   └── userDelete.ejs
 │   └── rolesManagment/        # Seconda sezione
 │       └── index.ejs
-├── userAccount.json5          # File dati plugin
-├── userRole.json5
 ├── userManagement.js          # Moduli plugin
 └── roleManagement.js
+
+data/adminUsers/               # I file vivi: configurazione, account, ruoli
 ```
 
 ### File Richiesti per Plugin Admin
 
-#### 1. `pluginConfig.json5` - Dichiarazione Sezioni Admin
+#### 1. `pluginConfig.default.json5` - Dichiarazione Sezioni Admin
 
 ```json5
 {
+  "schemaVersion": 1,
   "active": 1,
-  "isInstalled": 1,
   "weight": 0,
 
   // ℹ️ CONVENZIONE: Plugin con nome che inizia per "admin" sono automaticamente plugin admin
@@ -443,11 +443,11 @@ module.exports = {
 };
 ```
 
-**`pluginConfig.json5`:**
+**`pluginConfig.default.json5`** (il boot ne crea la copia viva in `data/admin{Feature}/`):
 ```json5
 {
+  "schemaVersion": 1,
   "active": 1,
-  "isInstalled": 0,
   "weight": 100,
 
   // ℹ️ CONVENZIONE: Nome plugin inizia con "admin" → automaticamente rilevato come admin plugin
@@ -468,6 +468,7 @@ module.exports = {
 {
   "name": "admin{Feature}",
   "version": "1.0.0",
+  "usesDataFolder": true, // ciò che il plugin scrive sta in data/admin{Feature}/
   "description": "Descrizione plugin admin",
   "author": "Tuo Nome",
   "email": "tua@email.com",
@@ -633,7 +634,7 @@ koaClassicServer(app, {
 - `/core/admin/lib/configManager.js` - Loader config
 - `/core/admin/lib/adminServicesManager.js` - Service discovery
 - `/core/admin/lib/symlinkManager.js` - Gestore symlink
-- `/plugins/{pluginName}/pluginConfig.json5` - Dichiarazione sezioni admin (adminSections array)
+- `/data/{pluginName}/pluginConfig.json5` - Dichiarazione sezioni admin (adminSections array); il `.default` sta in `/plugins/{pluginName}/`
 
 ### Convenzioni Naming
 

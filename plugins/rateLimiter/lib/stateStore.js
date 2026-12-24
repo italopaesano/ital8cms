@@ -38,8 +38,8 @@ class StateStore {
    * @param {object} engine - Istanza di RateLimitEngine (espone serialize/load/dirty)
    * @param {object} config - custom.state: { flushIntervalSeconds }
    */
-  constructor(pluginFolder, engine, config = {}) {
-    this.dir = path.join(pluginFolder, 'state');
+  constructor(dataFolder, engine, config = {}) {
+    this.dir = path.join(dataFolder, 'state');
     this.filePath = path.join(this.dir, 'activeBlocks.json5');
     this.engine = engine;
     this.flushInterval = typeof config.flushIntervalSeconds === 'number' ? config.flushIntervalSeconds : 30;

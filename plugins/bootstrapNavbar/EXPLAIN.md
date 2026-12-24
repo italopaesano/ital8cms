@@ -17,7 +17,7 @@
 ```
 plugins/bootstrapNavbar/
 ├── main.js                    # Entry point, exposes render() to EJS templates
-├── pluginConfig.json5         # Config: depends on bootstrap ^1.0.0, weight 10
+├── pluginConfig.default.json5 # Config: depends on bootstrap ^1.0.0, weight 10
 ├── pluginDescription.json5    # Metadata: name, version 1.0.0, author
 └── lib/
     └── navbarRenderer.js      # Core rendering engine (all logic, ~478 lines)
@@ -476,7 +476,7 @@ npx jest tests/unit/core/servingRootResolver.test.js --verbose
 |------|---------|
 | `plugins/bootstrapNavbar/main.js` | Plugin entry point, `render()` exposure |
 | `plugins/bootstrapNavbar/lib/navbarRenderer.js` | Core rendering engine |
-| `plugins/bootstrapNavbar/pluginConfig.json5` | Plugin config (depends on bootstrap ^1.0.0) |
+| `plugins/bootstrapNavbar/pluginConfig.default.json5` | Plugin config (depends on bootstrap ^1.0.0); the live one is `/data/bootstrapNavbar/pluginConfig.json5` |
 | `plugins/bootstrapNavbar/pluginDescription.json5` | Plugin metadata |
 | `core/servingRootResolver.js` | Path isolation for `configDir` |
 | `www/navbar.main.json5` | Primary navbar configuration |

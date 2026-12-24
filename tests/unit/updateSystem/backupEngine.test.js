@@ -1,6 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const backupEngine = require('../../../scripts/lib/backupEngine');
 
 let root;
@@ -42,17 +43,147 @@ describe('backupEngine', () => {
     expect(list[0].name).toBe(b2.name); // il più recente
   });
 
-  test('restore overlays snapshot back onto the project', () => {
+  test('restore overlays snapshot back onto the project', async () => {
     const b = backupEngine.createBackup(root, { includeGit: false });
     fs.writeFileSync(path.join(root, 'file.txt'), 'MODIFIED', 'utf8');
-    backupEngine.restoreBackup(root, b.name);
+    await backupEngine.restoreBackup(root, b.name);
     expect(fs.readFileSync(path.join(root, 'file.txt'), 'utf8')).toBe('v1');
   });
 
-  test('restore does not clobber node_modules excluded from the snapshot', () => {
+  // The accounts are in there: a snapshot with only the link would have none.
+  test('data/ is a link to another disk: the snapshot has what it holds, and the restore puts it back there', async () => {
+    const disk = path.join(root, 'node_modules', 'disk2'); // anywhere the snapshot does not look
+    fs.mkdirSync(disk);
+    fs.writeFileSync(path.join(disk, 'users.json5'), 'v1');
+    fs.symlinkSync(disk, path.join(root, 'data'));
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    fs.writeFileSync(path.join(disk, 'users.json5'), 'lost');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readFileSync(path.join(disk, 'users.json5'), 'utf8')).toBe('v1');
+    expect(fs.lstatSync(path.join(root, 'data')).isSymbolicLink()).toBe(true);
+  });
+
+  test('the same for the folder of one plugin', async () => {
+    const disk = path.join(root, 'node_modules', 'disk2');
+    fs.mkdirSync(disk);
+    fs.writeFileSync(path.join(disk, 'pluginConfig.json5'), 'v1');
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.symlinkSync(disk, path.join(root, 'data', 'analytics'));
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    expect(fs.readFileSync(path.join(b.dir, 'tree/data/analytics/pluginConfig.json5'), 'utf8')).toBe('v1');
+    fs.rmSync(path.join(disk, 'pluginConfig.json5'));
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readFileSync(path.join(disk, 'pluginConfig.json5'), 'utf8')).toBe('v1');
+  });
+
+  const unlessRoot = process.getuid && process.getuid() === 0 ? test.skip : test;
+  const locked = (folder, run) => {
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+    fs.chmodSync(path.join(root, folder), 0o000);
+    try { return run(); } finally { fs.chmodSync(path.join(root, folder), 0o700); }
+  };
+
+  unlessRoot('data/ is a disk of its own: its lost+found does not stop the snapshot', () => {
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.writeFileSync(path.join(root, 'data', 'x.json5'), 'v1');
+    const b = locked('data/lost+found', () => backupEngine.createBackup(root, { includeGit: false }));
+    expect(fs.readdirSync(path.join(b.dir, 'tree/data'))).toEqual(['x.json5']);
+  });
+
+  unlessRoot('launched by who cannot look into data/: it says so, and makes no snapshot without accounts', () => {
+    locked('data/adminUsers', () => {
+      expect(() => backupEngine.createBackup(root, { includeGit: false })).toThrow(/non puoi leggere data\/adminUsers\/.*utente che esegue il CMS/);
+    });
+    expect(backupEngine.listBackups(root)).toEqual([]);
+  });
+
+  unlessRoot('a snapshot that stops half way does not stay: --latest would choose it', () => {
+    locked('zzz', () => {
+      expect(() => backupEngine.createBackup(root, { includeGit: false })).toThrow(/^zzz: /);
+    });
+    expect(backupEngine.listBackups(root)).toEqual([]);
+  });
+
+  test('a database put back is not left beside the last writes of another moment', async () => {
+    const space = path.join(root, 'data/seo/dbApi');
+    fs.mkdirSync(space, { recursive: true });
+    // Some file systems list a folder in the order of creation: the two orders are both here.
+    const then = ['seo.db', 'uno.db', 'uno.db-wal', 'due.db-wal', 'due.db'];
+    for (const name of then) fs.writeFileSync(path.join(space, name), 'allora');
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    for (const name of [...then, 'seo.db-wal', 'seo.db-shm']) fs.writeFileSync(path.join(space, name), 'adesso');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(Object.fromEntries(fs.readdirSync(space).map((f) => [f, fs.readFileSync(path.join(space, f), 'utf8')]))).toEqual(Object.fromEntries(then.map((name) => [name, 'allora'])));
+  });
+
+  // One is tracked by git: rewritten, it would look changed and block `npm run update`.
+  test('a relative link comes back as it was, not with the path of this folder', async () => {
+    fs.symlinkSync('../file.txt', path.join(root, 'sub', 'link.txt'));
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    expect(fs.readlinkSync(path.join(b.dir, 'tree', 'sub', 'link.txt'))).toBe('../file.txt');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readlinkSync(path.join(root, 'sub', 'link.txt'))).toBe('../file.txt');
+  });
+
+  test('the code of a newer version goes with it, or git would refuse the next update; what is not code stays', async () => {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    git('init', '-q');
+    git('add', 'file.txt', 'sub');
+    git('commit', '-qm', 'old');
+    git('tag', 'old');
+    const b = backupEngine.createBackup(root);
+    for (const name of ['new.js', 'changed.js']) fs.writeFileSync(path.join(root, name), 'official');
+    git('add', 'new.js', 'changed.js');
+    git('commit', '-qm', 'new');
+    git('tag', 'new');
+    const forward = git('rev-parse', 'HEAD').trim();
+    fs.writeFileSync(path.join(root, 'changed.js'), 'by hand');
+    fs.writeFileSync(path.join(root, 'mine.txt'), 'mine');
+
+    await backupEngine.restoreBackup(root, b.name);
+
+    expect(['new.js', 'changed.js', 'mine.txt'].map((f) => fs.existsSync(path.join(root, f)))).toEqual([false, true, true]);
+    fs.rmSync(path.join(root, 'changed.js'));
+    git('checkout', '-q', forward); // nothing in the way
+    expect(fs.readFileSync(path.join(root, 'new.js'), 'utf8')).toBe('official');
+  });
+
+  test('the locks of who is at work now are not in it, and do not come back', async () => {
+    for (const lock of ['.update.lock', 'ital8cms.lock']) fs.writeFileSync(path.join(root, lock), '1');
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    expect(fs.readdirSync(path.join(b.dir, 'tree')).filter((f) => f.endsWith('.lock'))).toEqual([]);
+    fs.rmSync(path.join(root, '.update.lock'));
+    fs.writeFileSync(path.join(b.dir, 'tree', '.update.lock'), '1'); // made by an older version
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.existsSync(path.join(root, '.update.lock'))).toBe(false);
+  });
+
+  test('the links of an older snapshot, written with the path of this folder, come back relative', async () => {
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    const links = path.join(b.dir, 'tree', 'sub');
+    fs.symlinkSync(path.join(root, 'file.txt'), path.join(links, 'inside.txt'));
+    fs.symlinkSync('/altrove/x', path.join(links, 'outside.txt'));
+    await backupEngine.restoreBackup(root, b.name);
+    expect(['inside.txt', 'outside.txt'].map((f) => fs.readlinkSync(path.join(root, 'sub', f)))).toEqual(['../file.txt', '/altrove/x']);
+  });
+
+  // git keeps its packs read-only, and .git is the first folder to be restored: on a cloned
+  // installation the restore had never worked.
+  test('a read-only file does not stop the restore half way', async () => {
+    const pack = path.join(root, '.git', 'objects', 'pack', 'x.pack');
+    fs.mkdirSync(path.dirname(pack), { recursive: true });
+    fs.writeFileSync(pack, 'pack', { mode: 0o444 });
+    const b = backupEngine.createBackup(root);
+    fs.writeFileSync(path.join(root, 'file.txt'), 'MODIFIED', 'utf8');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readFileSync(path.join(root, 'file.txt'), 'utf8')).toBe('v1');
+    expect(fs.readFileSync(pack, 'utf8')).toBe('pack');
+  });
+
+  test('restore does not clobber node_modules excluded from the snapshot', async () => {
     const b = backupEngine.createBackup(root, { includeGit: false }); // no node_modules
     fs.writeFileSync(path.join(root, 'node_modules', 'pkg', 'index.js'), 'CHANGED', 'utf8');
-    backupEngine.restoreBackup(root, b.name);
+    await backupEngine.restoreBackup(root, b.name);
     // node_modules non era nello snapshot → l'overlay non lo tocca
     expect(fs.readFileSync(path.join(root, 'node_modules', 'pkg', 'index.js'), 'utf8')).toBe('CHANGED');
   });

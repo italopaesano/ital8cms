@@ -36,11 +36,21 @@
 
 const fs = require('fs');
 const path = require('path');
-const JSON5 = require('json5');
 const loadJson5 = require('../../../core/loadJson5');
+const getPluginDataFolder = require('../../../core/pluginDataFolder');
 
 const RADICE = path.join(__dirname, '../../..');
 const vivo = (rel) => path.join(RADICE, rel);
+
+/** Il file vivo di un plugin, dov'è adesso (core/pluginDataFolder.js). */
+const vivoDi = (plugin, file) => path.join(getPluginDataFolder(vivo(`plugins/${plugin}`)), file);
+
+/** Le configurazioni offerte dal servizio VERO, sui suoi file veri. */
+function configStoreDi(plugin) {
+  const servizio = require(`../../../plugins/${plugin}/main.js`);
+  servizio.pathPluginFolder = vivo(`plugins/${plugin}`); // lo inietta pluginSys al caricamento
+  return servizio.getObjectToShareToOthersPlugin('test').configStore;
+}
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Le coppie carica → valida, sul file REALE
@@ -63,12 +73,11 @@ const COPPIE = [
     sezione: 'pageRules',
     file: 'plugins/seo/seoPages.json5',
     giro: () => {
-      const fm = require('../../../plugins/adminSeo/lib/seoFileManager');
-      const v = require('../../../plugins/adminSeo/lib/seoConfigValidator');
-      const letto = fm.readPageRules(vivo('plugins/seo'));
-      expect(letto.success).toBe(true);
-      // la GUI rimanda il TESTO che ha ricevuto: lo si riparsifica come fa la rotta
-      return v.validatePageRules(JSON5.parse(letto.raw));
+      const seo = configStoreDi('seo');
+      const letto = seo.read('pageRules');
+      expect(letto.ok).toBe(true);
+      // la GUI rimanda il TESTO che ha ricevuto
+      return seo.validate('pageRules', letto.content);
     },
   },
   {
@@ -76,11 +85,10 @@ const COPPIE = [
     sezione: 'globalSettings',
     file: 'plugins/seo/pluginConfig.json5 (custom)',
     giro: () => {
-      const fm = require('../../../plugins/adminSeo/lib/seoFileManager');
-      const v = require('../../../plugins/adminSeo/lib/seoConfigValidator');
-      const letto = fm.readGlobalSettings(vivo('plugins/seo'));
-      expect(letto.success).toBe(true);
-      return v.validateGlobalSettings(letto.data !== undefined ? letto.data : letto);
+      const seo = configStoreDi('seo');
+      const letto = seo.read('config');
+      expect(letto.ok).toBe(true);
+      return seo.validate('config', letto.data);
     },
   },
   {
@@ -89,8 +97,8 @@ const COPPIE = [
     file: 'plugins/rateLimiter/protectedRoutes.json5',
     giro: () => {
       const { validate } = require('../../../plugins/rateLimiter/lib/configValidator');
-      const custom = loadJson5(vivo('plugins/rateLimiter/pluginConfig.json5')).custom;
-      const regole = loadJson5(vivo('plugins/rateLimiter/protectedRoutes.json5'));
+      const custom = loadJson5(vivoDi('rateLimiter', 'pluginConfig.json5')).custom;
+      const regole = loadJson5(vivoDi('rateLimiter', 'protectedRoutes.json5'));
       // le due rotte della GUI passano entrambe da `validate(custom, regole)`
       return validate(custom, regole);
     },
@@ -105,8 +113,8 @@ const COPPIE = [
       // che prende (config, regole). Scambiarli non dà un errore: `config`
       // verrebbe letto come se avesse `.redirects`, non lo ha, e la risposta
       // sarebbe « missing or invalid "redirects" array » su un file sano.
-      const custom = loadJson5(vivo('plugins/urlRedirect/pluginConfig.json5')).custom;
-      const regole = loadJson5(vivo('plugins/urlRedirect/redirectMap.json5'));
+      const custom = loadJson5(vivoDi('urlRedirect', 'pluginConfig.json5')).custom;
+      const regole = loadJson5(vivoDi('urlRedirect', 'redirectMap.json5'));
       return validate(regole, custom);
     },
     // NOTA DICHIARATA: sull'installazione spedita `redirects` è un array vuoto
@@ -122,7 +130,7 @@ const COPPIE = [
     file: 'plugins/urlRedirect/pluginConfig.json5 (custom)',
     giro: () => {
       const { validateConfig } = require('../../../plugins/urlRedirect/lib/configValidator');
-      return validateConfig(loadJson5(vivo('plugins/urlRedirect/pluginConfig.json5')).custom);
+      return validateConfig(loadJson5(vivoDi('urlRedirect', 'pluginConfig.json5')).custom);
     },
   },
   {
@@ -130,8 +138,17 @@ const COPPIE = [
     sezione: 'analyticsSettings',
     file: 'plugins/analytics/pluginConfig.json5 (custom)',
     giro: () => {
-      const v = require('../../../plugins/adminAnalytics/lib/analyticsConfigValidator');
-      return v.validateSettings(loadJson5(vivo('plugins/analytics/pluginConfig.json5')).custom);
+      const analytics = configStoreDi('analytics');
+      return analytics.validate('config', analytics.read('config').data);
+    },
+  },
+  {
+    gui: 'adminAnalytics',
+    sezione: 'analyticsSettings (editor)',
+    file: 'plugins/analytics/pluginConfig.json5',
+    giro: () => {
+      const analytics = configStoreDi('analytics');
+      return analytics.validate('descriptor', analytics.read('descriptor').content);
     },
   },
   {
@@ -142,7 +159,7 @@ const COPPIE = [
       const servizio = require('../../../plugins/csrfProtection/main.js');
       const condiviso = servizio.getObjectToShareToOthersPlugin('adminCsrfProtection');
       expect(typeof condiviso.validateConfig).toBe('function');
-      return condiviso.validateConfig(loadJson5(vivo('plugins/csrfProtection/pluginConfig.json5')).custom);
+      return condiviso.validateConfig(loadJson5(vivoDi('csrfProtection', 'pluginConfig.json5')).custom);
     },
   },
 ];
@@ -157,8 +174,10 @@ const ESENTI = {
     'della forma non passa inosservata, ferma l\'avvio. È il presidio più forte ' +
     'possibile e non va duplicato qui.',
   adminSentinel:
-    'riusa il validatore DEL SERVICE per scelta dichiarata nel codice, e il ' +
-    'service valida le proprie regole al boot.',
+    'il giro è fatto dal service VERO, con le regole spedite, in ' +
+    'plugins/adminSentinel/tests/unit/realService.test.js: qui servirebbe avviarlo. ' +
+    '(Fino alla v3.80 l\'esenzione diceva « riusa il validatore del service », ed era ' +
+    'falso: la GUI non risolveva i segnaposto e rifiutava il file spedito.)',
   adminUsers:
     'scrive utenti e ruoli, non un descrittore di configurazione: la forma è ' +
     'presidiata da writerCensus e dai test di roleManagement.',

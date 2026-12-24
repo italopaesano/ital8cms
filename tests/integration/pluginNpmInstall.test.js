@@ -25,6 +25,7 @@ const { spawn } = require('child_process');
 
 const loadJson5 = require('../../core/loadJson5');
 const editJson5 = require('../../core/editJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { reservePort, PORT_BUSY } = require('./reservePort');
 
 const PROJECT_ROOT = path.join(__dirname, '..', '..');
@@ -64,7 +65,7 @@ async function buildFixture() {
   // come inactive dal default). Così il boot non prova un npm install per le sue deps.
   const amDefault = path.join(dir, 'plugins', 'adminMedia', 'pluginConfig.default.json5');
   if (fs.existsSync(amDefault)) await editJson5(amDefault, 'active', 0);
-  const amLive = path.join(dir, 'plugins', 'adminMedia', 'pluginConfig.json5');
+  const amLive = path.join(getPluginDataFolder(path.join(dir, 'plugins', 'adminMedia')), 'pluginConfig.json5');
   if (fs.existsSync(amLive)) fs.rmSync(amLive);
 
   return { dir, port };

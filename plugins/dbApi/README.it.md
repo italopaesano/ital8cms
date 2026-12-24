@@ -33,7 +33,7 @@ core restano su file JSON5. Si attiva quando un plugin ne ha davvero bisogno.
 ## Attivarlo
 
 ```bash
-# 1. attiva il plugin nel suo pluginConfig.json5 VIVO
+# 1. attiva il plugin nel suo file vivo, /data/dbApi/pluginConfig.json5
 #    { "active": 1 }
 
 # 2. per SQLite non serve altro: funziona così com'è
@@ -175,7 +175,7 @@ chi installa il tuo plugin.
 
 | Motore | Lo spazio di un plugin |
 |---|---|
-| **SQLite** | un **file**: `/data/dbApi/<plugin>/<plugin>.db` |
+| **SQLite** | un **file**: `/data/<plugin>/dbApi/<plugin>.db`, accanto agli altri dati di quel plugin |
 | **PostgreSQL** | uno **schema** omonimo del plugin |
 | **MariaDB** | un **database** `<prefisso>_<plugin>` |
 
@@ -320,7 +320,6 @@ Tutto in `custom`, dentro `pluginConfig.json5`:
 | Chiave | Default | Nota |
 |---|---|---|
 | `selectedEngine` | `"sqlite"` | `sqlite` · `postgresql` · `mariadb`. **Si sceglie una volta** |
-| `SQLitePath` | `"./data/dbApi"` | radice degli spazi SQLite, relativa alla radice del progetto |
 | `journalMode` | `"WAL"` | `"off"` lascia il default del motore |
 | `postgresql` | *(assente)* | `host`, `port`, `user`, `password`, `database`, `ssl`, `poolSize` |
 | `mariadb` | *(assente)* | come sopra, più `databasePrefix` (default `ital8`) |

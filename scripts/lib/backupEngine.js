@@ -28,6 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const assertDataReadable = require('../../core/assertDataReadable');
 
 const BACKUP_DIRNAME = 'backups';
 const TREE_SUBDIR = 'tree';
@@ -62,6 +63,35 @@ function readGitSha(projectRoot) {
   } catch (_) { return null; }
 }
 
+// `verbatimSymlinks`: senza, cpSync riscrive ogni collegamento relativo con il percorso
+// assoluto di QUESTA cartella. Ripristinando, `themes/SKILL.md` — l'unico tracciato da git —
+// risultava modificato, e da lì `npm run update` si rifiutava di partire.
+const AS_THEY_ARE = { recursive: true, force: true, verbatimSymlinks: true };
+
+// `data` fa eccezione: lei, o la cartella di un plugin al suo interno, può essere un
+// collegamento a un altro disco, e ci sono gli account. Conta ciò che contengono: si copia
+// quello, e si rimette dove il collegamento porta.
+const whereItLeads = (dir) => { try { return fs.realpathSync(dir); } catch (_) { return dir; } };
+
+function copyEntry(src, dest, filter) {
+  if (path.basename(src) !== 'data') { fs.cpSync(src, dest, { ...AS_THEY_ARE, filter }); return; }
+  const to = whereItLeads(dest);
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+  for (const name of fs.readdirSync(src)) {
+    if (name === 'lost+found') continue; // del sistema, se `data` è un disco a sé: non si può leggere
+    fs.cpSync(whereItLeads(path.join(src, name)), whereItLeads(path.join(to, name)), { ...AS_THEY_ARE, filter });
+  }
+}
+
+/** I file che appartengono alla versione installata, così come git li conosce. Senza git, nessuno. */
+function officialFiles(projectRoot) {
+  const git = (...args) => execFileSync('git', args, { cwd: projectRoot, encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
+  try {
+    const changed = new Set(git('diff', '--name-only', '-z', 'HEAD'));
+    return git('ls-files', '-z').filter((file) => !changed.has(file));
+  } catch (_) { return []; }
+}
+
 /**
  * Filtro profondo per fs.cpSync: esclude node_modules (ovunque), *.sock e .tmp a
  * qualsiasi profondità. (backups/ e .git top-level sono gestiti a monte, saltando
@@ -77,7 +107,12 @@ function makeDeepFilter(withNodeModules) {
   };
 }
 
+// Dicono che un processo è al lavoro ADESSO. Dentro uno snapshot — quello di `npm run update`
+// si fa a lock già preso — tornerebbero col ripristino, e nessuno li toglierebbe più.
+const LOCKS = new Set(['.update.lock', 'ital8cms.lock']);
+
 function isExcludedTopLevel(name, { withNodeModules, includeGit }) {
+  if (LOCKS.has(name)) return true;
   if (name === BACKUP_DIRNAME) return true;              // mai copiare i backup dentro un backup
   if (!includeGit && name === '.git') return true;
   if (!withNodeModules && name === 'node_modules') return true;
@@ -99,6 +134,7 @@ function isExcludedTopLevel(name, { withNodeModules, includeGit }) {
  * @returns {{name:string, dir:string, treeDir:string, manifest:object}}
  */
 function createBackup(projectRoot, opts = {}) {
+  assertDataReadable(projectRoot);
   const withNodeModules = opts.withNodeModules === true;
   const includeGit = opts.includeGit !== false;
   const reason = opts.reason || 'manual';
@@ -123,9 +159,13 @@ function createBackup(projectRoot, opts = {}) {
   for (const ent of entries) {
     const name2 = ent.name;
     if (isExcludedTopLevel(name2, { withNodeModules, includeGit })) continue;
-    const src = path.join(projectRoot, name2);
-    const dest = path.join(treeDir, name2);
-    fs.cpSync(src, dest, { recursive: true, force: true, filter: deepFilter });
+    try {
+      copyEntry(path.join(projectRoot, name2), path.join(treeDir, name2), deepFilter);
+    } catch (err) {
+      // Uno snapshot a metà è peggio di nessuno: `restore --latest` sceglierebbe quello.
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw new Error(`${name2}: ${err.message}`, { cause: err });
+    }
     fileCount++;
   }
 
@@ -223,23 +263,64 @@ function pruneBackups(projectRoot, keep) {
  * (es. node_modules se escluso) resta intatto. NON rimuove i file creati dopo il
  * backup (overlay, non mirror) — scelta prudente per non cancellare dati nuovi.
  *
+ * Con un'eccezione: i file di un plugin che lo snapshot ha in `plugins/` e il progetto in
+ * `/data/<plugin>/`, o viceversa. Ripristinare li lascerebbe nei due posti, di due momenti
+ * diversi, e il CMS non partirebbe: quelli di adesso vengono messi da parte.
+ *
+ * E una seconda: il codice che la versione dello snapshot non ha. Non è di chi usa il sito, sta
+ * in git, e lasciandolo `npm run update` si rifiuterebbe di riscriverlo.
+ *
  * @param {string} projectRoot
  * @param {string} name
- * @returns {{name:string, restored:string[], manifest:(object|null)}}
+ * @returns {Promise<{name:string, restored:string[], setAside:string[], manifest:(object|null)}>}
  */
-function restoreBackup(projectRoot, name) {
+async function restoreBackup(projectRoot, name) {
+  assertDataReadable(projectRoot);
   const found = findBackup(projectRoot, name);
   const treeDir = path.join(found.dir, TREE_SUBDIR);
   if (!fs.existsSync(treeDir)) throw new Error(`snapshot corrotto (manca tree/): ${name}`);
 
+  // Caricato qui e non in testa: ha bisogno di `node_modules`, e questo script deve
+  // funzionare anche quando è proprio quella cartella a essere rotta.
+  let setAside = [];
+  try {
+    setAside = await require('../../core/relocatePluginData').makeRoomFor(projectRoot, treeDir);
+  } catch (err) {
+    process.stderr.write(`⚠ i file dei plugin non sono stati confrontati con quelli dello snapshot: ${String(err.message).split('\n')[0]}\n`);
+  }
+
+  // `cpSync` riscrive DENTRO il file che trova: su uno di sola lettura — git tiene così i
+  // suoi pack — si fermava con EACCES, e .git è la prima voce. Su un'installazione clonata
+  // il ripristino non è mai riuscito. Si toglie il file prima di copiare il nuovo.
+  const replace = (src, dest) => {
+    const there = fs.lstatSync(dest, { throwIfNoEntry: false });
+    if (there && !there.isDirectory()) fs.rmSync(dest, { force: true });
+    // Gli snapshot fatti fino alla v3 hanno i collegamenti col percorso assoluto di questa
+    // cartella: uno è tracciato da git, e bloccherebbe l'aggiornamento successivo.
+    const target = fs.lstatSync(src).isSymbolicLink() ? fs.readlinkSync(src) : '';
+    if (path.isAbsolute(target) && !path.relative(projectRoot, target).startsWith('..')) {
+      fs.symlinkSync(path.relative(path.dirname(dest), target), dest);
+      return false;
+    }
+    // Le ultime scritture di un database SQLite stanno in file accanto. Quelli di adesso,
+    // applicati al database di allora, lo rovinerebbero.
+    if (dest.endsWith('.db')) for (const beside of ['-wal', '-shm', '-journal']) if (!fs.existsSync(src + beside)) fs.rmSync(dest + beside, { force: true });
+    return true;
+  };
+
+  const hasGit = fs.existsSync(path.join(treeDir, '.git'));
+  const before = hasGit ? officialFiles(projectRoot) : [];
+
   const restored = [];
   for (const ent of fs.readdirSync(treeDir, { withFileTypes: true })) {
-    const src = path.join(treeDir, ent.name);
-    const dest = path.join(projectRoot, ent.name);
-    fs.cpSync(src, dest, { recursive: true, force: true });
+    if (LOCKS.has(ent.name)) continue;
+    copyEntry(path.join(treeDir, ent.name), path.join(projectRoot, ent.name), replace);
     restored.push(ent.name);
   }
-  return { name, restored, manifest: found.manifest };
+
+  const now = new Set(before.length > 0 ? officialFiles(projectRoot) : []);
+  if (now.size > 0) for (const file of before) if (!now.has(file) && !fs.lstatSync(path.join(treeDir, file), { throwIfNoEntry: false })) fs.rmSync(path.join(projectRoot, file), { force: true });
+  return { name, restored, setAside, manifest: found.manifest };
 }
 
 function humanSize(bytes) {

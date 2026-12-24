@@ -4,7 +4,7 @@ Plugin per il monitoraggio del traffico di ital8cms.
 
 ## Cosa fa
 
-Intercetta ogni richiesta HTTP tramite middleware Koa e salva gli eventi in formato **JSONL** nella directory `data/`. Non produce output HTML, non ha endpoint API propri: è un collettore di dati puro. La visualizzazione e l'elaborazione delle statistiche è delegata al futuro plugin **adminAnalytics**.
+Intercetta ogni richiesta HTTP tramite middleware Koa e salva gli eventi in formato **JSONL** in `/data/analytics/`. Non produce output HTML, non ha endpoint API propri: è un collettore di dati puro. La visualizzazione e l'elaborazione delle statistiche è delegata al futuro plugin **adminAnalytics**.
 
 ## Formato dati: perché JSONL e non JSON
 
@@ -81,7 +81,7 @@ Se si abilita `useAnalyticsCookie: true` per il tracking cross-sessione, si impo
 
 ## File e rotazione
 
-I file vengono salvati in `plugins/analytics/data/` con nome dipendente dalla `rotationMode`:
+I file vengono salvati in `/data/analytics/` con nome dipendente dalla `rotationMode`:
 
 | Modalità | File | Esempio |
 |----------|------|---------|
@@ -133,6 +133,8 @@ analyticsApi.flushNow()              // forza flush immediato del buffer
 analyticsApi.getBufferSize()         // → number — eventi in buffer
 analyticsApi.getConfig()             // → object — copia della configurazione
 analyticsApi.getDataDir()            // → string — path directory dati
+analyticsApi.getStorageInfo()        // → object — quanti file, quanto spazio, il più vecchio e il più recente
+analyticsApi.configStore             // lettura e salvataggio delle impostazioni (core/configStore.js)
 ```
 
 ## Configurazione
@@ -144,15 +146,18 @@ Tutte le opzioni sono in `pluginConfig.json5` → blocco `custom`. Vedere i comm
 ```
 plugins/analytics/
 ├── main.js                    # Entry point: middleware + loadPlugin + shared object
-├── pluginConfig.json5         # Configurazione (privacy, storage, buffer)
+├── pluginConfig.default.json5 # Configurazione di partenza (privacy, storage, buffer)
 ├── pluginDescription.json5    # Metadati plugin
 ├── README.md                  # Questo file
-├── data/                      # File JSONL generati (esclusi da git)
-│   └── analytics-YYYY-MM.jsonl
 └── lib/
+    ├── analyticsConfigValidator.js # Validazione delle impostazioni (anche per adminAnalytics)
     ├── privacyFilter.js       # Anonimizzazione IP, hash sessione (GDPR)
     ├── botDetector.js         # Rilevamento bot da User-Agent (~50 firme)
     ├── eventCollector.js      # Costruisce oggetto evento da ctx Koa
     ├── fileManager.js         # Scrittura JSONL, rotazione file, retention
     └── bufferManager.js       # Buffer in memoria con flush periodico
+
+/data/analytics/               # Tutto ciò che nasce sul posto (escluso da git)
+├── pluginConfig.json5         # La configurazione viva, quella che si modifica
+└── analytics-YYYY-MM.jsonl    # Gli eventi
 ```

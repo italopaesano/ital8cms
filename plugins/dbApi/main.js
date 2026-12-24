@@ -30,8 +30,10 @@
 
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const logger = require('../../core/logger');
 
 const spaceResolver = require('./lib/spaceResolver');
@@ -53,6 +55,7 @@ let activeDriver = null;
 
 /** @type {string|null} Radice del progetto, per risolvere i path SQLite. */
 let projectRoot = null;
+let pluginFolder = __dirname;
 
 /** Connessioni aperte, una per plugin consumatore: `pluginName → connection`. */
 const openSpaces = new Map();
@@ -64,12 +67,22 @@ const openSpaces = new Map();
  */
 function readCustom(folder) {
   try {
-    const config = loadJson5(path.join(folder, 'pluginConfig.json5'));
+    const config = loadJson5(path.join(getPluginDataFolder(folder), 'pluginConfig.json5'));
     return (config && config.custom) || {};
   } catch (err) {
     logger.warn(LOG_PREFIX, `pluginConfig.json5 non leggibile: ${err.message}`);
     return {};
   }
+}
+
+/**
+ * Whether dbApi itself already lives in `/data` (core/pluginDataFolder.js): from then
+ * on the spaces are in `/data/<plugin>/dbApi/`, before that in `SQLitePath`.
+ * @param {string} folder
+ * @returns {boolean}
+ */
+function hasMoved(folder) {
+  return getPluginDataFolder(folder) !== folder;
 }
 
 /**
@@ -82,7 +95,7 @@ function readCustom(folder) {
  * @returns {object}
  */
 function engineConfigsFrom(custom) {
-  const configs = { sqlite: { SQLitePath: custom.SQLitePath, journalMode: custom.journalMode } };
+  const configs = { sqlite: { SQLitePath: custom.SQLitePath, journalMode: custom.journalMode, insidePluginFolder: hasMoved(pluginFolder) } };
   if (custom.postgresql) configs.postgresql = custom.postgresql;
   if (custom.mariadb) configs.mariadb = custom.mariadb;
   return configs;
@@ -300,20 +313,52 @@ async function openSpaceUncached(consumerName, consumerFolder) {
 function readDeclaredEngines(folder) {
   if (!folder) return undefined;
   try {
-    const config = loadJson5(path.join(folder, 'pluginConfig.json5'));
+    const config = loadJson5(path.join(getPluginDataFolder(folder), 'pluginConfig.json5'));
     return config ? config.dbEngines : undefined;
   } catch (_) {
     return undefined;
   }
 }
 
+/**
+ * Deletes the space of a plugin on a database SERVER, with everything in it.
+ *
+ * For the command that removes a plugin with its data (core/removePlugin.js), which runs
+ * with the CMS stopped: nothing is loaded, so the configuration is read here. On SQLite
+ * the space is a file in the folder of its plugin and goes away with it: nothing to do.
+ *
+ * @param {string} pluginName - the owner of the data
+ * @param {{dryRun?: boolean}} [options] - `true`: only say what would be deleted
+ * @returns {Promise<{engine: string, name: string, tables: number}|null>} `null` if there
+ *   is nothing on a server
+ * @throws {Error} if the server cannot be reached, or refuses
+ */
+async function dropPluginSpace(pluginName, { dryRun = false } = {}) {
+  const file = path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5');
+  if (!fs.existsSync(file)) return null; // dbApi has never been started
+  const custom = loadJson5(file).custom || {};
+  const engine = custom.selectedEngine || 'sqlite';
+  // A name that no space can have never had one.
+  if (engine === 'sqlite' || !spaceResolver.validatePluginName(pluginName, engine).ok) return null;
+
+  const engineConfig = engineConfigsFrom(custom)[engine] || {};
+  const space = spaceResolver.resolveSpace({ pluginName, engine, engineConfig });
+  const resolved = engineRegistry.getDriver(engine);
+  if (!resolved.ok) throw new Error(resolved.reason);
+  const found = await resolved.driver.dropSpace(space, engineConfig, { dryRun });
+  return found && { engine, ...found };
+}
+
 module.exports = {
+  dropPluginSpace,
+
   /**
    * @param {object} pluginSys
    * @param {string} pathPluginFolder
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
     projectRoot = path.resolve(pathPluginFolder, '..', '..');
+    pluginFolder = pathPluginFolder;
     customConfig = readCustom(pathPluginFolder);
     await selectEngine(customConfig);
   },
@@ -353,7 +398,7 @@ module.exports = {
     return [{
       path: spaceResolver.resolveSqliteRoot({
         projectRoot: root,
-        engineConfig: { SQLitePath: custom.SQLitePath },
+        engineConfig: { SQLitePath: custom.SQLitePath, insidePluginFolder: hasMoved(folder) },
       }),
       purpose: 'dbApi: spazi dati SQLite dei plugin (un file per plugin)',
     }];

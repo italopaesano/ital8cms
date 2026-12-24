@@ -16,6 +16,7 @@ const AccessManager = require('./lib/accessManager');
 const RuleValidator = require('./lib/ruleValidator');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 // Carica configurazione principale per ottenere apiPrefix
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
@@ -43,7 +44,7 @@ module.exports = {
     ruleValidator = new RuleValidator(pluginSys, ital8Conf);
 
     // Valida configurazione al boot
-    const configPath = path.join(pathPluginFolder, 'accessControl.json5');
+    const configPath = path.join(getPluginDataFolder(pathPluginFolder), 'accessControl.json5');
     const config = loadJson5(configPath);
     const validation = ruleValidator.validateConfig(config, false);
 
@@ -130,12 +131,14 @@ module.exports = {
         handler: async (ctx) => {
           try {
             const fs = require('fs');
-            const configPath = path.join(pathPluginFolder, 'accessControl.json5');
+            const configPath = path.join(getPluginDataFolder(pathPluginFolder), 'accessControl.json5');
             const jsonContent = fs.readFileSync(configPath, 'utf8');
 
             ctx.body = {
               success: true,
-              data: jsonContent
+              data: jsonContent,
+              // For the label of the page: the file is where the core says, not in a fixed place.
+              file: path.relative(path.join(pathPluginFolder, '..', '..'), configPath)
             };
           } catch (err) {
             console.error('[adminAccessControl] Error reading JSON', err);
@@ -170,7 +173,7 @@ module.exports = {
             }
 
             // Carica regole hardcoded originali (immutabili)
-            const configPath = path.join(pathPluginFolder, 'accessControl.json5');
+            const configPath = path.join(getPluginDataFolder(pathPluginFolder), 'accessControl.json5');
             const originalConfig = loadJson5(configPath);
             const originalHardcoded = originalConfig.hardcodedRules;
 

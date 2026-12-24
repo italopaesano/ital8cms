@@ -15,7 +15,7 @@
  *   - Flush garantito su SIGTERM/SIGINT (nessun dato perso a shutdown)
  *
  * STORAGE:
- *   plugins/analytics/data/analytics-YYYY-MM.jsonl (rotazione mensile default)
+ *   /data/analytics/analytics-YYYY-MM.jsonl (rotazione mensile default)
  *
  * WEIGHT: 5 — caricamento precoce per catturare i tempi di risposta completi.
  *   Il middleware si posiziona all'inizio della catena, misura da prima di next()
@@ -31,9 +31,12 @@
 
 const path = require('path');
 const loadJson5   = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
+const { validateSettings, validateDescriptor } = require('./lib/analyticsConfigValidator');
 const { buildEvent } = require('./lib/eventCollector');
 const BufferManager  = require('./lib/bufferManager');
-const { cleanOldFiles, readEventsFromFile, listDataFiles } = require('./lib/fileManager');
+const { cleanOldFiles, readEventsFromFile, listDataFiles, readStorageInfo } = require('./lib/fileManager');
 
 const LOG_PREFIX = '[analytics]';
 
@@ -61,6 +64,38 @@ let adminPrefix = 'admin';
 /** @type {string} Prefisso globale (da ital8Config.globalPrefix), tolto dai path prima di classificarli */
 let globalPrefix = '';
 
+/** @type {string} The code folder of this plugin */
+let pluginFolder = __dirname;
+
+/**
+ * Where the event files are: the first level of `/data/analytics/`, or — until the
+ * plugin has been moved there — `dataPath` inside its own folder.
+ *
+ * @param {string} pathPluginFolder
+ * @param {object} custom
+ * @returns {string}
+ */
+function resolveDataDir(pathPluginFolder, custom) {
+  const dataFolder = getPluginDataFolder(pathPluginFolder);
+  return dataFolder === pathPluginFolder
+    ? path.resolve(pathPluginFolder, (custom && custom.dataPath) || './data')
+    : dataFolder;
+}
+
+/**
+ * The configuration of this plugin, for adminAnalytics: it never opens our files.
+ *   config      the `custom` block of pluginConfig.json5
+ *   descriptor  the whole file as text, for the JSON5 editor
+ * Both are read at boot (rotation, buffer, salt): a change is applied by a restart.
+ */
+const configStore = createConfigStore({
+  getFolder: () => getPluginDataFolder(pluginFolder),
+  entries: {
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateSettings },
+    descriptor: { file: 'pluginConfig.json5', validate: validateDescriptor },
+  },
+});
+
 module.exports = {
 
   /**
@@ -71,8 +106,9 @@ module.exports = {
    * @param {string} pathPluginFolder - Path assoluto alla cartella del plugin
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
+    pluginFolder = pathPluginFolder;
     // ── Carica configurazione plugin ──
-    const pluginConfigPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const pluginConfigPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     const pluginConf = loadJson5(pluginConfigPath);
     config = pluginConf.custom;
 
@@ -102,7 +138,7 @@ module.exports = {
     globalPrefix = ital8Conf.globalPrefix || '';
 
     // ── Risolvi path assoluto della directory dati ──
-    dataDir = path.resolve(pathPluginFolder, config.dataPath || './data');
+    dataDir = resolveDataDir(pathPluginFolder, config);
 
     // ── Inizializza buffer ──
     bufferManager = new BufferManager(dataDir, config);
@@ -175,8 +211,8 @@ module.exports = {
     if (!dir) {
       const folder = pathPluginFolder || __dirname;
       try {
-        const custom = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
-        dir = path.resolve(folder, custom.dataPath || './data');
+        const custom = loadJson5(path.join(getPluginDataFolder(folder), 'pluginConfig.json5')).custom || {};
+        dir = resolveDataDir(folder, custom);
       } catch (_) {
         return [];
       }
@@ -267,6 +303,12 @@ module.exports = {
        * @returns {string|null}
        */
       getDataDir: () => dataDir,
+
+      /** Number, size and age of the event files. */
+      getStorageInfo: () => readStorageInfo(dataDir),
+
+      // Reading and saving the configuration (core/configStore.js)
+      configStore,
     };
   },
 };

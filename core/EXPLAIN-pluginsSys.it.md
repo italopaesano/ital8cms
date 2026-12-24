@@ -10,6 +10,43 @@ Il sistema plugin (`core/pluginSys.js`) è il cuore di ital8cms. Gestisce il car
 
 ---
 
+## Dove un plugin tiene i suoi file
+
+`plugins/<nome>/` contiene **solo codice**, identico a quello del repository. Tutto ciò che
+nasce o cambia sul posto — configurazioni vive, log, contatori, copie di sicurezza — sta in
+**`/data/<nome>/`**. Il plugin lo dichiara in `pluginDescription.json5`:
+
+```json5
+"usesDataFolder": true,
+```
+
+e chiede il percorso al core, invece di comporlo:
+
+```js
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+
+const dataFolder = getPluginDataFolder(__dirname);       // o pathPluginFolder: è lo stesso
+const config = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
+```
+
+Tre cose da sapere:
+
+- **`__dirname` e `pathPluginFolder` restano la cartella del codice.** Lì si leggono i
+  template, i `.default.json5`, `webPages/`; lì non si scrive mai.
+- **Il percorso può essere quello vecchio.** Un plugin vive dove sta il suo
+  `pluginConfig.json5` vivo: se lo spostamento in `/data` non è ancora avvenuto o non è
+  riuscito, la funzione risponde `plugins/<nome>/` e il plugin funziona da lì.
+- **I file di un altro plugin non si aprono.** Li offre il proprietario: `core/configStore.js`
+  per le configurazioni, funzioni del suo oggetto condiviso per il resto.
+
+Un plugin **senza** il flag continua a funzionare nel vecchio modo, con un avviso al boot;
+dalla 1.0 non verrà caricato. Quando lo adotta, il CMS sposta da sé configurazioni e
+`backups/`; **gli altri suoi dati li sposta lui**, in `upgradePlugin()`: il core non può
+sapere quali sono. Regole complete e motivi:
+[`docs/decisions/plugin-data-folder.it.md`](../docs/decisions/plugin-data-folder.it.md).
+
+---
+
 ## Funzionalità Disponibili per i Plugin
 
 Ogni plugin può esportare le seguenti funzioni in `main.js`:
@@ -24,7 +61,7 @@ Ogni plugin può esportare le seguenti funzioni in `main.js`:
 - `getRouteArray()` - Definisce route API (chiamata una volta, senza argomenti)
 - `getHooksPage()` - Restituisce una `Map` sezione → funzione che produce l'HTML (chiamata una volta, senza argomenti)
 - `getMiddlewareToAdd(app)` - Restituisce un array di **funzioni** middleware Koa
-- `getWritablePaths(pluginSys, pathPluginFolder)` - Dichiara le data dir che il plugin deve poter scrivere a runtime → `Array<{ path, purpose }>`. Consumata da `core/storageWritabilityCheck.js` in due contesti, entrambi con la stessa sonda effettiva (crea la dir + write/delete di un file temporaneo, che pre-crea anche le dir mancanti): (1) **gate di caricamento** (`assertPluginWritableOrThrow`, chiamato da `pluginSys` durante il caricamento di **ogni** plugin, **prima** di `installPlugin`/`loadPlugin`) — **GRACEFUL**: dir non scrivibile → box `[STORAGE]` "NON caricato" + `throw` → il catch graceful marca il plugin `incomplete`, lo rimuove dagli attivi e **non** persiste `isInstalled` a 1; il plugin è **saltato** ma il boot **prosegue** (un essenziale non caricato resta fatale via `#enforceEssentialPlugins`). Copre sia la prima installazione sia i plugin già installati la cui dir regredisce a non scrivibile (nessun preflight fatale separato). (2) **advisory wizard/offline** (`adviseWritabilityForPluginsDir`, in `scripts/init.js`) — NON bloccante, introspeziona i plugin senza caricarli, solo avviso precoce (il contesto del wizard può differire da quello del servizio a runtime). Opzionale; poiché il gate gira prima di `loadPlugin` (e il wizard non carica affatto i plugin), il metodo deve saper risolvere i path dal config via `pathPluginFolder` (vedi `analytics`).
+- `getWritablePaths(pluginSys, pathPluginFolder)` - Per un plugin che senza scrivere non ha senso che parta: dichiara le cartelle indispensabili → `Array<{ path, purpose }>`. (Per tutti gli altri il core si limita ad avvisare al boot se `/data` non è scrivibile.) Consumata da `core/storageWritabilityCheck.js` in due contesti, entrambi con la stessa sonda effettiva (crea la dir + write/delete di un file temporaneo, che pre-crea anche le dir mancanti): (1) **gate di caricamento** (`assertPluginWritableOrThrow`, chiamato da `pluginSys` durante il caricamento di **ogni** plugin, **prima** di `installPlugin`/`loadPlugin`) — **GRACEFUL**: dir non scrivibile → box `[STORAGE]` "NON caricato" + `throw` → il catch graceful marca il plugin `incomplete`, lo rimuove dagli attivi e **non** persiste `isInstalled` a 1; il plugin è **saltato** ma il boot **prosegue** (un essenziale non caricato resta fatale via `#enforceEssentialPlugins`). Copre sia la prima installazione sia i plugin già installati la cui dir regredisce a non scrivibile (nessun preflight fatale separato). (2) **advisory wizard/offline** (`adviseWritabilityForPluginsDir`, in `scripts/init.js`) — NON bloccante, introspeziona i plugin senza caricarli, solo avviso precoce (il contesto del wizard può differire da quello del servizio a runtime). Opzionale; poiché il gate gira prima di `loadPlugin` (e il wizard non carica affatto i plugin), il metodo deve saper risolvere i path da solo, con `getPluginDataFolder(pathPluginFolder)` (vedi `analytics`).
 
 ### Funzioni di Condivisione
 - `getObjectToShareToOthersPlugin(forPlugin, pluginSys, pathPluginFolder)` - Espone oggetti ad altri plugin
@@ -513,8 +550,8 @@ Chiamata **ogni volta** che il server si avvia. Inizializza il plugin.
 
 ```js
 async function loadPlugin(pluginSys, pathPluginFolder) {
-  // Carica configurazione
-  this.config = require('./pluginConfig.json5');
+  // Carica configurazione: il file vivo sta in /data/myPlugin/
+  this.config = loadJson5(path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5'));
 
   // Inizializza variabili
   this.counter = 0;
@@ -611,23 +648,17 @@ async function upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion
 
 ### uninstallPlugin()
 
-Chiamata quando il plugin viene disinstallato. Pulisce risorse.
+Per ciò che il plugin ha lasciato **fuori** dalle sue due cartelle, per esempio una
+registrazione presso un servizio esterno. I dati di chi lo usa non si cancellano mai da qui.
+
+> ⚠️ **Oggi il CMS non la chiama.** `npm run cli -- uninstall <plugin>` lavora a CMS fermo,
+> quando nessun plugin è caricato: toglie il codice, e i dati restano in `/data/<plugin>/`
+> finché qualcuno non usa `purge`
+> ([`docs/cli-control-plane.it.md`](../docs/cli-control-plane.it.md)).
 
 ```js
 async function uninstallPlugin(pluginSys, pathPluginFolder) {
-  const dbApi = pluginSys.getSharedObject('dbApi', 'myPlugin');
-  const db = await dbApi.openPluginSpace();
-
-  // Rimuovi tabelle
-  db.exec('DROP TABLE IF EXISTS my_items');
-
-  // Elimina file temporanei
-  const tempDir = path.join(pathPluginFolder, 'temp');
-  if (fs.existsSync(tempDir)) {
-    fs.rmSync(tempDir, { recursive: true });
-  }
-
-  console.log('MyPlugin uninstalled!');
+  await servizioEsterno.rimuoviWebhook();
 }
 ```
 
@@ -692,11 +723,9 @@ peggiore è fermarsi a metà dell'elenco, lasciando gli altri con i dati non sal
 
 ### Dipendenze Plugin
 
-In `pluginConfig.json5`:
+In `pluginConfig.default.json5`:
 
-```
-
-json
+```json
 {
   "dependency": {
     "dbApi": "^1.0.0",
@@ -802,9 +831,9 @@ Dalla Fase 2 del *ciclo di vita config* ([`docs/decisions/config-lifecycle.it.md
 
 | Stato | Significato | Caricato? |
 |---|---|---|
-| `available` | Nessun `pluginConfig.json5` vivo: il plugin esiste su disco ma non è mai stato "preso in carico". | No |
+| `available` | Nessun `pluginConfig.json5` vivo, né in `/data/<nome>/` né nella cartella del plugin: esiste su disco ma non è mai stato "preso in carico". | No |
 | `disabled` | `active != 1` nel `pluginConfig.json5`. | No |
-| `incomplete` | Preso in carico (`active: 1`) ma con **precondizioni mancanti**: dipendenza npm assente/incompatibile, dipendenza plugin assente/incompatibile/`incomplete`, ciclo, oppure `loadPlugin()` ha lanciato. | No |
+| `incomplete` | Preso in carico (`active: 1`) ma con **precondizioni mancanti**: dipendenza npm assente/incompatibile, dipendenza plugin assente/incompatibile/`incomplete`, ciclo, file divisi fra `plugins/` e `/data` (box `[RELOCATE]`), oppure `loadPlugin()` ha lanciato. | No |
 | `installed` | Precondizioni soddisfatte → `loadPlugin()` eseguito con successo. | Sì |
 
 Getter pubblici: `getPluginState(name)` → la stringa di stato; `getPluginStates()` → la mappa completa `{ name: state }`.
@@ -814,7 +843,7 @@ Getter pubblici: `getPluginState(name)` → la stringa di stato; `getPluginState
 La logica di calcolo degli stati vive in [`core/pluginStateResolver.js`](./pluginStateResolver.js), un modulo **puro** (nessun I/O, nessun side effect) → testabile in isolamento. Espone:
 
 - **`checkNpmDeps(deps, resolveInstalledVersion)`** — verifica le `nodeModuleDependency` contro le versioni installate (la risoluzione della versione è **iniettata**: il modulo resta puro). Ritorna l'esito + l'elenco di mancanti/incompatibili.
-- **`resolvePluginStates(candidates)`** — dati i candidati (con `active`, deps npm già valutate, deps plugin), risolve lo stato di ciascuno con una **cascata a punto fisso**: se A dipende da B e B è `incomplete`, A diventa `incomplete`; si itera finché lo stato non si stabilizza. Include il **rilevamento dei cicli** (un ciclo → tutti i suoi membri `incomplete`). Ogni `incomplete` porta una `reason` (`npm` / `dep-missing` / `dep-version` / `dep-incomplete` / `circular`).
+- **`resolvePluginStates(candidates)`** — dati i candidati (con `active`, deps npm già valutate, deps plugin), risolve lo stato di ciascuno con una **cascata a punto fisso**: se A dipende da B e B è `incomplete`, A diventa `incomplete`; si itera finché lo stato non si stabilizza. Include il **rilevamento dei cicli** (un ciclo → tutti i suoi membri `incomplete`). Ogni `incomplete` porta una `reason` (`npm` / `dep-missing` / `dep-version` / `dep-incomplete` / `circular`; `two-places` la assegna `pluginSys`, vedi *Relazione con lo spostamento*).
 
 ### Boot graceful
 
@@ -835,6 +864,17 @@ Alcuni plugin sono **essenziali**: un sito con autenticazione / controllo access
 - `installPlugin()` è agganciato alla **transizione `isInstalled` non-1 → 1**: gira quando un plugin diventa `installed` per la prima volta (clone fresco) o dopo che dipendenze appena risolte lo portano a `installed`. Così la presenza/valore di `isInstalled` traccia anche il setup one-shot, **senza un flag separato**.
 
 Il `*.default.json5` del descrittore **non** contiene `isInstalled` (è stato runtime): è scritto solo nel vivo, al boot.
+
+### Relazione con lo spostamento in `/data`
+
+Il primo passo del boot sui file dei plugin è `core/relocatePluginData.js`: porta in
+`/data/<nome>/` quelli ancora in `plugins/<nome>/`, una volta sola. Se di una configurazione
+esistono due copie diverse e nessuna si può scartare, quel plugin **non parte**
+(`setBlockedPlugins`, stato `incomplete`) finché non si sceglie con
+`npm run cli -- relocate <plugin> --keep data|plugin`: caricarlo da una delle due
+vorrebbe dire perdere in silenzio l'altra. Se invece è l'intero spostamento a non
+riuscire — disco pieno, sola lettura — nessun plugin si ferma: girano tutti dal posto
+vecchio, con un avviso.
 
 ### Relazione con materializzazione e `schemaVersion`
 
@@ -927,7 +967,7 @@ Vedi `/plugins/exampleComplete/` per un esempio completo che dimostra tutte le f
 - Object sharing
 
 Per attivarlo:
-1. Modifica `plugins/exampleComplete/pluginConfig.json5`: `"active": 1`
+1. Modifica `data/exampleComplete/pluginConfig.json5`: `"active": 1`
 2. Riavvia il server
 3. Visita `http://localhost:3000/api/exampleComplete/demo`
 

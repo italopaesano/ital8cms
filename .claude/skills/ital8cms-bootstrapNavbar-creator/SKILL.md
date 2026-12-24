@@ -30,7 +30,7 @@ Before writing any file, gather these inputs from the user. **Do not guess.**
 3. **Output location** — absolute path of the destination directory where `navbar.<name>.json5` will be written. Suggest, in order:
    - The directory of an EJS template the user mentioned (the plugin's default lookup location)
    - `<projectRoot>/www/` if the user just says "the main site"
-   - For admin or plugin pages: the corresponding `core/admin/webPages/<section>/` or `plugins/<plugin>/webPages/` directory
+   - For the pages of a plugin the user is **developing**: `plugins/<plugin>/webPages/`, or `plugins/<plugin>/adminWebSections/<section>/` for an admin section. There the navbar is part of the plugin's code and is committed with it. **On a site, never write inside `plugins/`** (nor in `core/`): it holds only code, identical to the repository — what belongs to the site goes in `www/`
    Confirm with the user before writing. The plugin auto-detects the calling template's directory; `configDir` is only needed for cross-directory sharing.
 4. **Bootstrap appearance settings** — confirm or accept defaults:
    - `colorScheme`: `"dark"` (default) or `"light"`

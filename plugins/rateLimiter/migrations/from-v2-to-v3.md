@@ -54,7 +54,7 @@ Niente.
 Dopo il boot, nel vivo:
 
 ```bash
-grep maxTrackedEntries plugins/rateLimiter/pluginConfig.json5
+grep maxTrackedEntries data/rateLimiter/pluginConfig.json5
 ```
 
 Dev'esserci, a `10000` (o al valore che hai scelto). E `schemaVersion` dev'essere a `3`.

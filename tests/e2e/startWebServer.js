@@ -21,10 +21,16 @@
 
 const path = require('path');
 const materializeFromDefault = require('../../core/materializeFromDefault');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const preparePluginData = require('../preparePluginData');
 
 const ROOT = path.join(__dirname, '..', '..');
 
 async function main() {
+  // Prima di tutto: il setup salva e modifica i file vivi, il teardown li ripristina.
+  // Devono trovarli nello stesso posto, quindi lo spostamento non può avvenire nel mezzo.
+  await preparePluginData(ROOT);
+
   // Fresh-clone safe: i config vivi che il setup legge/patcha potrebbero non esistere
   // ancora (git-ignored, materializzati al boot). Materializzali dai .default.
   await materializeFromDefault(
@@ -33,7 +39,7 @@ async function main() {
   );
   await materializeFromDefault(
     path.join(ROOT, 'plugins/adminUsers/userAccount.default.json5'),
-    path.join(ROOT, 'plugins/adminUsers/userAccount.json5'),
+    path.join(getPluginDataFolder.ensure(path.join(ROOT, 'plugins/adminUsers')), 'userAccount.json5'),
   );
 
   // Applica la config di test (porta, temi, wwwPath, https off, utenti) PRIMA del boot.

@@ -43,11 +43,9 @@
       const res = await fetch(`/${apiPrefix}/adminRateLimiter/rules`, { headers: { Accept: 'application/json' } });
       const data = await res.json();
       el('rulesEditor').value = data.content || '';
-      if (!data.enabled) {
-        el('disabledBanner').classList.remove('d-none');
-        el('btnValidate').disabled = true;
-        el('btnSave').disabled = true;
-      }
+      if (!data.enabled) el('disabledBanner').classList.remove('d-none');
+      el('btnValidate').disabled = data.content === undefined;
+      el('btnSave').disabled = data.content === undefined;
     } catch (err) {
       showAlert('Errore caricamento: ' + err.message, 'danger');
     }

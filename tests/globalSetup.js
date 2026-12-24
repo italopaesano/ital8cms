@@ -12,6 +12,7 @@
  * Questo globalSetup replica la materializzazione del boot (index.js) UNA sola
  * volta prima di tutte le suite, rendendo i test self-sufficient / fresh-clone
  * safe:
+ *   0. preparePluginData: i file vivi rimasti in plugins/ vanno in /data/<plugin>/
  *   1. materializeMissingConfigs su plugins/ e themes/ (descrittori + contenuto/dati)
  *   2. materializeFromDefault sui 3 core (ital8Config/adminConfig/koaSession)
  *   3. ensureThemesInstalled su themes/ (isInstalled:1 sui temi bundled, come al boot)
@@ -27,6 +28,7 @@
 'use strict';
 
 const path = require('path');
+const preparePluginData = require('./preparePluginData');
 const materializeMissingConfigs = require('../core/materializeMissingConfigs');
 const materializeFromDefault = require('../core/materializeFromDefault');
 const ensureThemesInstalled = require('../core/ensureThemesInstalled');
@@ -79,6 +81,9 @@ async function ensureUsableSessionKeys() {
 
 module.exports = async function globalSetup() {
   let created = 0;
+
+  // 0. Come al boot, e prima di creare ciò che manca.
+  await preparePluginData(PROJECT_ROOT);
 
   // 1. Contenitori plugins/ e themes/ (descrittori + contenuto/dati utente).
   for (const container of ['plugins', 'themes']) {

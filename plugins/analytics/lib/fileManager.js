@@ -272,7 +272,42 @@ function listDataFiles(dataDir) {
   }
 }
 
+/**
+ * Returns information about the analytics data directory for the Info tab.
+ *
+ * @param {string} dataDir - Absolute path to the analytics data directory
+ * @returns {{ fileCount: number, totalBytes: number, oldestFile: string|null, newestFile: string|null }}
+ */
+function readStorageInfo(dataDir) {
+  try {
+    if (!fs.existsSync(dataDir)) {
+      return { fileCount: 0, totalBytes: 0, oldestFile: null, newestFile: null };
+    }
+    const files = fs.readdirSync(dataDir)
+      .filter(f => f.endsWith('.jsonl'))
+      .sort();
+
+    let totalBytes = 0;
+    for (const f of files) {
+      try {
+        const stat = fs.statSync(path.join(dataDir, f));
+        totalBytes += stat.size;
+      } catch (_) { /* skip unreadable */ }
+    }
+
+    return {
+      fileCount:  files.length,
+      totalBytes,
+      oldestFile: files.length > 0 ? files[0]             : null,
+      newestFile: files.length > 0 ? files[files.length - 1] : null,
+    };
+  } catch (err) {
+    return { fileCount: 0, totalBytes: 0, oldestFile: null, newestFile: null, error: err.message };
+  }
+}
+
 module.exports = {
+  readStorageInfo,
   getFileName,
   writeEvents,
   cleanOldFiles,

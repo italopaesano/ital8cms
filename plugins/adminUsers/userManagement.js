@@ -3,13 +3,14 @@ const path = require('path');
 const bcryptjs = require('bcryptjs');
 const { error } = require('console');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
 const { validatePassword } = require('../../core/passwordPolicy');
 
 
 
 // Percorso del file utenti
-const usersFilePath = path.join(__dirname, 'userAccount.json5');
+const usersFilePath = path.join(getPluginDataFolder(__dirname), 'userAccount.json5');
 
 // Funzione per validare l'email
 function isValidEmail(email) {

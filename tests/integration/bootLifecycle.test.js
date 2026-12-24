@@ -30,6 +30,7 @@ const { spawn } = require('child_process');
 const loadJson5 = require('../../core/loadJson5');
 const setJson5Key = require('../../core/setJson5Key');
 const editJson5 = require('../../core/editJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { reservePort, PORT_BUSY } = require('./reservePort');
 
 const PROJECT_ROOT = path.join(__dirname, '..', '..');
@@ -72,6 +73,8 @@ async function buildFixture() {
   return { dir, port };
 }
 
+const liveDescriptorOf = (dir, plugin) => path.join(getPluginDataFolder(path.join(dir, 'plugins', plugin)), 'pluginConfig.json5');
+
 // Rimuove i descrittori VIVI (pluginConfig/themeConfig) di una fixture, lasciando
 // i .default → al boot vengono rimaterializzati. Simula il clone fresco (post-wizard,
 // con i 3 core già presenti).
@@ -79,7 +82,7 @@ function removeLiveDescriptors(dir) {
   for (const [container, live] of [['plugins', 'pluginConfig.json5'], ['themes', 'themeConfig.json5']]) {
     const base = path.join(dir, container);
     for (const name of fs.readdirSync(base)) {
-      const p = path.join(base, name, live);
+      const p = path.join(getPluginDataFolder(path.join(base, name)), live);
       if (fs.existsSync(p)) fs.rmSync(p);
     }
   }
@@ -348,7 +351,7 @@ describe('boot — ciclo di vita config (integration)', () => {
     const { dir } = await buildFixture();
     removeLiveDescriptors(dir);
     // precondizione: i vivi non ci sono, i .default sì
-    expect(fs.existsSync(path.join(dir, 'plugins/bootstrap/pluginConfig.json5'))).toBe(false);
+    expect(fs.existsSync(liveDescriptorOf(dir, 'bootstrap'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'plugins/bootstrap/pluginConfig.default.json5'))).toBe(true);
     expect(fs.existsSync(path.join(dir, 'themes/default/themeConfig.json5'))).toBe(false);
 
@@ -358,7 +361,7 @@ describe('boot — ciclo di vita config (integration)', () => {
     expectBootListening(res);
 
     // Plugin: vivo rigenerato + isInstalled persistito da pluginSys.
-    const pluginCfgPath = path.join(dir, 'plugins/bootstrap/pluginConfig.json5');
+    const pluginCfgPath = liveDescriptorOf(dir, 'bootstrap');
     expect(fs.existsSync(pluginCfgPath)).toBe(true);
     expect(loadJson5(pluginCfgPath).isInstalled).toBe(1);
 
@@ -389,11 +392,30 @@ describe('boot — ciclo di vita config (integration)', () => {
     expect(res.output).toMatch(/zzBrokenDep/);       // cita il plugin problematico
   });
 
+  // `pluginDescription.json5` dice dove stanno i file vivi del plugin: se non si legge, il
+  // plugin non può partire. Ma è un problema SUO — un marcatore di conflitto git in un
+  // plugin non essenziale non deve togliere il sito — e va nominato per quello che è.
+  test('descrizione illeggibile: un plugin qualsiasi è saltato, un essenziale ferma il boot', async () => {
+    const { dir } = await buildFixture();
+    const conflict = '<<<<<<< HEAD\n{ "name": "x" }\n';
+    fs.writeFileSync(path.join(dir, 'plugins/sentinel/pluginDescription.json5'), conflict);
+
+    const optional = await runBoot(dir);
+    expectBootListening(optional);
+    expect(optional.output).toMatch(/\[PLUGINS\].*sentinel.*pluginDescription\.json5/);
+    await killProc(optional.proc);
+
+    fs.writeFileSync(path.join(dir, 'plugins/adminUsers/pluginDescription.json5'), conflict);
+    const essential = await runBoot(dir);
+    expect(essential.code).toBe(1);
+    expect(essential.output).toMatch(/\[FATAL\].*adminUsers.*pluginDescription\.json5/);
+  });
+
   test('plugin essenziale non caricabile → box [FATAL] + exit 1, server NON avviato', async () => {
     const { dir } = await buildFixture();
 
     // Rompi un essenziale (adminAccessControl) con una dep npm inesistente nel vivo.
-    const essentialCfg = path.join(dir, 'plugins/adminAccessControl/pluginConfig.json5');
+    const essentialCfg = liveDescriptorOf(dir, 'adminAccessControl');
     expect(fs.existsSync(essentialCfg)).toBe(true);
     await setJson5Key(essentialCfg, 'nodeModuleDependency', { 'ital8-nonexistent-pkg-zzz': '^1.0.0' });
 

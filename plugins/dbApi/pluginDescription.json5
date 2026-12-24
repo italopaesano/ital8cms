@@ -2,6 +2,7 @@
 {
         "name": "dbApi",
         "version": "1.0.0",
+        "usesDataFolder": true,
         "description": " implementa le funzionalita di sqlite3 come Api basandosi sul modulo node.j better-sqlite3 ",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",

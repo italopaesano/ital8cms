@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const variantResolver = require('./lib/variantResolver');
 const pictureRenderer = require('./lib/pictureRenderer');
 
@@ -29,7 +30,7 @@ const pluginName = path.basename(__dirname);
 // Resolved at MODULE LEVEL (not in loadPlugin): pluginSys calls
 // getObjectToShareToWebPages()/getObjectToShareToOthersPlugin() BEFORE
 // loadPlugin(), so the exposed API must not depend on loadPlugin state.
-const pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const ital8Conf    = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
 
 // URL root of the media files. Separate from mediaDir, which is also a folder on

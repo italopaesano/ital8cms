@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const DEFAULT_PROJECT_ROOT = path.join(__dirname, '../..');
 
@@ -22,6 +23,9 @@ const MIRROR_TOP_LEVEL = ['www', 'plugins', 'themes'];
  * Due convenzioni di copia (vedi CLAUDE.md → "Demo Install Profile"):
  *   (A) co-locata:  plugins/<p>/<file>.demo.json5  →  plugins/<p>/<file>.json5
  *   (B) mirror:     .demoData/{www,plugins,themes}/...  →  <root>/{www,plugins,themes}/...
+ *
+ * I file demo di un plugin sono file VIVI: se il plugin dichiara `usesDataFolder`
+ * finiscono in `/data/<p>/`, con lo stesso percorso relativo (core/pluginDataFolder.js).
  *
  * Copia = merge + overwrite. Ogni file sovrascritto viene prima salvato in
  * backups/demo-<timestamp>/<relpath> (struttura relativa preservata → niente
@@ -80,11 +84,18 @@ class DemoSeeder {
     this.#scanDemoFiles(this.pluginsDir, found);
     for (const absDemo of found.sort()) {
       // X.demo.json5 → X.json5 (rimuove solo il segmento ".demo")
-      const absTarget = absDemo.replace(/\.demo\.json5$/, '.json5');
+      const absTarget = this.#liveTarget(path.relative(this.pluginsDir, absDemo.replace(/\.demo\.json5$/, '.json5')));
       this.#copyFileWithBackup(absDemo, absTarget);
       this.stats.demoFiles++;
       this.logger.info(`[demo] (A) ${this.#rel(absDemo)} → ${this.#rel(absTarget)}`);
     }
+  }
+
+  // Da `<plugin>/<percorso>` al file vivo corrispondente, nella cartella in uso.
+  #liveTarget(relativeToPlugins) {
+    const [pluginName, ...rest] = relativeToPlugins.split(path.sep);
+    if (rest.length === 0) return path.join(this.pluginsDir, pluginName);
+    return path.join(getPluginDataFolder(path.join(this.pluginsDir, pluginName)), ...rest);
   }
 
   #scanDemoFiles(dir, acc) {
@@ -119,9 +130,12 @@ class DemoSeeder {
       if (entry.isDirectory()) {
         this.#copyTreeWithBackup(src, target);
       } else if (entry.isFile()) {
-        this.#copyFileWithBackup(src, target);
+        const live = target.startsWith(this.pluginsDir + path.sep)
+          ? this.#liveTarget(path.relative(this.pluginsDir, target))
+          : target;
+        this.#copyFileWithBackup(src, live);
         this.stats.mirrorFiles++;
-        this.logger.info(`[demo] (B) ${this.#rel(src)} → ${this.#rel(target)}`);
+        this.logger.info(`[demo] (B) ${this.#rel(src)} → ${this.#rel(live)}`);
       }
     }
   }

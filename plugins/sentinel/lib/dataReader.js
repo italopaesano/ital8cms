@@ -1,15 +1,17 @@
 /**
- * sentinelDataReader.js
+ * dataReader.js
  *
  * Lettura dei dati prodotti da `sentinel`: il log eventi JSONL e i tre archivi
  * aggregati in JSON5.
  *
- * ─── PERCHE UN LETTORE E NON UNA API SUL SERVICE ──────────────────────────────
- * L'oggetto condiviso di `sentinel` espone lo stato *vivo* (statistiche in
- * memoria, riepilogo delle regole, sospetti scanner) ma non gli eventi storici:
- * quelli stanno su disco, in file che possono coprire un anno. Farli passare per
- * l'oggetto condiviso significherebbe caricarli tutti in memoria del service per
- * consegnarli al twin. Il twin li legge dove sono.
+ * ─── PERCHE STA QUI E NON NELLA GUI ───────────────────────────────────────────
+ * Fino alla v3.80 viveva in `adminSentinel`, che apriva da sé i file del service.
+ * Dove stanno i dati e che nome hanno lo sa solo chi li scrive: la GUI chiede, e
+ * riceve questo lettore già legato alla data dir giusta (`createDataReader`,
+ * docs/decisions/plugin-data-folder.it.md, regola 5).
+ *
+ * Gli eventi storici NON passano dalla memoria del service: si leggono dal disco a
+ * ogni richiesta, un file per volta, perché possono coprire un anno.
  *
  * ─── FUSIONE DEGLI SHARD ──────────────────────────────────────────────────────
  * I nomi dei file portano un suffisso di istanza (`sentinel-2026-08-08.w1.jsonl`)
@@ -464,7 +466,27 @@ function readRuleHits(dataDir) {
   return Array.from(merged.values()).sort((a, b) => (b.hits || 0) - (a.hits || 0));
 }
 
+/**
+ * The same functions, bound to the data folder of the service: this is what the other
+ * plugins receive. The folder is asked at every call, because it is known only after
+ * `loadPlugin()`.
+ *
+ * @param {() => string|null} getDataDir
+ */
+function createDataReader(getDataDir) {
+  return {
+    getDataDir,
+    windowStamp: (days) => windowStamp(getDataDir(), days),
+    forEachEventSince: (days, onEvent) => forEachEventSince(getDataDir(), days, onEvent),
+    readRecentEvents: (options) => readRecentEvents(getDataDir(), options),
+    readFingerprintCensus: () => readFingerprintCensus(getDataDir()),
+    readOutcomeCensus: () => readOutcomeCensus(getDataDir()),
+    readRuleHits: () => readRuleHits(getDataDir()),
+  };
+}
+
 module.exports = {
+  createDataReader,
   listEventFiles,
   readJsonl,
   readRecentEvents,

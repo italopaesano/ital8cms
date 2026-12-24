@@ -5,12 +5,12 @@ description: Integrate the ital8cms `simpleI18n` plugin into websites (www pages
 
 # ital8cms simpleI18n Integrator
 
-This skill helps **use** the `simpleI18n` plugin that ships with ital8cms. It does **not** create the plugin (it's already in `plugins/simpleI18n/`). It modifies existing EJS templates, the plugin's `pluginConfig.json5` (language list), and — only when strictly necessary — theme partials, to deliver a working multilingual setup.
+This skill helps **use** the `simpleI18n` plugin that ships with ital8cms. It does **not** create the plugin (it's already in `plugins/simpleI18n/`). It modifies existing EJS templates, the plugin's live configuration `data/simpleI18n/pluginConfig.json5` (language list), and — only when strictly necessary — theme partials, to deliver a working multilingual setup.
 
 ## When to use
 
 Invoke when the user wants to:
-- Add translations to one or more pages (www/, plugin webPages, admin pages)
+- Add translations to one or more pages: in `www/`, or in the pages of a plugin the user is **developing**. The pages of an installed plugin are its code: on a site they are not edited (see "Things to avoid")
 - Configure the list of supported languages and the default language
 - Add a language switcher (links with `?lang=xx`)
 - Set the `<html lang="...">` attribute correctly per request
@@ -22,14 +22,15 @@ Do **not** invoke for: creating the plugin itself (it's already part of ital8cms
 
 ## What ships with ital8cms (already there, do NOT recreate)
 
-- Plugin source: `plugins/simpleI18n/main.js`, `plugins/simpleI18n/pluginConfig.json5`, `plugins/simpleI18n/pluginDescription.json5`
+- Plugin source: `plugins/simpleI18n/main.js`, `plugins/simpleI18n/pluginConfig.default.json5`, `plugins/simpleI18n/pluginDescription.json5`
+- Live configuration, the one the site uses: `data/simpleI18n/pluginConfig.json5`
 - Plugin weight `-10` (loads early, before bootstrapNavbar and most others)
 - Middleware that populates `ctx.state.lang` from (1) query string `?lang=xx`, (2) `Accept-Language` header, (3) `defaultLang`
 - Global helper `__()` registered via `globalFunctionsWhitelist` in `ital8Config.json5` (whitelist entry is `required: true` — server crashes at startup if plugin is missing)
 - Local helper `passData.plugin.simpleI18n.__()` (legacy syntax, still supported)
 - Translation file `/www/i18n-test.ejs` as a working reference (do not edit unless asked)
 
-**Verify before generating:** open `plugins/simpleI18n/pluginConfig.json5` to see the current `defaultLang` and `supportedLangs`. Open `ital8Config.json5` and confirm `globalFunctionsWhitelist.__` exists and points to `simpleI18n`. If either is missing, flag it to the user before proceeding.
+**Verify before generating:** open `data/simpleI18n/pluginConfig.json5` to see the current `defaultLang` and `supportedLangs`. Open `ital8Config.json5` and confirm `globalFunctionsWhitelist.__` exists and points to `simpleI18n`. If either is missing, flag it to the user before proceeding.
 
 ## Required information (ask before generating)
 
@@ -38,7 +39,7 @@ Before editing any file, gather these inputs. **Do not guess.**
 1. **Target scope** — one of:
    - `page` — integrate i18n into one or more specific EJS files (recommended default)
    - `theme` — integrate i18n into a theme's shared partials (head.ejs / nav.ejs / footer.ejs). Only choose this when the user wants every page that uses the theme to inherit the i18n setup. Confirm by asking which partials.
-   - `config` — only update `supportedLangs` / `defaultLang` in `plugins/simpleI18n/pluginConfig.json5` (no template edits)
+   - `config` — only update `supportedLangs` / `defaultLang` in `data/simpleI18n/pluginConfig.json5` (no template edits)
 2. **Target files** (for `page` and `theme`) — absolute paths to the EJS files to modify. Ask for the list. Do not pattern-match `**/*.ejs` and bulk-edit unless the user explicitly confirms.
 3. **Languages** — confirm or change the current `supportedLangs` and `defaultLang`. Use ISO 639-1 lowercase codes (`en`, `it`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, …). If the user names languages in natural form ("italian", "english"), ask them to confirm the ISO codes you plan to use.
 4. **Translations to provide** — for each user-facing string the skill will wrap, ask the user for the translated versions in every supported language. Do not auto-translate or invent translations. If the user supplies only one language, ask whether to fall back on `defaultLang` for the others or wait for translations.
@@ -171,9 +172,9 @@ If the file is a theme `head.ejs` partial that opens `<html>`, place it there. O
 
 ### Configure supported languages (edit only — do not rewrite the file)
 
-In `plugins/simpleI18n/pluginConfig.json5`, modify only the `custom` block. Keep `active`, `weight`, `dependency`, `nodeModuleDependency` untouched.
+In `data/simpleI18n/pluginConfig.json5`, modify only the `custom` block. Keep `active`, `weight`, `dependency`, `nodeModuleDependency` untouched.
 
-> **Config lifecycle note.** The live `pluginConfig.json5` is git-ignored and materialized at boot from `pluginConfig.default.json5` (see [`docs/decisions/config-lifecycle.it.md`](../../../docs/decisions/config-lifecycle.it.md)). Editing the **live** file takes effect immediately for this instance, but the change is **not** committed and is **lost on a config reset** (the file regenerates from the `.default`). If the user wants the language setup to be the persistent, version-controlled baseline, mirror the **same** `custom` edit into `plugins/simpleI18n/pluginConfig.default.json5` as well. Ask the user which they want (this instance only vs. committed baseline); when in doubt, update **both**. Never add `isInstalled` to the `.default` (it is a runtime state written at boot).
+> **Config lifecycle note.** The live `data/simpleI18n/pluginConfig.json5` is git-ignored and materialized at boot from `plugins/simpleI18n/pluginConfig.default.json5` (if it is missing: the CMS has never been started, or it is older than v4 and the file is in `plugins/simpleI18n/`; see [`docs/decisions/config-lifecycle.it.md`](../../../docs/decisions/config-lifecycle.it.md)). The **live** file is the one to edit, and on a site it is the only one: it takes effect at the next restart, updates never overwrite it, and only a config reset brings the defaults back. **On a site never edit `plugins/simpleI18n/pluginConfig.default.json5`**: `plugins/` holds only code, identical to the repository ([`plugin-data-folder.it.md`](../../../docs/decisions/plugin-data-folder.it.md)), and `npm run update` refuses to start when a file of the project has been changed. The `.default` is edited only by who develops ital8cms itself and wants other languages for **every** new installation: if the user asks for that, say so and confirm first. Never add `isInstalled` to the `.default` (it is a runtime state written at boot).
 
 ```json5
 "custom": {
@@ -204,7 +205,7 @@ If it's missing or different, alert the user. Do not add/edit it without explici
 
 ## Integration procedure
 
-1. **Inspect the current state.** Read `plugins/simpleI18n/pluginConfig.json5` and `ital8Config.json5` (the `globalFunctionsWhitelist` section). Report to the user:
+1. **Inspect the current state.** Read `data/simpleI18n/pluginConfig.json5` and `ital8Config.json5` (the `globalFunctionsWhitelist` section). Report to the user:
    - Current `defaultLang` and `supportedLangs`
    - Whether the `__` whitelist entry is present and correctly configured
    - Whether the plugin is active (`active: 1`)
@@ -213,7 +214,7 @@ If it's missing or different, alert the user. Do not add/edit it without explici
 3. **Enumerate the strings to wrap.** For each target file, identify the user-facing strings and present them in a numbered list. Ask the user to provide translations for every string in every `supportedLangs` language. Do not invent translations.
 4. **Summarize the planned changes** back to the user (files to edit, switcher placement, config changes, list of strings + translations) and **wait for explicit confirmation** before writing.
 5. **Apply edits** using the `Edit` tool (never rewrite a whole file via `Write` when you're modifying an existing template — it loses formatting and surrounding code). For multiple edits in one file, prefer multiple targeted `Edit` calls over one large diff.
-6. **If editing `pluginConfig.json5`**, modify only the `custom` block. Preserve the JSON5 header comment on line 1 and the existing structure. Use `loadJson5()`-compatible syntax (comments and trailing commas allowed). Apply the **config lifecycle note** above: the live file is git-ignored/regenerable — mirror the change into `pluginConfig.default.json5` if the user wants a committed baseline (when in doubt, both).
+6. **If editing `pluginConfig.json5`**, modify only the `custom` block. Preserve the JSON5 header comment on line 1 and the existing structure. Use `loadJson5()`-compatible syntax (comments and trailing commas allowed). Apply the **config lifecycle note** above: on a site only the live file in `data/simpleI18n/`, never the `.default`.
 7. **Print a final summary:**
    - Files modified (absolute paths)
    - URLs to test for each language (e.g., `http://localhost:3000/about.ejs?lang=it`)
@@ -223,6 +224,7 @@ If it's missing or different, alert the user. Do not add/edit it without explici
 ## Things to avoid
 
 - Don't create or modify `plugins/simpleI18n/main.js` — the translation engine ships with ital8cms.
+- On a site, don't edit anything inside `plugins/`: not the pages of an installed plugin, not a `.default.json5`. It is code, and an update of the CMS stops at a changed file of the project. If a page of a plugin must be translated, that is done in the plugin's own repository.
 - Don't recreate `plugins/simpleI18n/pluginDescription.json5` or change `weight`/`active`/`dependency`/`nodeModuleDependency` in the plugin config — these are infrastructure fields, not i18n settings.
 - Don't add languages to `supportedLangs` without translations to back them up — the plugin will fall back to `defaultLang` and the user will see English (or whatever the default is) on a Spanish URL.
 - Don't auto-translate strings. Always ask the user for the translated copy. If the user is okay with placeholder values, mark them with an EJS `<%# TODO: translate to xx %>` comment.

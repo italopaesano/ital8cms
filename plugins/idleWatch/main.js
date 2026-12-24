@@ -36,6 +36,7 @@
 
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const qualifyRequest = require('./lib/requestQualifier');
 const resolveVerdict = require('./lib/verdictResolver');
 const { normalizeThresholds, silenceStartedAt } = resolveVerdict;
@@ -120,7 +121,7 @@ module.exports = {
    * @param {string} pathPluginFolder - absolute path of this plugin's folder
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
-    configPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    configPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     projectRoot = path.resolve(pathPluginFolder, '..', '..');
     const pluginConf = loadJson5(configPath);
 
@@ -132,7 +133,7 @@ module.exports = {
     if (problems.length > 0) {
       throw new Error(
         `${LOG_PREFIX} blocco "custom" non valido in ` +
-        `${path.join(pathPluginFolder, 'pluginConfig.json5')}:\n` +
+        `${path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5')}:\n` +
         problems.map((p) => `  • ${p}`).join('\n') +
         `\n  Senza soglie valide non è possibile formulare un verdetto, e un verdetto ` +
         `permissivo per omissione autorizzerebbe un riavvio a sito occupato.` +

@@ -23,15 +23,19 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const json5 = require('json5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const LEGACY_PATHS = require('../../core/legacyPluginDataPaths');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 const CONFIG_PATH = path.join(PROJECT_ROOT, 'ital8Config.json5');
 const CLIENT_PATH = path.join(PROJECT_ROOT, 'bin', 'ital8cms-cli.js');
 const STATE_PATH = path.join(PROJECT_ROOT, 'core', 'cliBridge', 'state.json5');
 const SENTINEL_DIR = path.join(PROJECT_ROOT, 'plugins', 'sentinel');
-const SENTINEL_CONFIG = path.join(SENTINEL_DIR, 'pluginConfig.json5');
-const SENTINEL_RULES = path.join(SENTINEL_DIR, 'sentinelRules.json5');
-const SENTINEL_DATA = path.join(SENTINEL_DIR, 'data');
+const SENTINEL_LIVE = getPluginDataFolder(SENTINEL_DIR);
+const SENTINEL_CONFIG = path.join(SENTINEL_LIVE, 'pluginConfig.json5');
+const SENTINEL_RULES = path.join(SENTINEL_LIVE, 'sentinelRules.json5');
+// Eventi e aggregati: al primo livello di /data/sentinel/, accanto ai config.
+const SENTINEL_DATA = SENTINEL_LIVE === SENTINEL_DIR ? path.join(SENTINEL_DIR, 'data') : SENTINEL_LIVE;
 
 const TEST_HTTP_PORT = 19540;
 const TEST_SOCKET = path.join(os.tmpdir(), `ital8cms-sentinel-int-${process.pid}-${Date.now()}.sock`);
@@ -52,6 +56,14 @@ function restoreAll() {
     else fs.writeFileSync(filePath, content, 'utf8');
   }
   originals.clear();
+}
+
+/** Toglie eventi e aggregati, e solo quelli: nella stessa cartella ci sono i config. */
+function clearSentinelData() {
+  if (!fs.existsSync(SENTINEL_DATA)) return;
+  for (const name of fs.readdirSync(SENTINEL_DATA)) {
+    if (LEGACY_PATHS.sentinel[0].files.test(name)) fs.rmSync(path.join(SENTINEL_DATA, name));
+  }
 }
 
 /** Regole dedicate al test: path che non esistono nel sito, così non interferiscono. */
@@ -182,7 +194,7 @@ function patchEnvironment() {
   fs.writeFileSync(SENTINEL_CONFIG, JSON.stringify(sentinelCfg, null, 2), 'utf8');
 
   fs.writeFileSync(SENTINEL_RULES, JSON.stringify(TEST_RULES, null, 2), 'utf8');
-  fs.rmSync(SENTINEL_DATA, { recursive: true, force: true });
+  clearSentinelData();
   try { fs.unlinkSync(STATE_PATH); } catch (_) {}
 }
 
@@ -285,7 +297,7 @@ afterAll(async () => {
     });
   }
   restoreAll();
-  fs.rmSync(SENTINEL_DATA, { recursive: true, force: true });
+  clearSentinelData();
   try { fs.unlinkSync(TEST_SOCKET); } catch (_) {}
 });
 

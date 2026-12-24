@@ -2,6 +2,7 @@
 {
   "name": "csrfProtection",
   "version": "1.1.0",
+  "usesDataFolder": true,
   "description": "Anti-CSRF: token sincronizzatore per-sessione + validazione Origin/Referer, applicati centralmente nel route-wrap del core. Inietta meta token + interceptor fetch/XHR via page hooks.",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

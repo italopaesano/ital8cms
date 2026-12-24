@@ -35,7 +35,7 @@ Richiesta → middleware AccessManager → PatternMatcher → regola matchata?
 1. Sintassi JSON5 valida.
 2. Campi obbligatori (`requiresAuth`, `allowedRoles`) presenti in ogni regola.
 3. Pattern validi (niente caratteri invalidi, regex che compila).
-4. Esistenza ruoli: tutti gli ID esistono in `/plugins/adminUsers/userRole.json5`.
+4. Esistenza ruoli: tutti gli ID esistono fra i ruoli di `adminUsers` (`getRoles()` del suo oggetto condiviso).
 5. Nessun conflitto con rotte di plugin: le custom rules **non** definiscono rotte possedute da un plugin.
 6. Regole hardcoded con `editable: false`.
 

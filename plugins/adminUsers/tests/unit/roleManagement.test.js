@@ -40,10 +40,11 @@ const {
   isRoleIdAbsent,
 } = require('../../roleManagement');
 
-const PLUGIN_DIR = path.join(__dirname, '..', '..');
+// Where the accounts of whoever runs the tests really are.
+const DATA_DIR = require('../../../../core/pluginDataFolder')(path.join(__dirname, '..', '..'));
 const DATA_FILES = [
-  path.join(PLUGIN_DIR, 'userRole.json5'),
-  path.join(PLUGIN_DIR, 'userAccount.json5'),
+  path.join(DATA_DIR, 'userRole.json5'),
+  path.join(DATA_DIR, 'userAccount.json5'),
 ];
 
 const digest = (file) => (fs.existsSync(file)
@@ -355,5 +356,12 @@ describe('le scritture passano dalla coda condivisa (atomiche E serializzate)', 
     // del ruolo dagli utenti), `writeJson5Serialized` per chi ha già l'oggetto.
     expect(sorgente).toMatch(/updateJson5Serialized\(/);
     expect(sorgente).toMatch(/writeJson5Serialized\(/);
+  });
+});
+
+describe('getRoles — i ruoli per chi deve validarli', () => {
+  test('restituisce id e nomi, compresi quelli di sistema', () => {
+    const { getRoles } = require('../../main.js').getObjectToShareToOthersPlugin('adminAccessControl');
+    expect(getRoles()).toMatchObject({ 0: { name: 'root' }, 1: { name: 'admin' } });
   });
 });

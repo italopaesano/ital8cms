@@ -235,7 +235,7 @@ Esempio reale dal codice:
 ctx.body = { error: `Errore interno del server: ${error.message}` };
 ```
 Se il file `userAccount.json5` non è leggibile, il messaggio potrebbe diventare:
-`"Errore interno del server: ENOENT: no such file or directory, open '/home/user/ital8cms/plugins/adminUsers/userAccount.json5'"`
+`"Errore interno del server: ENOENT: no such file or directory, open '/home/user/ital8cms/data/adminUsers/userAccount.json5'"`
 
 **Fix raccomandato:**
 Loggare il messaggio completo server-side, restituire al client solo un messaggio generico:
@@ -255,7 +255,7 @@ Loggare il messaggio completo server-side, restituire al client solo un messaggi
 
 ### H-4 — Salt analytics HMAC con valore di default prevedibile
 
-**File:** `plugins/analytics/pluginConfig.json5` (campo `custom.sessionSalt`), `plugins/adminAnalytics/lib/analyticsConfigValidator.js` riga 12
+**File:** `plugins/analytics/pluginConfig.default.json5` (campo `custom.sessionSalt`), `plugins/analytics/lib/analyticsConfigValidator.js`
 **Impatto:** Il salt viene usato in un HMAC-SHA256 per pseudonimizzare gli ID di sessione prima di registrarli nei log analytics. Se rimane il valore di default (`'cambia-questo-salt-in-produzione-con-stringa-casuale'`), un attaccante che conosce il salt (è nel repo) può fare reverse engineering degli hash e ri-identificare le sessioni.
 
 **Valore di default hardcoded nel validatore:**
@@ -617,7 +617,7 @@ setInterval(() => cleanupTmpDir(tmpDir), 60 * 60 * 1000);
 | File | Campo | Stato |
 |------|-------|-------|
 | `core/priorityMiddlewares/koaSession.json5` | `keys` | ❌ hardcoded nel repo |
-| `plugins/analytics/pluginConfig.json5` | `custom.sessionSalt` | ⚠️ default prevedibile, modificabile via UI |
+| `plugins/analytics/pluginConfig.default.json5` | `custom.sessionSalt` | ⚠️ default prevedibile, modificabile via UI |
 
 **Strategia consigliata per V3:**
 Adottare `dotenv` per caricare i secret da `.env` a runtime, senza dipendenze aggiuntive sui file JSON5:

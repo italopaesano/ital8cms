@@ -195,11 +195,8 @@
     // STORAGE
     // ────────────────────────────────────────────────────────────────
 
-    // Directory dati, relativa alla cartella del plugin.
-    // Non è raggiungibile dal web: nessuno static server serve plugins/, e il
-    // Plugin Pages System crea symlink solo verso plugins/<nome>/webPages/.
-    // INVARIANTE: sentinel non deve avere una directory webPages/.
-    "dataPath": "./data",
+    // Eventi e aggregati stanno in /data/sentinel/: il posto lo assegna il core, non
+    // un'impostazione. INVARIANTE: sentinel non deve avere una directory webPages/.
 
     // Suffisso di istanza nei nomi dei file. Con un processo solo lasciarlo
     // vuoto va benissimo. In cluster, dando a ogni worker un valore diverso,

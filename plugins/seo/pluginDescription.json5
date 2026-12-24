@@ -2,6 +2,7 @@
 {
   "name": "seo",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "SEO management plugin: meta tags, Open Graph, Twitter Cards, canonical URLs, structured data (JSON-LD), sitemap.xml and robots.txt generation",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

@@ -24,6 +24,10 @@ program
   .option('--timeout <ms>', 'connect/read timeout in milliseconds', String(DEFAULT_TIMEOUT_MS))
   .option('--no-wait', 'do not wait for the server to come back after a restart');
 
+// With --json the output is for a program: what the modules of the core tell while they
+// work (saveJson5 names every file) goes with the errors.
+program.hook('preAction', () => { if (program.opts().json) console.log = console.error; });
+
 program
   .command('status')
   .description('show current ital8cms server status')
@@ -189,6 +193,31 @@ program
   .option('--confirm-manual', 'mark the current MANUAL step as done by hand and resume the chain')
   .option('-y, --yes', 'skip the confirmation prompt')
   .action(async (target, cmdOpts) => doMigrate(target, cmdOpts));
+
+program
+  .command('relocate <plugin>')
+  .description('choose which configuration to keep when a plugin has two different ones, in plugins/ and in /data/ (offline)')
+  .requiredOption('--keep <copy>', 'data = the one in /data/<plugin>/, plugin = the one in plugins/<plugin>/')
+  .action(async (plugin, cmdOpts) => doRelocate(plugin, cmdOpts));
+
+program
+  .command('uninstall <plugin>')
+  .description('remove the code of a plugin installed from a repository; its data stay in /data/<plugin>/ (offline)')
+  .option('-y, --yes', 'skip the confirmation prompt')
+  .option('--dry-run', 'show what would be removed without deleting anything')
+  .action(async (plugin, cmdOpts) => doRemovePlugin(plugin, cmdOpts, { data: false }));
+
+program
+  .command('purge [plugin]')
+  .description('remove a plugin AND its data; one that comes with the CMS loses only its data (offline)')
+  .option('-y, --yes', 'skip the confirmation prompt')
+  .option('--dry-run', 'show what would be removed without deleting anything')
+  .option('--list', 'list the data left by plugins that are not installed any more')
+  .action(async (plugin, cmdOpts) => {
+    if (cmdOpts.list) return doListLeftoverData();
+    if (!plugin) bail('client_error', 'quale plugin? (purge <plugin>, oppure purge --list per vedere i dati rimasti senza plugin)');
+    return doRemovePlugin(plugin, cmdOpts, { data: true });
+  });
 
 program.parseAsync(process.argv).catch((err) => {
   bail('client_error', err.message || String(err));
@@ -621,13 +650,7 @@ async function doReset(target, cmdOpts) {
     bail('client_error', `nome target non valido: ${JSON.stringify(target)} (ammessi lettere, numeri, _ e -)`);
   }
 
-  // projectRoot = cartella di ital8Config.json5 (NON quella di installazione del
-  // CLI): corretto anche con install globale.
-  const configPath = path.resolve(opts.config || './ital8Config.json5');
-  if (!fs.existsSync(configPath)) {
-    bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
-  }
-  const projectRoot = path.dirname(configPath);
+  const projectRoot = projectRootOrBail({ data: !cmdOpts.theme });
 
   const base = cmdOpts.theme ? 'themes' : 'plugins';
   const dir = path.join(projectRoot, base, target);
@@ -767,6 +790,150 @@ function safeSocketPath() {
   }
 }
 
+// ── relocate, uninstall, purge (offline, filesystem) ────────────────────────
+
+/**
+ * The root of the project: the folder of ital8Config.json5, not that of this program,
+ * which can be installed elsewhere. Unless the command does not need it (`data: false`),
+ * only for whoever can look into its `/data`.
+ */
+function projectRootOrBail({ data = true } = {}) {
+  const configPath = path.resolve(program.opts().config || './ital8Config.json5');
+  if (!fs.existsSync(configPath)) {
+    bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
+  }
+  const projectRoot = path.dirname(configPath);
+  if (data) try { require('../core/assertDataReadable')(projectRoot); } catch (err) { bail('client_error', err.message); }
+  return projectRoot;
+}
+
+/** Does something to the files that a running CMS is using: it must be off, and stay off. */
+async function withCmsStopped(projectRoot, work) {
+  const { acquireSingleProcessLock, releaseSingleProcessLock } = require('../core/singleProcessLock');
+  const lock = acquireSingleProcessLock({ projectRoot });
+  if (!lock.acquired) bail('client_error', `il CMS è in esecuzione (PID ${lock.heldBy.pid}): fermalo e ripeti il comando`);
+  let failure;
+  try {
+    return await work();
+  } catch (err) {
+    failure = err;
+  } finally {
+    releaseSingleProcessLock({ projectRoot });
+  }
+  return bail('client_error', failure.message);
+}
+
+// The answer to the [RELOCATE] box « two different copies of its configuration »
+// (core/relocatePluginData.js): the copy that loses is set aside, and the next boot
+// completes the move.
+
+async function doRelocate(plugin, cmdOpts) {
+  const opts = program.opts();
+  const { keep } = cmdOpts;
+  if (!/^[A-Za-z0-9_-]+$/.test(plugin)) {
+    bail('client_error', `nome plugin non valido: ${JSON.stringify(plugin)} (ammessi lettere, numeri, _ e -)`);
+  }
+  if (keep !== 'data' && keep !== 'plugin') {
+    bail('client_error', `--keep accetta "data" (la copia in /data/${plugin}/) o "plugin" (quella in plugins/${plugin}/), non ${JSON.stringify(keep)}`);
+  }
+
+  const projectRoot = projectRootOrBail();
+  if (!fs.existsSync(path.join(projectRoot, 'plugins', plugin))) bail('client_error', `target non trovato: plugins/${plugin}`);
+  const setAside = await withCmsStopped(projectRoot, () => require('../core/relocatePluginData').keepCopies(projectRoot, plugin, keep));
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify({ ok: true, action: 'relocate', plugin, keep, noop: setAside.length === 0, setAside }) + '\n');
+  } else if (setAside.length === 0) {
+    process.stdout.write(`= relocate ${plugin}: non ci sono due copie diverse, niente da scegliere\n`);
+  } else {
+    process.stdout.write(`✓ relocate ${plugin}: si tiene ${keep === 'data' ? `la copia in data/${plugin}/` : `quella in plugins/${plugin}/`}. L'altra è conservata in:\n`);
+    for (const file of setAside) process.stdout.write(`  - ${file}\n`);
+    process.stdout.write('\nℹ il prossimo avvio completa lo spostamento.\n');
+  }
+  process.exit(0);
+}
+
+function sizeText({ files, bytes }) {
+  const size = bytes < 1024 ? `${bytes} byte` : bytes < 1024 ** 2 ? `${Math.round(bytes / 1024)} kB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${files} file, ${size}`;
+}
+
+// `uninstall` (only the code) and `purge` (the data too): core/removePlugin.js decides what
+// goes and what prevents it, here it is told and asked.
+
+async function doRemovePlugin(plugin, cmdOpts, { data }) {
+  const opts = program.opts();
+  const { inspectRemoval, removePlugin, sizeOf } = require('../core/removePlugin');
+  const action = data ? 'purge' : 'uninstall';
+  const projectRoot = projectRootOrBail();
+  const relative = (folder) => `${path.relative(projectRoot, folder)}/`;
+
+  let found;
+  try { found = await inspectRemoval(projectRoot, plugin, { data }); } catch (err) { bail('client_error', err.message); }
+  const { code, data: dataFolder, copies, database, obstacles } = found;
+  if (obstacles.length > 0) bail('client_error', `${action} ${plugin} non è possibile:\n${obstacles.map((o) => `  • ${o}`).join('\n')}`);
+
+  const answer = { action, plugin, code: code && relative(code), data: dataFolder && relative(dataFolder), copies: copies.map(relative), database };
+  if (!code && !dataFolder && copies.length === 0 && !database) {
+    if (opts.json) process.stdout.write(JSON.stringify({ ok: true, ...answer, noop: true }) + '\n');
+    else process.stdout.write(`= ${action} ${plugin}: non ha dati da cancellare\n`);
+    process.exit(0);
+  }
+
+  if (!opts.json) {
+    process.stdout.write(`\n${action} ${plugin}: ${cmdOpts.dryRun ? 'verrebbero cancellati' : 'verranno cancellati'}\n`);
+    if (code) process.stdout.write(`  codice    ${relative(code)}  (si riscarica dal suo repository)\n`);
+    if (dataFolder) {
+      process.stdout.write(`  dati      ${relative(dataFolder)}  (${sizeText(sizeOf(dataFolder))})\n`);
+      const names = fs.readdirSync(dataFolder).sort();
+      for (const name of names.slice(0, 15)) process.stdout.write(`              ${name}\n`);
+      if (names.length > 15) process.stdout.write(`              … e altri ${names.length - 15}\n`);
+    }
+    if (copies.length > 0) process.stdout.write(`  copie     quelle conservate quando i file sono stati spostati in data/\n${answer.copies.map((folder) => `              ${folder}\n`).join('')}`);
+    if (database) process.stdout.write(`  database  ${database.name} su ${database.engine}  (${database.tables} tabelle)\n`);
+    if (data) process.stdout.write('Non ne resta una copia, se non quelle che hai fatto tu (npm run backup). Ciò che il plugin ha messo in /www non viene toccato.\n');
+    else process.stdout.write(`I suoi dati, se ne ha, restano in data/${plugin}/.\n`);
+  }
+  if (cmdOpts.dryRun) {
+    if (opts.json) process.stdout.write(JSON.stringify({ ok: true, ...answer, dryRun: true }) + '\n');
+    process.exit(0);
+  }
+  if (!cmdOpts.yes) {
+    const agreed = data
+      ? (await promptLine(`\nPer confermare, digita il nome del plugin (${plugin}): `)).trim() === plugin
+      : await confirm('\nProcedere? [y/N] ');
+    if (!agreed) {
+      process.stdout.write('Annullato: non è stato toccato nulla.\n');
+      process.exit(0);
+    }
+  }
+
+  const { remains } = await withCmsStopped(projectRoot, () => removePlugin(projectRoot, plugin, { data }));
+  if (opts.json) {
+    process.stdout.write(JSON.stringify({ ok: true, ...answer, remains }) + '\n');
+    process.exit(0);
+  }
+  process.stdout.write(`✓ ${action} ${plugin}: fatto\n`);
+  if (remains) process.stdout.write(`⚠ qualcosa non si è potuto cancellare, e aspetta in data/_removed/: ${remains}\n`);
+  if (!data) process.stdout.write(`ℹ i suoi dati si ritrovano reinstallandolo; per cancellarli: npm run cli -- purge ${plugin}\n`);
+  else if (!code && fs.existsSync(path.join(projectRoot, 'plugins', plugin))) process.stdout.write('ℹ arriva col CMS: il prossimo avvio lo fa ripartire dai valori di default.\n');
+  process.exit(0);
+}
+
+function doListLeftoverData() {
+  const leftovers = require('../core/removePlugin').leftoverData(projectRootOrBail());
+  if (program.opts().json) {
+    process.stdout.write(JSON.stringify({ ok: true, action: 'purge', leftovers }) + '\n');
+  } else if (leftovers.length === 0) {
+    process.stdout.write('= nessun dato rimasto senza il suo plugin\n');
+  } else {
+    process.stdout.write('Dati di plugin che non ci sono più:\n');
+    for (const { plugin, ...size } of leftovers) process.stdout.write(`  data/${plugin}/  (${sizeText(size)})\n`);
+    process.stdout.write('\nSi ritrovano reinstallando il plugin. Per cancellarli: npm run cli -- purge <plugin>\n');
+  }
+  process.exit(0);
+}
+
 // ── migrate (offline, filesystem) ───────────────────────────────────────────
 // Esegue le migrazioni di configurazione dichiarate in migrations/ del pacchetto
 // (docs/decisions/config-migrations.it.md). Come `reset`, opera direttamente sui
@@ -779,11 +946,7 @@ async function doMigrate(target, cmdOpts) {
     bail('client_error', `nome target non valido: ${JSON.stringify(target)} (ammessi lettere, numeri, _ e -)`);
   }
 
-  const configPath = path.resolve(opts.config || './ital8Config.json5');
-  if (!fs.existsSync(configPath)) {
-    bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
-  }
-  const projectRoot = path.dirname(configPath);
+  const projectRoot = projectRootOrBail({ data: !cmdOpts.theme });
 
   const migrationRunner = require('../core/migrationRunner');
   const resolved = migrationRunner.resolveTarget(projectRoot, target, { theme: !!cmdOpts.theme });

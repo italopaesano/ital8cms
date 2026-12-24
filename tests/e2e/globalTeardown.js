@@ -8,7 +8,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const USER_ACCOUNT_PATH = path.join(__dirname, '../../plugins/adminUsers/userAccount.json5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+
+const USER_ACCOUNT_PATH = path.join(getPluginDataFolder(path.join(__dirname, '../../plugins/adminUsers')), 'userAccount.json5');
 const CONFIG_PATH = path.join(__dirname, '../../ital8Config.json5');
 
 module.exports = async function globalTeardown() {

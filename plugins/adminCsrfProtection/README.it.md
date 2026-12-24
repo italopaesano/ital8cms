@@ -6,7 +6,7 @@ GUI **admin gemella** del servizio [`csrfProtection`](../csrfProtection/README.i
 
 > 📖 Deep-dive (come comunica col servizio, propagazione hot vs riavvio, note implementative): vedi [`EXPLAIN.it.md`](./EXPLAIN.it.md).
 
-Gira nello **stesso processo** di `csrfProtection`: tira dati/azioni live via oggetto condiviso (`pluginSys.getSharedObject('csrfProtection')`) e risolve la cartella del servizio per il file di config via `pluginSys.getPlugin('csrfProtection').pathPluginFolder`. Se il servizio è presente ma disabilitato (`custom.enabled=false`), la GUI mostra un banner "disattivato".
+Gira nello **stesso processo** di `csrfProtection`: dati, azioni e configurazione passano dal suo oggetto condiviso (`pluginSys.getSharedObject('csrfProtection', 'adminCsrfProtection')`). I file del servizio non li apre. Se il servizio è presente ma disabilitato (`custom.enabled=false`), la GUI mostra un banner "disattivato".
 
 ## Le due viste (una sezione, due pagine)
 
@@ -26,7 +26,7 @@ La colonna **Ambito** (`authenticated` / `authEntryPoint` / `public`) è derivat
 | `GET` | `/api/adminCsrfProtection/status` | `{ enabled, stats }` |
 | `GET` | `/api/adminCsrfProtection/recent` | Blocchi recenti (query `limit`) |
 | `POST` | `/api/adminCsrfProtection/simulate` | CSRF tester → verdetto |
-| `GET` / `POST` | `/api/adminCsrfProtection/config` | Carica / salva il blocco `custom` (salva: valida → backup → `editJson5('custom')` → `reloadConfig`) |
+| `GET` / `POST` | `/api/adminCsrfProtection/config` | Carica / salva il blocco `custom` (salva attraverso il `configStore` di `csrfProtection`: valida → backup → scrittura atomica → `reloadConfig`) |
 | `POST` | `/api/adminCsrfProtection/validate-config` | Valida la config senza salvare |
 | `POST` | `/api/adminCsrfProtection/restart` | `pluginSys.requestRestart` (per abilitare il plugin da spento) |
 
@@ -45,6 +45,5 @@ Dipendenze: `csrfProtection ^1.0.0`, `bootstrap ^1.0.0`, `simpleI18n ^1.0.0`; no
 | File | Scopo |
 |------|-------|
 | `main.js` | Route (status/recent/simulate/config/validate-config/restart), accesso al servizio via shared object |
-| `lib/configFileManager.js` | Scrittura atomica + backup a rotazione |
 | `adminWebSections/csrfManagement/index.ejs` | Vista Dati + CSRF tester |
 | `adminWebSections/csrfManagement/settings.ejs` | Editor JSON5 + JS/CSS |

@@ -2,7 +2,7 @@
 # `decoys/default/` — i contenuti fittizi distribuiti col plugin
 
 Questi file sono **versionati**: un aggiornamento di ital8cms li sovrascrive. Per
-modificarne uno, copialo in [`../data/`](../data) con lo stesso nome — quella
+modificarne uno, copialo in `data/sentinel/decoys/` con lo stesso nome — quella
 copia ha la precedenza e non viene mai toccata. Vedi
 [`../README.md`](../README.md) per il perché delle due cartelle.
 

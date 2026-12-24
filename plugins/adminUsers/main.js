@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { isAuthenticated, sessionUser } = require('../../core/isAuthenticated');
 const { validatePassword } = require('../../core/passwordPolicy');
 const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
@@ -15,7 +16,7 @@ const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));// 
 
 const libAccess = require('./lib/libAccess');
 
-let pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));// let perchè questa varibile può cambiare di valore 
+let pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));// let perchè questa varibile può cambiare di valore 
 const pluginName = path.basename(  __dirname );// restituisce il nome della directory che contiene il file corrente e che è anche il nome del plugin
 const sharedObject = {};// ogetto che avrà gliogetti condiviso con gli altri plugin ES {dbApi: newdbApi} 
 
@@ -99,6 +100,9 @@ function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'
   return {
     openSession: libAccess.openSession,             // log someone in
     revalidateSession: libAccess.revalidateSession, // installed by index.js, before the router
+    // Role ids and names, for whoever validates `allowedRoles`: nobody else opens
+    // userRole.json5. Throws if the file cannot be read.
+    getRoles: () => loadJson5(path.join(getPluginDataFolder(__dirname), 'userRole.json5')).roles || {},
   };
 }
 
@@ -263,7 +267,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
         allowedRoles: [0, 1] // Solo root e admin
       },
       handler: async (ctx) => {//
-        const userFilePath = path.join(__dirname, 'userAccount.json5');
+        const userFilePath = path.join(getPluginDataFolder(__dirname), 'userAccount.json5');
         try {
           const userAccount = loadJson5(userFilePath);
           ctx.body = Object.entries(userAccount.users).map(([username, userData]) => ({//CON QUESTE ISTRUZIONI GENERO UN ARRAY CONTENETE OGETTI CON DUE CAMPI username , roleIds
@@ -287,7 +291,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
       },
       handler: async (ctx) => {//
         const username = ctx.query.username; //username pasatocon la queystrng
-        const userFilePath = path.join(__dirname, 'userAccount.json5');
+        const userFilePath = path.join(getPluginDataFolder(__dirname), 'userAccount.json5');
         try {
           const userAccount = loadJson5(userFilePath);
           if (!username || !userAccount.users[username]) {
@@ -318,7 +322,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
         allowedRoles: [0, 1] // Solo root e admin
       },
       handler: async (ctx) => {//
-        const roleFilePath = path.join(__dirname, 'userRole.json5');
+        const roleFilePath = path.join(getPluginDataFolder(__dirname), 'userRole.json5');
         try {
           const roleData = loadJson5(roleFilePath);
           // Sanitizzazione server-side: escape name e description di ogni ruolo
@@ -450,7 +454,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
         // Usa username dalla sessione (solo utenti autenticati)
         const username = ctx.session.user.username;
 
-        const userFilePath = path.join(__dirname, 'userAccount.json5');
+        const userFilePath = path.join(getPluginDataFolder(__dirname), 'userAccount.json5');
 
         try {
           const userAccount = loadJson5(userFilePath);
@@ -463,7 +467,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
           }
 
           // Carica i ruoli con nome e descrizione
-          const roleFilePath = path.join(__dirname, 'userRole.json5');
+          const roleFilePath = path.join(getPluginDataFolder(__dirname), 'userRole.json5');
           const roleData = loadJson5(roleFilePath);
           const rolesDetails = (userData.roleIds || []).map(roleId => {
             const role = roleData.roles[String(roleId)];
@@ -530,7 +534,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
           return;
         }
 
-        const userFilePath = path.join(__dirname, 'userAccount.json5');
+        const userFilePath = path.join(getPluginDataFolder(__dirname), 'userAccount.json5');
 
         try {
           const userAccount = loadJson5(userFilePath);

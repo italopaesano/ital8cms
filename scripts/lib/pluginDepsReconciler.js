@@ -34,6 +34,7 @@ const loadJson5 = require('../../core/loadJson5');
 const setJson5Key = require('../../core/setJson5Key');
 const { checkNpmDeps } = require('../../core/pluginStateResolver');
 const installPluginNpmDeps = require('../../core/installPluginNpmDeps');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { sanitizedNpmEnv } = installPluginNpmDeps;
 
 // Nome pacchetto npm valido (con eventuale scope). Serve a NON passare a
@@ -61,9 +62,9 @@ const CONTAINERS = [
  */
 function shouldReconcile(pdir, c) {
   if (c.dir === 'themes') return true;
-  const livePath = path.join(pdir, c.descriptorLive);
   const defaultPath = path.join(pdir, c.descriptorDefault);
   try {
+    const livePath = path.join(getPluginDataFolder(pdir), c.descriptorLive);
     const src = fs.existsSync(livePath) ? livePath : defaultPath;
     return loadJson5(src).active === 1;
   } catch (_) {
@@ -118,7 +119,10 @@ async function reconcile(projectRoot, opts = {}) {
       const pdir = path.join(base, name);
       if (!shouldReconcile(pdir, c)) continue; // salta i plugin disabilitati
       const defaultPath = path.join(pdir, c.descriptorDefault);
-      const livePath = path.join(pdir, c.descriptorLive);
+      // LEGGE il vivo dov'è, senza spostarlo: questo gira dentro l'aggiornamento,
+      // prima dello smoke test, e il rollback ripristina solo codice e node_modules
+      // (docs/decisions/plugin-data-folder-implementation.it.md, T4).
+      const livePath = path.join(getPluginDataFolder(pdir), c.descriptorLive);
       const hasPkg = fs.existsSync(path.join(pdir, 'package.json'));
 
       // ── Pass A: riallinea nodeModuleDependency del vivo dal default ──────────

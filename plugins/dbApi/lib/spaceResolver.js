@@ -6,7 +6,8 @@
  * `analytics_righe`. I tre motori sanno già fare questa cosa, ma la chiamano in
  * tre modi diversi:
  *
- *   SQLite      un FILE separato          /data/dbApi/<plugin>/<plugin>.db
+ *   SQLite      un FILE separato          /data/<plugin>/dbApi/<plugin>.db
+ *               (`<SQLitePath>/<plugin>/` finché dbApi non è stato spostato)
  *   PostgreSQL  uno SCHEMA                CREATE SCHEMA <plugin>
  *   MariaDB     un DATABASE               CREATE DATABASE <prefisso>_<plugin>
  *               (in MySQL/MariaDB « schema » e « database » sono sinonimi)
@@ -27,6 +28,7 @@
 'use strict';
 
 const path = require('path');
+const { dataFolderOf } = require('../../../core/pluginDataFolder');
 
 /** Motori riconosciuti. Elenco CHIUSO: un valore fuori da qui è un errore. */
 const ENGINES = Object.freeze(['sqlite', 'postgresql', 'mariadb']);
@@ -144,9 +146,14 @@ function resolveSpace({ pluginName, engine, projectRoot, engineConfig }) {
 /**
  * Cartella che ospita il file SQLite di un plugin.
  *
- * Risolta dal config e NON dalla cartella del plugin: SPEC §4 stabilisce che i
- * dati stanno sotto `/data/<sottosistema>/<plugin>/`, fuori dai plugin, così la
- * cartella di un plugin torna a contenere solo ciò che è identico al repository.
+ * Lo spazio sta nella cartella dati del plugin CONSUMATORE, in una sottocartella
+ * col nome di chi la scrive: `/data/<plugin>/dbApi/`. I dati sono del plugin, e
+ * rimuovere dbApi non li cancella (docs/decisions/plugin-data-folder.it.md, regola
+ * 6). Vale anche per un consumatore che non dichiara `usesDataFolder`: l'alternativa
+ * sarebbe un database nella cartella del suo codice.
+ *
+ * `insidePluginFolder` è falso solo finché dbApi stesso non è stato spostato: fino
+ * ad allora vale il posto di prima, `<SQLitePath>/<plugin>/`.
  *
  * @param {object} params
  * @param {string} params.pluginName
@@ -156,6 +163,7 @@ function resolveSpace({ pluginName, engine, projectRoot, engineConfig }) {
  */
 function resolveSqliteSpaceDir({ pluginName, projectRoot, engineConfig }) {
   const root = projectRoot || process.cwd();
+  if (engineConfig && engineConfig.insidePluginFolder) return path.join(dataFolderOf(path.join(root, 'plugins', pluginName)), 'dbApi');
   const configured = (engineConfig && engineConfig.SQLitePath) || './data/dbApi';
   const base = path.resolve(root, configured);
   return path.join(base, pluginName);
@@ -173,6 +181,7 @@ function resolveSqliteSpaceDir({ pluginName, projectRoot, engineConfig }) {
  */
 function resolveSqliteRoot({ projectRoot, engineConfig } = {}) {
   const root = projectRoot || process.cwd();
+  if (engineConfig && engineConfig.insidePluginFolder) return path.dirname(dataFolderOf(path.join(root, 'plugins', 'dbApi')));
   const configured = (engineConfig && engineConfig.SQLitePath) || './data/dbApi';
   return path.resolve(root, configured);
 }

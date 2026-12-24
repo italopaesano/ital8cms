@@ -92,6 +92,16 @@ async function openSpace(space, engineConfig = {}) {
   // maiuscole di un nome camelCase come `adminMedia`.
   const quoted = quoteIdentifier(space.schema);
 
+  // Ogni connessione del pool deve nascere posizionata: il pool ne apre di nuove
+  // quando serve, e una connessione senza search_path scriverebbe in `public`.
+  // ⚠ PRIMA di ogni query, anche di quella che crea lo schema: il pool tiene e riusa la
+  // connessione che l'ha eseguita. Registrato dopo, quella restava in `public`, e le
+  // tabelle di due plugin finivano nello stesso posto (misurato). Posizionarsi su uno
+  // schema che non esiste ancora è lecito.
+  pool.on('connect', (client) => {
+    client.query(`SET search_path TO ${quoted}`).catch(() => { /* fail-soft: la query successiva darà l'errore vero */ });
+  });
+
   try {
     await pool.query(`CREATE SCHEMA IF NOT EXISTS ${quoted}`);
   } catch (err) {
@@ -111,13 +121,36 @@ async function openSpace(space, engineConfig = {}) {
     throw err;
   }
 
-  // Ogni connessione del pool deve nascere posizionata: il pool ne apre di nuove
-  // quando serve, e una connessione senza search_path scriverebbe in `public`.
-  pool.on('connect', (client) => {
-    client.query(`SET search_path TO ${quoted}`).catch(() => { /* fail-soft: la query successiva darà l'errore vero */ });
-  });
-
   return buildConnection(pool, space, quoted);
+}
+
+/**
+ * Deletes the schema of a plugin and everything in it. CASCADE because without it a schema
+ * that is not empty cannot go; it also takes the views built on it by others.
+ *
+ * @param {{kind: 'schema', schema: string}} space
+ * @param {object} engineConfig
+ * @param {{dryRun?: boolean}} [options]
+ * @returns {Promise<{name: string, tables: number}|null>} `null` if there is no such schema
+ */
+async function dropSpace(space, engineConfig = {}, { dryRun = false } = {}) {
+  const available = isAvailable();
+  if (!available.ok) throw new Error(available.reason);
+  const client = new available.module.Client(toClientConfig(engineConfig));
+  try {
+    await client.connect();
+    const { rows } = await client.query(
+      'SELECT (SELECT count(*)::int FROM pg_catalog.pg_tables WHERE schemaname = nspname) AS tables '
+      + 'FROM pg_catalog.pg_namespace WHERE nspname = $1', [space.schema]
+    );
+    if (rows.length === 0) return null;
+    if (!dryRun) await client.query(`DROP SCHEMA ${quoteIdentifier(space.schema)} CASCADE`);
+    return { name: space.schema, tables: rows[0].tables };
+  } catch (err) {
+    throw new Error(`schema "${space.schema}" su ${describeTarget(engineConfig)}: ${err.message.split('\n')[0]}`);
+  } finally {
+    try { await client.end(); } catch (_) { /* never opened */ }
+  }
 }
 
 /**
@@ -233,4 +266,4 @@ function describeTarget(c = {}) {
   return `${c.host || 'localhost'}:${c.port || 5432}/${c.database || '(nessun database)'}`;
 }
 
-module.exports = { ENGINE, DRIVER_NAME, isAvailable, probe, openSpace, _internals: { quoteIdentifier, toClientConfig, describeTarget } };
+module.exports = { ENGINE, DRIVER_NAME, isAvailable, probe, openSpace, dropSpace, _internals: { quoteIdentifier, toClientConfig, describeTarget } };

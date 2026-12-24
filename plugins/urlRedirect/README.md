@@ -22,19 +22,23 @@ URL redirect plugin for site migrations. Manages 301 (permanent) and 302 (tempor
 ```
 plugins/urlRedirect/
 ├── main.js                    # Entry point: loadPlugin + getMiddlewareToAdd
-├── pluginConfig.json5         # Feature configuration (all toggleable)
+├── pluginConfig.default.json5 # Feature configuration to start from (all toggleable)
 ├── pluginDescription.json5    # Plugin metadata
-├── redirectMap.json5          # Redirect rules (the "database")
-├── redirectHitCount.json5     # Hit counters (auto-generated)
+├── redirectMap.default.json5  # No rules: the file to start from
 └── lib/
     ├── redirectMatcher.js     # Matching engine (exact, wildcard, regex)
     ├── hitCounter.js          # Hit counter with periodic flush
     └── configValidator.js     # Boot-time validation
+
+/data/urlRedirect/             # The live files: these are the ones to edit
+├── pluginConfig.json5
+├── redirectMap.json5          # Redirect rules (the "database")
+└── redirectHitCount.json5     # Hit counters (auto-generated)
 ```
 
 ## Quick Start
 
-1. Edit `redirectMap.json5` to add your redirect rules:
+1. Edit `/data/urlRedirect/redirectMap.json5` to add your redirect rules:
 
 ```json5
 // This file follows the JSON5 standard - comments and trailing commas are supported

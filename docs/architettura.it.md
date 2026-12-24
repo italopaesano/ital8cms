@@ -221,10 +221,10 @@ Ciò che una sostituzione non può preservare finisce nel resoconto `droppedComm
 
 ### 4.5 Dati e contenuti
 
-- **Dati strutturati**: file JSON5 dentro i plugin che li possiedono (`adminUsers` → account e ruoli; `seo` → `seoPages`; `urlRedirect` → `redirectMap`; …).
+- **Dati strutturati**: file JSON5 in **`/data/<plugin>/`**, una cartella per ogni plugin che li possiede (`adminUsers` → account e ruoli; `seo` → `seoPages`; `urlRedirect` → `redirectMap`; …). Lì stanno anche le configurazioni vive, i log e le copie di sicurezza: `plugins/<nome>/` è solo codice, identico al repository. Un punto solo sa dove sono, `core/pluginDataFolder.js`. Decision record: [`decisions/plugin-data-folder.it.md`](./decisions/plugin-data-folder.it.md).
 - **Contenuti**: file EJS/HTML/CSS/JS in `www/`, nei temi e nelle `webPages/` dei plugin. **Media**: file su disco, gestiti dal plugin `media`.
-- **Database opzionale**: il plugin `dbApi` (disattivo di default) dà accesso a **tre motori** — SQLite, PostgreSQL, MariaDB — ai plugin che lo chiedono con `getSharedObject('dbApi', '<nomePlugin>')`. Ogni plugin riceve uno spazio dati tutto suo (`dbPluginSpace`): un file su SQLite, uno schema su PostgreSQL, un database su MariaDB. → [`plugins/dbApi/README.it.md`](../plugins/dbApi/README.it.md)
-- Un plugin che scrive una propria data dir la dichiara con `getWritablePaths()`; il boot la **sonda con una scrittura reale** e salta il plugin se la dir non è scrivibile (box `[STORAGE]`).
+- **Database opzionale**: il plugin `dbApi` (disattivo di default) dà accesso a **tre motori** — SQLite, PostgreSQL, MariaDB — ai plugin che lo chiedono con `getSharedObject('dbApi', '<nomePlugin>')`. Ogni plugin riceve uno spazio dati tutto suo (`dbPluginSpace`): un file su SQLite (`/data/<plugin>/dbApi/`), uno schema su PostgreSQL, un database su MariaDB. → [`plugins/dbApi/README.it.md`](../plugins/dbApi/README.it.md)
+- Il boot **prova a scrivere** in `/data` e avvisa se non può. Un plugin per cui scrivere è indispensabile lo dichiara con `getWritablePaths()`: se la sua cartella non è scrivibile, viene saltato (box `[STORAGE]`).
 
 > **Perché così** — Lo zero-DB compra deploy e backup banali al costo di rinunciare a query e lock; il confine dichiarato è "dataset piccoli e medi". JSON5 vince su JSON/YAML perché i commenti sono documentazione; da lì discende tutta la chirurgia testuale. Nodi **[D2](./storia-e-albero-delle-scelte.it.md#d2), [D2a](./storia-e-albero-delle-scelte.it.md#d2a)-[D2d](./storia-e-albero-delle-scelte.it.md#d2d)** del documento delle scelte.
 
@@ -444,6 +444,8 @@ Un'istanza **in esecuzione** si pilota via socket UNIX (`cliBridge`), con `npm r
 | `publicOnly on/off` | assetto "sito vetrina": reserved + admin chiusi |
 | `sentinel start/monitor/stop` | filtro delle richieste: attivo / solo osservazione / spento (senza restart); `sentinel test <path>` prova una richiesta contro le regole |
 | `reset <target>` | config di plugin/tema ai default (offline o `--online`) |
+| `relocate <plugin>` | sceglie fra due copie diverse di una configurazione, dopo lo spostamento in `/data` (offline) |
+| `uninstall` / `purge <plugin>` | toglie un plugin, senza o con i suoi dati (offline) |
 | `migrate <target>` | applica le migrazioni pendenti (`--dry-run` disponibile) |
 
 I gate (§3.2) sono l'attuatore: la CLI li commuta **a caldo**, lo stato persiste in un file e sopravvive al riavvio. Il reset funziona anche **offline**, a server spento: copre il caso "config corrotta, il server non parte". Guida: [`cli-control-plane.it.md`](./cli-control-plane.it.md).

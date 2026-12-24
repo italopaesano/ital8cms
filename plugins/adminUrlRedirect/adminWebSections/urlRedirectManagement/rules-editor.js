@@ -200,6 +200,7 @@
       formSporco = false;
       alertGlobale(i18n.saved + ' ' + d.ruleCount, 'success');
       if (d.droppedComments && d.droppedComments.length) mostraDropped(d.droppedComments);
+      if (d.warnings && d.warnings.length) mostraEsito({ warnings: d.warnings }, 'validationResult');
       await caricaDalDisco(); // riallinea entrambe le viste al file appena scritto
     } catch (e) {
       alertGlobale(e.message, 'danger');

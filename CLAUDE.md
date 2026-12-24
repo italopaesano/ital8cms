@@ -86,7 +86,7 @@ Lavorando su questo codebase come AI assistant — regole operative (le più cri
 4. **`koa-classic-server` (dipendenza del team):** se trovi un bug **non aggirarlo** localmente — segnalalo al maintainer e aggiorna alla versione fixata (vedi *Dipendenze Mantenute dal Team*).
 5. **Sicurezza:** password con bcrypt; valida l'input; output **escapato** (XSS); redirect **validati** (open-redirect); il CSRF è gestito dal plugin `csrfProtection`.
 6. **Documentazione — standard `ital8doc` v1-1** → [`docs/ITAL8DOC-latest.md`](./docs/ITAL8DOC-latest.md). Ogni plugin/tema ha `README.it.md` (obbligatorio) + `EXPLAIN.it.md` (opzionale, se interni non banali), con stub inglese `.md`. Quando tocchi un plugin/tema/sottosistema aggiorna il **suo** doc, non CLAUDE.md.
-7. **Architettura a plugin:** la maggior parte delle feature va implementata come plugin; rispetta dipendenze e ordine di caricamento; segui i pattern esistenti (rotte, middleware, hook).
+7. **Architettura a plugin:** la maggior parte delle feature va implementata come plugin; rispetta dipendenze e ordine di caricamento; segui i pattern esistenti (rotte, middleware, hook). I file vivi di un plugin stanno in **`/data/<plugin>/`**, mai fra il suo codice: il percorso si chiede a `core/pluginDataFolder.js` (vedi *Dove un plugin tiene i suoi file*).
 8. **Test:** dopo le modifiche verifica che il server parta, il plugin carichi, le rotte rispondano e l'auth funzioni (vedi *Testing* → `docs/testing.it.md`). Chiudendo un **rilievo**, vale il *Metodo dei presidi* (sotto): il presidio di una **classe** è un **censimento** con esenzioni dichiarate, non un test del caso trovato; e un fallimento deve **portare con sé l'evidenza**, verificato per **mutazione**.
 9. **Temi:** considera sia il tema pubblico sia quello admin.
 10. **Commenti:** l'autore usa l'italiano; per i nuovi commenti preferisci l'inglese, rispettando gli esistenti.
@@ -120,16 +120,15 @@ ital8cms/
 │   ├── themeSys.js             # Gestore del sistema temi
 │   └── loadJson5.js            # Utility di caricamento file JSON5
 │
-├── plugins/                     # Moduli plugin (ciascuno autoconsistente)
+├── plugins/                     # Moduli plugin: SOLO CODICE, identico al repository
 │   ├── dbApi/                  # Plugin Database API
 │   │   ├── main.js             # Logica del plugin
-│   │   ├── pluginConfig.json5   # Configurazione del plugin
+│   │   ├── pluginConfig.default.json5 # Config di partenza (il vivo sta in /data/dbApi/)
 │   │   ├── pluginDescription.json5 # Metadata del plugin
 │   │   └── lib/drivers/        # un driver per motore (SQLite/PostgreSQL/MariaDB)
-│   │                               # i dati vivono in /data/dbApi/<plugin>/
 │   ├── adminUsers/             # Plugin admin: gestione utenti e ruoli
 │   │   ├── main.js             # Logica del plugin
-│   │   ├── pluginConfig.json5   # Config del plugin (con array adminSections)
+│   │   ├── pluginConfig.default.json5 # Config di partenza (con array adminSections)
 │   │   ├── pluginDescription.json5 # Metadata del plugin
 │   │   ├── adminWebSections/   # Directory contenitore delle sezioni admin
 │   │   │   ├── usersManagment/ # File della sezione admin (serviti via symlink)
@@ -139,14 +138,24 @@ ital8cms/
 │   │   │   │   └── userDelete.ejs # Elimina utente
 │   │   │   └── rolesManagment/ # Sezione gestione ruoli
 │   │   │       └── index.ejs   # Pagina gestione ruoli
-│   │   ├── userAccount.json5    # Credenziali utente (hashate con bcrypt)
-│   │   ├── userRole.json5       # Definizioni dei ruoli
+│   │   ├── userAccount.default.json5 # Nessun utente: il primo lo crea il wizard
+│   │   ├── userRole.default.json5 # Ruoli di partenza
 │   │   ├── userManagement.js   # Logica gestione utenti
 │   │   └── roleManagement.js   # Logica gestione ruoli
 │   ├── admin/                  # Plugin funzionalità core admin
 │   ├── bootstrap/              # Integrazione CSS/JS di Bootstrap
 │   ├── media/                  # Gestione media
 │   └── ostrukUtility/          # Funzioni di utilità
+│
+├── data/                        # Tutto ciò che nasce o cambia sul posto (git-ignored, 700)
+│   ├── adminUsers/             # Una cartella per plugin, col suo stesso nome
+│   │   ├── pluginConfig.json5   # Configurazione viva
+│   │   ├── userAccount.json5    # Credenziali utente (hashate con bcrypt)
+│   │   └── userRole.json5       # Definizioni dei ruoli
+│   ├── seo/
+│   │   ├── backups/            # Copie fatte a ogni salvataggio
+│   │   └── dbApi/seo.db        # Database SQLite, se il plugin lo chiede a dbApi
+│   └── _relocation/            # Registro dello spostamento (i nomi con _ sono del CMS)
 │
 ├── themes/                      # Template dei temi
 │   ├── default/                # Tema pubblico di base (quello attivo all'installazione è placeholderExample/)
@@ -212,7 +221,8 @@ Comprendere la sequenza di inizializzazione è fondamentale:
    - Router (routing degli URL) - **CORE** (sempre attivo)
 3. **Ciclo di vita config** (prima del caricamento plugin/temi — vedi [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecycle.it.md)):
    - **Gate di init:** se manca `ital8Config.json5` ma esiste il suo `.default` → box `[INIT]` che indirizza a `npm run start-configure` + `exit` (senza config globale non si conosce nemmeno la porta).
-   - **Materializza i vivi mancanti** (`materializeMissingConfigs` su `plugins/` e `themes/`): crea i `x.json5` mancanti copiando i rispettivi `x.default.json5` (atomico, zero interazione), così i config esistono quando i plugin/temi li leggono.
+   - **Sposta i file dei plugin in `/data/<plugin>/`** (`relocatePluginData`), una volta sola, dopo il lock di istanza singola e **prima** di creare ciò che manca: un `userAccount.json5` non ancora spostato, visto dal posto nuovo, manca, e rinascerebbe vuoto. Se non è possibile non sposta nulla, il CMS usa il posto vecchio e avvisa (box `[RELOCATE]`).
+   - **Materializza i vivi mancanti** (`materializeMissingConfigs` su `plugins/` e `themes/`): crea i `x.json5` mancanti copiando i rispettivi `x.default.json5` (atomico, zero interazione), così i config esistono quando i plugin/temi li leggono. Rifiuta di crearne uno se ne esiste già una copia nell'altro posto.
    - **Materializza i due config vivi del core** (`materializeFromDefault`): `koaSession.json5` **prima** del montaggio dei priority middleware (che lo legge, a livello di modulo → serve la variante `materializeFromDefault.sync`), `adminConfig.json5` in `startApp()`. `ital8Config.json5` è **escluso di proposito**: la sua assenza è il gate `[INIT]`, e rigenerarlo scavalcherebbe il wizard. Se manca **anche** il `.default` non c'è nulla da cui rigenerare → box `[CONFIG]` + `exit 1`.
    - **`isInstalled` dei temi bundled** (`ensureThemesInstalled`): i `.default` non portano `isInstalled` (stato runtime); per i temi bundled (con `.default`) il cui vivo ne è privo, persiste `isInstalled: 1`. Gemello, per i temi, della persistenza fatta da `pluginSys`.
    - **Drift di `schemaVersion`** (`reconcileSchemaVersions` su `plugins/`, `themes/` e i 3 core): se un `.default` ha `schemaVersion` più recente del vivo, **merge additivo ricorsivo** (aggiunge le chiavi nuove a qualsiasi profondità, valori esistenti intatti) + box `[SCHEMA]`. Il box segnala anche il caso `unresolved`: bump senza alcuna chiave da aggiungere su un vivo già versionato → il cambiamento è un valore, una rinomina o una rimozione, che il merge non sa applicare. Migrazione vera → `migrations/` ([`docs/decisions/config-migrations.it.md`](./docs/decisions/config-migrations.it.md)).
@@ -252,7 +262,34 @@ Il sistema plugin è il cuore di ital8cms. Deep-dive completo (meccanica interna
 
 ### Struttura plugin
 
-Minima (obbligatoria): `main.js`, `pluginConfig.json5`, `pluginDescription.json5`. Convenzione **fortemente raccomandata** per plugin che servono pagine HTML: directory `webPages/` (separa logica e template, come nel plugin di riferimento `adminUsers`). Plugin solo-API (es. `bootstrap`, `simpleI18n`) non ne hanno bisogno.
+Minima (obbligatoria): `main.js`, `pluginConfig.default.json5`, `pluginDescription.json5`. Convenzione **fortemente raccomandata** per plugin che servono pagine HTML: directory `webPages/` (separa logica e template, come nel plugin di riferimento `adminUsers`). Plugin solo-API (es. `bootstrap`, `simpleI18n`) non ne hanno bisogno.
+
+### Dove un plugin tiene i suoi file (`/data/<plugin>/`)
+
+`plugins/<nome>/` è **solo codice**. Tutto ciò che nasce o cambia sul posto — configurazioni
+vive, log, contatori, copie — sta in **`/data/<nome>/`**. Il plugin lo dichiara con
+`usesDataFolder: true` in `pluginDescription.json5`, e il percorso **lo chiede al core**:
+
+```javascript
+const getPluginDataFolder = require('../../core/pluginDataFolder')
+
+// __dirname and pathPluginFolder are the CODE folder: templates, .default.json5, webPages/
+const config = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'))
+```
+
+- **Il percorso non si costruisce mai a mano.** Finché i file non sono stati spostati, o se
+  lo spostamento non riesce, il core risponde col posto vecchio: un plugin vive dove sta il
+  suo `pluginConfig.json5` vivo.
+- **Nessun plugin apre i file di un altro**, nemmeno in lettura, nemmeno un admin: il
+  proprietario offre funzioni. Per le configurazioni c'è `core/configStore.js`, che valida,
+  fa la copia, scrive e ricarica (vedi *Twin Admin Plugin*).
+- **I nomi che iniziano con `_`** in `/data` sono del CMS.
+- **Senza il flag** il plugin funziona nel vecchio modo, con un avviso al boot; dalla 1.0
+  non verrà caricato.
+
+Presìdi: `tests/unit/core/pluginDataCensus.test.js` legge i sorgenti;
+`tests/integration/pluginDataFolder.test.js` avvia un sito vero e registra chi cerca in
+`plugins/` qualcosa che non è codice. → [`docs/decisions/plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md)
 
 ### Export di `main.js`
 
@@ -261,7 +298,7 @@ module.exports = {
   // ciclo di vita
   async loadPlugin(pluginSys, pathPluginFolder) {},
   async installPlugin(pluginSys, pathPluginFolder) {},
-  async uninstallPlugin(pluginSys, pathPluginFolder) {},
+  async uninstallPlugin(pluginSys, pathPluginFolder) {},           // oggi il CMS non la chiama (vedi `uninstall` in docs/cli-control-plane.it.md)
   async upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion) {},
   async shutdownPlugin(pluginSys, pathPluginFolder, { reason }) {}, // chiusura ordinata
   getRouteArray() { return [] },                                   // rotte API
@@ -302,20 +339,21 @@ plugin che lancia non ferma gli altri. Copre anche i crash, perché
 > `shutdownPlugin()` non garantisce niente e chi rilegge il file subito dopo trova
 > lo stato di prima. Per serializzare le scritture c'è `core/writeQueue.js`.
 
-**Data dir scrivibili (`getWritablePaths`):** un plugin che scrive dati propri su disco a runtime (data dir che crea pigramente e su cui scrive) **deve** dichiararla con `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. Al boot `pluginSys` la sonda con una scrittura **effettiva** (crea la dir + write/delete di un file temporaneo, pre-creandola); se una dir dichiarata **non** è scrivibile (FS read-only, sandbox systemd senza `ReadWritePaths=`, permessi/owner errati, disco pieno) quel plugin è **saltato in modo graceful** (box `[STORAGE]`, il boot prosegue; un `essentialPlugin` resta fatale). Il path va risolto **offline dal config** (`custom.dataPath`), perché il gate gira **prima** di `loadPlugin` e il wizard introspeziona i plugin senza caricarli; le scritture a runtime devono essere **fail-soft** (atomiche + try/catch, mai lanciare). Modulo: `core/storageWritabilityCheck.js`; riferimento reale: plugin `analytics`; esempio didattico: `plugins/exampleComplete/`.
+**Data dir scrivibili (`getWritablePaths`):** un plugin per cui **scrivere è indispensabile** — senza la cartella dei suoi dati non ha senso che parta — la dichiara con `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. Al boot `pluginSys` la sonda con una scrittura **effettiva** (crea la dir + write/delete di un file temporaneo, pre-creandola); se una dir dichiarata **non** è scrivibile (FS read-only, sandbox systemd senza `ReadWritePaths=`, permessi/owner errati, disco pieno) quel plugin è **saltato in modo graceful** (box `[STORAGE]`, il boot prosegue; un `essentialPlugin` resta fatale). Il path va risolto **offline** (di solito `getPluginDataFolder(pathPluginFolder)`), perché il gate gira **prima** di `loadPlugin` e il wizard introspeziona i plugin senza caricarli. Per chi non la dichiara il core si limita ad avvisare se `/data` non è scrivibile; le scritture a runtime devono essere **fail-soft** (atomiche + try/catch, mai lanciare). Modulo: `core/storageWritabilityCheck.js`; riferimento reale: plugin `analytics`; esempio didattico: `plugins/exampleComplete/`.
 
 ### Config del plugin
 
 - `pluginConfig.json5`: `schemaVersion` (intero, versione della *struttura* del file), `active` (0/1), `isInstalled`, `weight` (priorità, minore = caricato prima), `dependency` (semver), `nodeModuleDependency`, `custom` (impostazioni specifiche).
-- `pluginDescription.json5`: `name`, `version`, `description`, `author`, `email`, `license`.
+- `pluginDescription.json5`: `name`, `version`, `usesDataFolder` (vedi sopra), `description`, `author`, `email`, `license`.
 
-**Sidecar `*.default.json5` (ciclo di vita dei config):** ogni file di configurazione modificabile ha un sidecar **`x.default.json5`** committato (fonte di verità) accanto al **`x.json5`** vivo. Vale anche per i **pacchetti di terze parti** installabili da repo Git: il descrittore `.default` è **obbligatorio**, i vivi **non vanno pubblicati** (se presenti l'installazione li scarta e li rigenera dal default, con warning). Al boot i vivi mancanti sono **materializzati** dai default (`materializeMissingConfigs`); il **reset** (`npm run cli -- reset <plugin>`, offline o `--online`) li rimuove per farli rigenerare. Nei `*.default.json5` dei descrittori `schemaVersion` è la **prima chiave** e `isInstalled` è **assente** (è stato runtime, scritto al boot). **Tutti i vivi sono git-ignored** (contenuto, dati utente, descrittori `pluginConfig`/`themeConfig` e core `ital8Config`/`adminConfig`/`koaSession`) — rigenerabili dai `.default` (la migrazione repo è completa, fasi 0–5). Se un `.default` evolve la struttura (bump di `schemaVersion`), al boot `reconcileSchemaVersions` fa il **merge additivo ricorsivo** sui vivi (chiavi nuove a ogni profondità) + box `[SCHEMA]`. Il merge copre le sole **aggiunte**: per rinomine, rimozioni e cambi di valore il pacchetto dichiara una **migrazione** nella sua cartella `migrations/` (vedi *Migrazione dei config*). Oltre a `isInstalled`, è stato runtime del vivo anche **`version`** (ultima versione per cui `upgradePlugin()` è girato): assente dai `.default`. → [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecycle.it.md) · [`config-migrations.it.md`](./docs/decisions/config-migrations.it.md).
+**Sidecar `*.default.json5` (ciclo di vita dei config):** ogni file di configurazione modificabile ha un sidecar **`x.default.json5`** committato (fonte di verità) nella cartella del plugin, e un **`x.json5`** vivo in `/data/<plugin>/` (per i temi, accanto al `.default`). Vale anche per i **pacchetti di terze parti** installabili da repo Git: il descrittore `.default` è **obbligatorio**, i vivi **non vanno pubblicati** (se presenti l'installazione li scarta e li rigenera dal default, con warning). Al boot i vivi mancanti sono **materializzati** dai default (`materializeMissingConfigs`); il **reset** (`npm run cli -- reset <plugin>`, offline o `--online`) li rimuove per farli rigenerare. Nei `*.default.json5` dei descrittori `schemaVersion` è la **prima chiave** e `isInstalled` è **assente** (è stato runtime, scritto al boot). **Tutti i vivi sono git-ignored** (contenuto, dati utente, descrittori `pluginConfig`/`themeConfig` e core `ital8Config`/`adminConfig`/`koaSession`) — rigenerabili dai `.default` (la migrazione repo è completa, fasi 0–5). Se un `.default` evolve la struttura (bump di `schemaVersion`), al boot `reconcileSchemaVersions` fa il **merge additivo ricorsivo** sui vivi (chiavi nuove a ogni profondità) + box `[SCHEMA]`. Il merge copre le sole **aggiunte**: per rinomine, rimozioni e cambi di valore il pacchetto dichiara una **migrazione** nella sua cartella `migrations/` (vedi *Migrazione dei config*). Oltre a `isInstalled`, è stato runtime del vivo anche **`version`** (ultima versione per cui `upgradePlugin()` è girato): assente dai `.default`. → [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecycle.it.md) · [`config-migrations.it.md`](./docs/decisions/config-migrations.it.md).
 
 ### Migrazione dei config (`migrations/`)
 
 Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con una **rinomina, una rimozione o un cambio di valore**, il pacchetto deve dichiarare una migrazione: cartella `migrations/` (opzionale ma raccomandata) dentro il plugin o il tema, più `core/migrations/{ital8Config,adminConfig,koaSession}/` per i config globali.
 
 - **Clock:** la `schemaVersion` del **descrittore** (`pluginConfig.default.json5` / `themeConfig.default.json5`) è la versione di struttura dell'intero pacchetto; per i core è il file stesso. Se cambi un config secondario, **bumpa anche il descrittore**, altrimenti il runner non parte. Nessuno stato da persistere: "dove sta questa installazione" **è** la `schemaVersion` del vivo.
+- **Negli script** `ctx.packageDir` è la cartella dei file **vivi** (`/data/<plugin>/`), non quella del codice.
 - **Contenuto:** `migrations.json5` (indice degli `steps`), `CHANGELOG.md`, e per ogni salto `from-vN-to-vM.md` (sezioni fisse, azionabile da umano o AI), `from-vN-to-vM.js` opzionale, `from-vN-to-vM/` per i materiali.
 - **Tre strategie**, derivate senza campi extra: `automatic: true` **senza** script → basta il merge ricorsivo (caso più frequente); `automatic: true` **con** script → rinomine/rimozioni/valori; `automatic: false` → umano o AI guidato dal `.md`, sbloccato da `verify()` o `--confirm-manual`. `reason` è **obbligatorio sempre**, anche nel caso automatico.
 - **Esecuzione:** il boot **rileva** e basta (box `[MIGRATE]`); si applica con `npm run cli -- migrate <target>` (`--dry-run`, `--theme`, `--confirm-manual`). L'auto-apply degli step automatici richiede `ital8Config.json5 → migrations.autoApply: true` (default `false`). Backup automatico dei file in `touches` prima di ogni step.
@@ -537,8 +575,25 @@ Un **service plugin** che necessita di una UI di configurazione/gestione **DOVRE
 
 **Divisione delle responsabilità:**
 
-- **Service plugin** — logica di dominio, stato runtime, l'API a oggetto condiviso e i propri file di configurazione `.json5` (es. `protectedRoutes.json5`). **Nessuna UI admin.**
-- **Twin admin plugin** — la/le sezione/i admin (GUI). Dipende dal service plugin (`dependency: { "<service>": "^x.y.z" }`), risolve la cartella del service via `pluginSys.getPlugin('<service>').pathPluginFolder` per leggere/scrivere i suoi file di configurazione, e recupera il suo oggetto condiviso via `pluginSys.getSharedObject('<service>')` per dati live e azioni.
+- **Service plugin** — logica di dominio, stato runtime, l'API a oggetto condiviso e i propri file di configurazione `.json5` (es. `protectedRoutes.json5`), **che legge e scrive solo lui**: li offre con un `configStore`. **Nessuna UI admin.**
+- **Twin admin plugin** — la/le sezione/i admin (GUI). Dipende dal service plugin (`dependency: { "<service>": "^x.y.z" }`) e passa **sempre** dal suo oggetto condiviso (`pluginSys.getSharedObject('<service>', '<twin>')`), per i dati live, le azioni **e le configurazioni**. Non apre i file del service.
+
+```javascript
+// Service plugin: describes its configurations once, and shares the store
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    rules:  { file: 'myRules.json5', validate: validateRules, afterSave: reloadRules },
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateConfig, afterSave: reloadConfig },
+  },
+})
+
+// Twin: conflict → syntax → validation → backup → atomic write → reload, all by the owner
+sendSaveResult(ctx, await service.configStore.save('rules', ctx.request.body.content, { maxBackups }))
+```
+
+- **Un service spento dalla propria configurazione condivide comunque il `configStore`** col suo twin, o dal pannello non si potrebbe riaccendere.
+- **`afterSave` ricarica solo il file salvato**, e un file illeggibile non toglie ciò che è in vigore. Presidio: `tests/unit/admin/ownerSaves.test.js`, che prova ogni configurazione col service vero.
 
 **Perché separare:**
 - ✅ Il service resta utilizzabile **headless** — installabile/eseguibile senza il twin admin (nessun peso della GUI, nessuna dipendenza admin).
@@ -569,7 +624,7 @@ Quando sia il form (C) sia l'editor raw (B) sono presenti, modificano lo **stess
 1. **Fonte di verità unica** = il file `.json5` su disco.
 2. **Validazione condivisa**, sempre **lato server** prima di qualsiasi salvataggio (riusa il validatore del service plugin stesso).
 3. **Switch esplicito** tra le viste ("carica form da JSON5" / "rigenera JSON5 dal form") con un **avviso modifiche non salvate** (modal), come in `adminSeo/pageRules`.
-4. **Scritture atomiche** (temp + rename) + backup dove ha senso (come in `adminBootstrapNavbar`).
+4. **Scritture atomiche** + copia di sicurezza: le fa il `configStore` del service. Se la copia non riesce il salvataggio passa, e la pagina **deve mostrare** l'avviso (`warnings`).
 
 #### Regole trasversali (sempre)
 
@@ -595,7 +650,8 @@ Quando sia il form (C) sia l'editor raw (B) sono presenti, modificano lo **stess
 - [ ] Data view con refresh live se c'è stato runtime/metriche
 - [ ] Editor JSON5 raw per ogni file di configurazione modificabile (Valida + Salva)
 - [ ] Form strutturato opzionale coordinato con l'editor JSON5 (validatore condiviso)
-- [ ] Validazione lato server + scrittura atomica (+ backup) ad ogni salvataggio
+- [ ] Salvataggio attraverso il `configStore` del service (validazione, copia, scrittura atomica, ricarica)
+- [ ] Pagina aggiunta a `tests/e2e/settingsPages.spec.js`: un browser vero che preme « Salva »
 - [ ] Label i18n, tab responsive, output escapato
 - [ ] Ruoli `access` corretti su tutte le rotte
 - [ ] Hot-reload via oggetto condiviso, oppure "Salva e riavvia" per le impostazioni al boot
@@ -609,9 +665,9 @@ Quando sia il form (C) sia l'editor raw (B) sono presenti, modificano lo **stess
 ### Archiviazione primaria: file JSON
 
 **Archiviazione dati strutturati:**
-- **Account utente:** `/plugins/adminUsers/userAccount.json5`
-- **Ruoli utente:** `/plugins/adminUsers/userRole.json5`
-- **Configurazioni dei plugin:** ogni plugin ha `pluginConfig.json5`
+- **Account utente:** `/data/adminUsers/userAccount.json5`
+- **Ruoli utente:** `/data/adminUsers/userRole.json5`
+- **Configurazioni dei plugin:** ogni plugin ha `/data/<plugin>/pluginConfig.json5`
 - **Impostazioni dell'applicazione:** `ital8Config.json5`
 - **Configurazione admin:** `/core/admin/adminConfig.json5`
 
@@ -667,19 +723,18 @@ dichiarato lì renderebbe il plugin `incomplete` quando manca, cioè proprio qua
 il ripiego deve entrare in azione.
 
 ```json5
-// plugins/dbApi/pluginConfig.json5 (vivo)
+// /data/dbApi/pluginConfig.json5 (vivo)
 {
   "active": 1,
   "custom": {
     "selectedEngine": "sqlite",      // si sceglie UNA VOLTA: cambiarlo non migra i dati
-    "SQLitePath": "./data/dbApi",
   },
 }
 ```
 
 **`dbPluginSpace` — ogni plugin ha uno spazio tutto suo**, e dentro chiama le
 tabelle come vuole (`righe`, non `analytics_righe`): un **file** su SQLite
-(`/data/dbApi/<plugin>/<plugin>.db`), uno **schema** su PostgreSQL, un
+(`/data/<plugin>/dbApi/<plugin>.db`: i dati sono suoi, non di `dbApi`), uno **schema** su PostgreSQL, un
 **database** su MariaDB. Non è una barriera di sicurezza — chi prende l'handle
 nativo può leggere lo spazio degli altri — è isolamento **organizzativo**.
 
@@ -718,9 +773,10 @@ sbaglia in silenzio è peggio di una capacità assente dichiarata.
 ```javascript
 const path = require('path')
 const loadJson5 = require('../../core/loadJson5')
+const getPluginDataFolder = require('../../core/pluginDataFolder')
 
-// Read user accounts using loadJson5
-const userAccountPath = path.join(pathPluginFolder, 'userAccount.json5')
+// Read user accounts using loadJson5: the live files are in /data/<plugin>/
+const userAccountPath = path.join(getPluginDataFolder(pathPluginFolder), 'userAccount.json5')
 const users = loadJson5(userAccountPath)
 ```
 
@@ -803,7 +859,7 @@ riapre solo quando cambia; un account cancellato o con una password nuova viene 
 - Possono essere assegnati/rimossi dagli utenti dinamicamente
 
 **Struttura dati dei ruoli:**
-Situata in `/plugins/adminUsers/userRole.json5`
+Situata in `/data/adminUsers/userRole.json5`
 ```json5
 {
   "roles": {
@@ -815,7 +871,7 @@ Situata in `/plugins/adminUsers/userRole.json5`
 ```
 
 **Struttura dati dell'utente:**
-Situata in `/plugins/adminUsers/userAccount.json5`
+Situata in `/data/adminUsers/userAccount.json5`
 ```json5
 {
   "users": {
@@ -1218,8 +1274,9 @@ Accesso nel codice:
 
 ```javascript
 const loadJson5 = require('../../core/loadJson5')
+const getPluginDataFolder = require('../../core/pluginDataFolder')
 const path = require('path')
-const config = loadJson5(path.join(__dirname, 'pluginConfig.json5'))
+const config = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'))
 const mySetting = config.custom.myPluginSetting
 ```
 
@@ -1322,7 +1379,9 @@ Server su `http://localhost:3000`.
 > `idle` (sola lettura: si può riavviare la macchina adesso? exit 0/1/3, plugin
 > `idleWatch`) /
 > `publicOnly on|off` (assetto sito vetrina, con riavvio) /
-> `reset <target>` (offline o `--online`). Config: `ital8Config.json5 → cli` e
+> `reset <target>` (offline o `--online`) /
+> `relocate <plugin> --keep data|plugin` / `uninstall <plugin>` / `purge <plugin>`
+> (offline, a CMS fermo). Config: `ital8Config.json5 → cli` e
 > `maintenance`. Sorgenti: `bin/ital8cms-cli.js` + `core/cliBridge/`.
 > → [`docs/cli-control-plane.it.md`](./docs/cli-control-plane.it.md).
 >
@@ -1372,7 +1431,7 @@ che dichiara `requiresAuth`). Il perimetro del reserved è **derivato** da
 
 ### Creare plugin / temi (usa le skill di scaffolding)
 
-- **Plugin:** skill `ital8cms-plugin-creator` (minimal / con webPages / admin / con funzioni globali). Riferimento completo: `plugins/exampleComplete/` + `core/EXPLAIN-pluginsSys.it.md`. Struttura minima: `main.js` + `pluginConfig.json5` + `pluginDescription.json5`; aggiungi `webPages/` per le pagine HTML (vedi *Sistema Plugin Pages*).
+- **Plugin:** skill `ital8cms-plugin-creator` (minimal / con webPages / admin / con funzioni globali). Riferimento completo: `plugins/exampleComplete/` + `core/EXPLAIN-pluginsSys.it.md`. Struttura minima: `main.js` + `pluginConfig.default.json5` + `pluginDescription.json5` (con `usesDataFolder: true`); aggiungi `webPages/` per le pagine HTML (vedi *Sistema Plugin Pages*).
 - **Tema:** skill `ital8cms-theme-creator`. Deep-dive: `core/EXPLAIN-themeSys.it.md`. Attivazione: `activeTheme`/`adminActiveTheme` in `ital8Config.json5`.
 - **Altre skill:** `ital8cms-bootstrapNavbar-creator` (navbar), `ital8cms-simpleI18n-integrator` (i18n), `ital8cms-website-builder` (sito completo).
 
@@ -1382,13 +1441,15 @@ Crea `core/admin/webPages/{sezione}/index.ejs` (per i plugin admin: via `adminWe
 
 ### Gestione utenti
 
-Pannello admin: `/admin/usersManagment/` (utenti) e `/admin/rolesManagment/` (ruoli). Dati in `plugins/adminUsers/userAccount.json5` e `userRole.json5`.
+Pannello admin: `/admin/usersManagment/` (utenti) e `/admin/rolesManagment/` (ruoli). Dati in `/data/adminUsers/userAccount.json5` e `userRole.json5`.
 
 ### Operazioni dati (JSON5)
 
 ```javascript
 const loadJson5 = require('../../core/loadJson5')
-const data = loadJson5(path.join(pathPluginFolder, 'data.json5'))
+const getPluginDataFolder = require('../../core/pluginDataFolder')
+const dataPath = path.join(getPluginDataFolder(pathPluginFolder), 'data.json5')
+const data = loadJson5(dataPath)
 // scrittura ATOMICA (temp + rename):
 fs.writeFileSync(dataPath + '.tmp', JSON.stringify(data, null, 2), 'utf8')
 fs.renameSync(dataPath + '.tmp', dataPath)
@@ -1747,7 +1808,7 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/ital8Config.json5` - Configurazione principale dell'applicazione
 - `/core/admin/adminConfig.json5` - Configurazione del sistema admin
 - `/core/priorityMiddlewares/koaSession.json5` - Configurazione della sessione
-- `/plugins/*/pluginConfig.json5` - Configurazione per-plugin
+- `/data/*/pluginConfig.json5` - Configurazione viva per-plugin (il `.default` sta in `/plugins/*/`)
 - `/plugins/*/pluginDescription.json5` - Metadata del plugin
 
 ### Punti di ingresso
@@ -1757,6 +1818,10 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/core/themeSys.js` - Gestore del sistema temi
 - `/core/admin/adminSystem.js` - Coordinatore del sistema admin
 - `/core/loadJson5.js` - Utility di caricamento file JSON5 (throw-only: messaggi chiari che distinguono "file non trovato"/"sintassi JSON5 non valida"; `warnConfigError()` per il box `[CONFIG]` al boot)
+- `/core/pluginDataFolder.js` - **Dove stanno i file vivi di un plugin**: `getPluginDataFolder(pathPluginFolder)`, l'unico punto che lo sa. Sincrono, senza cache, richiamabile da solo. Segue la posizione del descrittore vivo, non il solo flag
+- `/core/relocatePluginData.js` - Sposta i file dei plugin in `/data/<plugin>/` al primo avvio (box `[RELOCATE]`), li riporta indietro per una versione vecchia (`goBack`), risolve un conflitto (`keepCopies`, comando `relocate`), fa posto a un ripristino (`makeRoomFor`). Con `safeFileMove.js` (come si sposta un file senza poterlo perdere) e `legacyPluginDataPaths.js` (i vecchi posti). **Temporanei**: spariscono con la 1.0
+- `/core/removePlugin.js` - Toglie un plugin, senza o con i suoi dati (comandi `uninstall` e `purge`): cosa sparisce, cosa lo impedisce, e i dati rimasti senza plugin
+- `/core/configStore.js` - Lettura e salvataggio delle configurazioni offerti dal proprietario: conflitto → sintassi → validazione → copia → scrittura atomica → ricarica
 - `/core/materializeFromDefault.js` - Ciclo di vita config: materializza un `x.json5` vivo da una coppia `x.default.json5`→`x.json5` (atomico; no-op se il vivo esiste)
 - `/core/materializeDirDefaults.js` - Materializza i config vivi mancanti di UNA cartella (plugin/tema)
 - `/core/materializeMissingConfigs.js` - Materializza i vivi mancanti di un contenitore (`plugins/`/`themes/`); invocata al boot
@@ -1792,8 +1857,8 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 
 ### Autenticazione e gestione utenti
 
-- `/plugins/adminUsers/userAccount.json5` - Credenziali utente
-- `/plugins/adminUsers/userRole.json5` - Definizioni dei ruoli
+- `/data/adminUsers/userAccount.json5` - Credenziali utente
+- `/data/adminUsers/userRole.json5` - Definizioni dei ruoli
 - `/plugins/adminUsers/main.js` - Logica di autenticazione
 - `/plugins/adminUsers/adminWebSections/usersManagment/` - File UI gestione utenti
 - `/plugins/adminUsers/adminWebSections/rolesManagment/` - File UI gestione ruoli
@@ -1804,7 +1869,7 @@ Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md
 
 ### Database
 
-- `/data/dbApi/<plugin>/<plugin>.db` - spazio dati SQLite di un plugin (`dbPluginSpace`).
+- `/data/<plugin>/dbApi/<plugin>.db` - spazio dati SQLite di un plugin (`dbPluginSpace`).
   Su PostgreSQL l'equivalente è uno **schema**, su MariaDB un **database**: non ci sono file.
 
 ## Debugging e troubleshooting
@@ -1832,8 +1897,8 @@ Il log di avvio dice quasi sempre la causa: ogni controllo stampa un box con la 
 
 | Sintomo | Dove guardare |
 |---|---|
-| il CMS non parte | `[INIT]` (manca il wizard), `[SESSION]` (chiavi pubbliche), `[CONFIG]` (JSON5 non valido), `[FATAL]` (plugin essenziale non caricato); `middleware must be a function!` → `getMiddlewareToAdd()` |
-| un plugin non si carica | `[PLUGINS]` (dipendenze, errore in `loadPlugin`), `[STORAGE]` (cartella non scrivibile), `active: 1` nel `pluginConfig.json5` **vivo** |
+| il CMS non parte | `[INIT]` (manca il wizard), `[SESSION]` (chiavi pubbliche), `[CONFIG]` (JSON5 non valido), `[RELOCATE]` (file di un plugin in due posti), `[FATAL]` (plugin essenziale non caricato); `middleware must be a function!` → `getMiddlewareToAdd()` |
+| un plugin non si carica | `[PLUGINS]` (dipendenze, errore in `loadPlugin`), `[STORAGE]` (cartella non scrivibile), `active: 1` nel `pluginConfig.json5` **vivo** (`/data/<plugin>/`) |
 | una rotta risponde 404 | `Rotta IGNORATA` nel log (vedi *Rotte API dei plugin*); superficie chiusa con `reserved stop` |
 | un POST risponde 403 | `[csrfProtection] BLOCCATA`: manca il token CSRF |
 | hook assenti dalla pagina | warning su `getHooksPage()`; il tema non chiama quella sezione |
@@ -1896,6 +1961,9 @@ npm run cli -- publicOnly on   # showcase layout: reserved stop + admin stop (re
 npm run cli -- publicOnly off  # back to the normal layout (restarts)
 npm run cli -- reset <target>  # plugin/theme configs back to defaults (add --theme for themes)
 npm run cli -- migrate <target> # apply pending config migrations (--dry-run, --theme, --confirm-manual)
+npm run cli -- relocate <plugin> --keep data|plugin  # two different copies of a config: which one stays
+npm run cli -- uninstall <plugin> # remove a plugin, its data stay in /data/<plugin>/ (CMS stopped)
+npm run cli -- purge <plugin>  # remove a plugin AND its data (--list: data left without their plugin)
 
 # Update / backup (terminal-driven; see docs/self-update.it.md)
 npm run update                 # Self-update to the latest GitHub release (git)
@@ -1907,7 +1975,7 @@ npm run deps-sync              # Reconcile plugin/theme npm deps
 
 # Database
 # Access via pluginSys.getSharedObject('dbApi', '<yourPlugin>').openPluginSpace()
-# Files: /data/dbApi/<plugin>/<plugin>.db   (SQLite; su PostgreSQL/MariaDB nessun file)
+# Files: /data/<plugin>/dbApi/<plugin>.db   (SQLite; su PostgreSQL/MariaDB nessun file)
 ```
 
 ---

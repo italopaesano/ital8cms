@@ -20,6 +20,7 @@
 const path = require('path');
 const fs = require('fs');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const mediaManager      = require('./lib/mediaManager');
 const fileValidator     = require('./lib/fileValidator');
@@ -28,7 +29,7 @@ const variantGenerator  = require('./lib/variantGenerator');
 
 const pluginName = path.basename(__dirname);
 
-const pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+const pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const ital8Conf    = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
 
 // The media DIRECTORY lives in the GLOBAL ital8Config.json5 (read by both media

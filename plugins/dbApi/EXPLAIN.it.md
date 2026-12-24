@@ -220,7 +220,14 @@ averne due.
 quando serve, e una connessione appena nata non ha `search_path`: scriverebbe in
 `public`. Impostarlo una volta all'apertura del pool non basta — va impostato a
 ogni connessione, e riaffermato dentro le transazioni, perché una sessione riusata
-può averlo cambiato.
+può averlo cambiato. Vale **anche per la prima**, quella che crea lo schema: il pool la
+tiene e la riusa, quindi l'ascoltatore va registrato prima di ogni query.
+
+**Come se ne va lo spazio di un plugin.** `dropPluginSpace(<plugin>, { dryRun })`, in
+`main.js`, cancella schema o database con tutto il contenuto, o con `dryRun` dice quante
+tabelle ha. La chiama `npm run cli -- purge`, che lavora a CMS fermo: per questo legge la
+configurazione da sé. Su SQLite non fa nulla, perché lo spazio è un file nella cartella dei
+dati del plugin e se ne va con quella.
 
 ### Il nome del plugin è input, e va validato
 
@@ -341,7 +348,6 @@ valore e cosa fare.
 | Cosa | Dove | Nota |
 |---|---|---|
 | Quale motore | `custom.selectedEngine` | si sceglie **una volta**: cambiarlo non migra i dati |
-| Dove stanno i file SQLite | `custom.SQLitePath` | relativo alla radice del progetto |
 | Journal SQLite | `custom.journalMode` | `WAL` di default: lettori e scrittore non si bloccano |
 | Credenziali | `custom.postgresql` / `custom.mariadb` | un blocco per motore, assenti di default |
 | Dimensione del pool | `poolSize` dentro il blocco del motore | ignorato da SQLite, che non ne ha bisogno |

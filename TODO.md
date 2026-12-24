@@ -123,6 +123,12 @@ senza rimando sono descritte per intero qui perché non hanno una voce propria a
       alto; i valori attuali vengono dal caso peggiore. Annotato nel config.
       Verificato che il cancello morda in entrambe le direzioni: exit 0 con i valori
       scelti, exit 1 con una soglia irraggiungibile.
+- [ ] **Dati di un plugin presenti sia in `plugins/` sia in `/data`: vale la copia in uso, o
+      la più recente?** Succede solo a chi torna a mano a una versione vecchia, la usa, e poi
+      riaggiorna: i log e i contatori scritti nel frattempo finiscono fra le copie
+      conservate in `/data/_relocation/`, e resta in uso la copia più vecchia. Oggi vale
+      quella in uso (D5 del piano). Raccomandata: la più recente. Nessuna delle due perde
+      dati. *(v4.0.0)*
 - [ ] **Estendere il guard `typeof module` agli altri 12 file client-side admin.**
       *(Aperta in v3.22.0, dopo la decisione sulla terza via.)* Convenzione e tabella di
       adozione in [`docs/testing.it.md`](./docs/testing.it.md). Il criterio non è
@@ -161,8 +167,9 @@ senza rimando sono descritte per intero qui perché non hanno una voce propria a
       per compensare i limiti del vecchio merge top-level, e sono tuttora nel codice:
   - [ ] `DEFAULT_EXEMPT_PATHS` hardcoded in `core/priorityMiddlewares/runtimeGate.js`
         (compensava `maintenance.exemptPaths`, chiave annidata che non arrivava)
-  - [ ] i fallback `custom.dataPath || './data'` in `plugins/exampleComplete/main.js`
-        e `plugins/analytics/main.js`
+  - [x] ~~i fallback `custom.dataPath || './data'` in `plugins/exampleComplete/main.js`
+        e `plugins/analytics/main.js`~~ — l'impostazione non esiste più (v4.0.0); ciò che ne
+        resta serve solo a chi non ha ancora spostato i file, e va via alla 1.0
   - [ ] il *Pass A* di `scripts/lib/pluginDepsReconciler.js`, che force-sovrascrive
         `nodeModuleDependency` dal default: è una migrazione vera, cablata su una
         sola chiave e fuori dal meccanismo. Va valutato se sostituirla con una
@@ -200,71 +207,39 @@ Fonte: [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecyc
       *Fonte: incontrato durante il Passo 4 di `sentinel`. Chiuso come R3 del
       «Piano di rifinitura».*
 
-- [ ] **Cartella `/data/` nella radice — spostare fuori dai plugin tutto ciò che è
-      « vivo ».** Decisione di direzione del maintainer (14/12/2026): i dati e le
-      impostazioni che il codice scrive a runtime non stanno dentro la cartella del
-      plugin, ma sotto una `/data/` nella radice, divisa per **sottosistema** e poi
-      per **plugin proprietario**:
+- [x] ~~**Cartella `/data/<plugin>/` — spostare fuori dai plugin tutto ciò che è
+      « vivo ».**~~ — **fatto (v4.0.0)**. Configurazioni, dati e copie di un plugin stanno
+      nella stessa cartella, i database di `dbApi` in `/data/<plugin>/dbApi/`, e
+      `plugins/<nome>/` è solo codice. Il `.gitignore` conserva le righe dei vecchi posti
+      fino alla 1.0. Standard:
+      [`docs/decisions/plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md).
+- [ ] **Alla 1.0: togliere ciò che serve solo alla transizione verso `/data`.** I moduli
+      `core/relocatePluginData.js`, `core/safeFileMove.js` e `core/legacyPluginDataPaths.js`
+      con i loro test e il comando `relocate`; la fase BACK di `scripts/update.js` e il
+      confronto in `scripts/lib/backupEngine.js`; i ripieghi sul posto vecchio in
+      `core/pluginDataFolder.js` e nei `resolveDataDir` di `analytics`, `sentinel`,
+      `exampleComplete` e `dbApi`; le righe del `.gitignore` per i vecchi posti. Da lì un
+      plugin senza `usesDataFolder` non viene caricato (regola 13 dello standard).
+- [ ] **Snapshot a sito acceso con un database SQLite aperto.** I dati appena scritti stanno
+      nel file `-wal`: copiare i file uno a uno può produrre una copia incompleta (dedotto).
+      Da risolvere prima che un plugin usi davvero `dbApi`. *(Fonte:
+      [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md) → *Punti
+      rimandati*.)*
+- [ ] **Una sezione del pannello che non esiste ferma il boot intero, non il suo plugin.** Un
+      plugin admin che dichiara in `adminSections` una cartella che non ha fa uscire il CMS
+      con `[BOOT] Avvio fallito` (`core/admin/lib/symlinkManager.js`), mentre per ogni altro
+      errore di un plugin il boot prosegue senza di lui. *(Trovato dalla revisione della
+      v4.0.0; preesistente.)*
+- [ ] **`reset --online` dice « server non ripartito » ed esce con 1 anche quando è ripartito.**
+      *(Trovato dalla revisione della v4.0.0; preesistente, misurato anche sulla v3.80.1.)*
+- [ ] **`scripts/generateConfigDefaults.js` è una migrazione usa e getta già usata** (fase 0
+      del ciclo di vita, giugno 2026). Con `--force` riscriverebbe i `.default` del progetto
+      con i valori di chi lo lancia. Proposta: cancellarlo.
 
-      ```
-      /data/dbApi/<plugin>/<file>.db        ← prima tappa, arriva con la riscrittura di dbApi
-      /data/settings/<plugin>/<file>.json5  ← questa voce: da fare separatamente
-      ```
-
-      Il primo livello (`dbApi`, `settings`, …) nomina il **sottosistema**, così due
-      sottosistemi non si contendono lo stesso nome; il secondo nomina il **plugin**,
-      così due plugin non si sovrappongono. *(Fonte: sessione del 14/12/2026 sulla
-      riscrittura di `dbApi`, dove la prima tappa è stata approvata e specificata in
-      [`plugins/dbApi/SPEC.it.md`](./plugins/dbApi/SPEC.it.md).)*
-
-      **Il movente, misurato.** Il `.gitignore` porta oggi **una ventina di righe
-      dedicate a singoli plugin** — `plugins/analytics/data/`,
-      `plugins/sentinel/data/`, i `backups/` di tre plugin admin,
-      `plugins/urlRedirect/redirectHitCount.json5`, `seoPages.json5`,
-      `redirectMap.json5`, `accessControl.json5`, `protectedRoutes.json5`,
-      `sentinelRules.json5`, `userAccount.json5`, `userRole.json5`, i due `.db` di
-      `dbApi`, `themeInstallLog.json5`, `pluginInstallLog.json5` — su 160 righe
-      totali. Ognuna va aggiunta a mano quando nasce un plugin nuovo, e chi se ne
-      dimentica committa dati vivi. Con `/data/` diventano **una riga sola**, e la
-      cartella di un plugin torna a contenere **solo ciò che è identico al
-      repository**.
-
-      **Il costo, misurato — ed è il motivo per cui è un cantiere a sé.** Nel CMS
-      ogni config vivo sta **accanto** al suo `.default`, e **dodici moduli del core**
-      lavorano su quella coppia. Il mattone di base è già pronto:
-      `materializeFromDefault(defaultPath, livePath)` accetta **due percorsi
-      separati**, quindi non gli importa dove stia il vivo. Non lo sono i moduli che
-      **scandiscono le cartelle** cercando le coppie:
-
-      | Modulo | Assunzione da sciogliere |
-      |---|---|
-      | `core/materializeMissingConfigs.js` · `materializeDirDefaults.js` | scandisce la cartella del pacchetto e crea il vivo **lì dentro** |
-      | `core/reconcileSchemaVersions.js` | cerca le coppie per **suffisso** (`DEFAULT_SUFFIX`) nella stessa cartella |
-      | `core/ensureThemesInstalled.js` | riconosce un tema bundled perché il `.default` è **accanto al vivo** |
-      | `core/migrationRunner.js:444` | ricava il default dal vivo per **sostituzione di suffisso** (`livePath.replace(/\.json5$/, '.default.json5')`) |
-      | `core/resetConfigsToDefault.js` | rimuove i vivi **di una cartella** |
-
-      **Perché non va fatto insieme a `dbApi`:** tocca il ciclo di vita dei config,
-      cioè il sottosistema più presidiato del progetto (materializzazione, merge
-      additivo, migrazioni, reset, box `[SCHEMA]`/`[CONFIG]`/`[MIGRATE]`). Unire i
-      due lavori significa che, quando qualcosa si rompe, non si sa quale dei due è
-      stato.
-
-      **Guadagno più piccolo di quanto sembri, per una famiglia:** i
-      `pluginConfig.json5` sono **già** coperti da una riga sola
-      (`/plugins/*/pluginConfig.json5`), e i `themeConfig.json5` pure. Le righe
-      ripetute riguardano i file con **nome proprio**. Va tenuto presente nel
-      dimensionare l'intervento.
-
-      **Da decidere quando ci si lavorerà:**
-      1. se `/data/settings/` ospiti **tutti** i vivi (descrittori compresi) o i soli
-         file con nome proprio;
-      2. come la coppia default↔vivo viene **dichiarata** una volta che non è più
-         deducibile dal nome del file (una mappa? una convenzione di percorso?);
-      3. cosa succede alle installazioni **esistenti**: serve una migrazione che
-         sposti i vivi, e va scritta con gli strumenti del progetto;
-      4. se `/data/` debba essere **una sola** data dir sondata al boot
-         (`getWritablePaths`) invece di una per plugin.
+- [ ] **Plugin rischiosi in un processo separato — solo annotato, nulla da fare
+      ora.** È l'unico modo misurato per impedire a un plugin di leggere i dati di un
+      altro. *(Fonte: [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md)
+      → *Punti rimandati*.)*
 
 ## 3. Installazione di pacchetti da repo Git
 
@@ -329,6 +304,13 @@ Fonte: intervento v2.64.0 (canonizzazione del `.default`).
       `koa-classic-server`; chiusa su decisione del maintainer.*
 
 ## 5. Testing
+
+- [ ] **La suite lascia cartelle in `/tmp`.** Misurato dopo qualche decina di esecuzioni:
+      oltre 20.000, da test che creano una cartella temporanea e non la tolgono
+      (`ital8-rmkey-*`, `ejs-i18n-*`, `ital8-mig-*`, `ital8-mvkey-*`,
+      `sentinel-contatori-*`, `nodeversioncheck-*`, `lib-access*`, `idlewatch-*`). Il
+      presidio adatto è un censimento: chi chiama `mkdtempSync` chiama anche `rmSync`.
+      *(v4.0.0)*
 
 Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
 
@@ -708,11 +690,9 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
       comportamento con `--` mancante (che npm scarta in silenzio, vedi
       `docs/cli-control-plane.it.md`) non sono verificati da nulla.
 - [ ] **`adminAnalytics` resta in gran parte scoperto** *(v3.3.0 ha coperto solo
-      `exportFormatter`)*. Restano senza test `aggregator.js` (260 righe),
-      `analyticsFileManager.js` (241), `chartDataBuilder.js` (143),
-      `analyticsConfigValidator.js` (109), `fileSelector.js` (102) e `main.js` (480):
-      **911 righe al 5,7%**. `chartDataBuilder` e `analyticsConfigValidator` sono puri
-      e sono i prossimi candidati naturali; `analyticsFileManager` legge il filesystem.
+      `exportFormatter`, v4.0.0 il salvataggio delle impostazioni)*. Restano senza test
+      `aggregator.js` (260 righe), `chartDataBuilder.js` (143), `fileSelector.js` (102) e il
+      resto di `main.js`. `chartDataBuilder` è puro, ed è il prossimo candidato naturale.
 - [ ] **`ostrukUtility` è un plugin boilerplate vuoto, ma è `active: 1`.**
       *(Constatato in v3.3.0 cercando cosa testare.)* Ogni funzione esportata
       restituisce `{}`, `[]` o una `Map` vuota: non c'è logica da verificare, e
@@ -829,6 +809,13 @@ Fonte: `docs/roadmap.it.md` (punti 11–15) e osservazioni di sessione.
       dentro `plugins/*/` o `themes/*/` reali (oggi è solo una convenzione).
 
 ## 6. Sicurezza
+
+- [ ] **`koaSession.json5` è leggibile da ogni utente della macchina** (644, misurato), e
+      contiene le chiavi con cui si fabbrica una sessione da root. I file dei plugin sono
+      protetti dalla v4.0.0, perché `/data` è chiusa; quello è un file del core e resta
+      fuori. Correzione: crearlo 600, e restringere quello che c'è al boot. *(Fonte:
+      [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md) → *Punti
+      rimandati*.)*
 
 Fonte: `docs/roadmap.it.md` punto 17 — *Modello di sicurezza completo per il clone Git*.
 
@@ -981,6 +968,12 @@ l'aggiornamento del CMS è manuale e non si sovrappone a quello automatico di Ni
       `backups/`, con chi l'ha creato e una potatura che li conosca tutti.
 
 ## 7. Dipendenze
+
+- [ ] **`pg` 9 romperà il driver PostgreSQL di `dbApi`.** Oggi avvisa: una query lanciata
+      mentre un'altra è in corso sulla stessa connessione, com'è il `SET search_path`
+      dell'ascoltatore `connect`, « will be removed in pg@9.0 » (misurato con `pg` 8). Le vie
+      sono l'opzione `onConnect` del pool, dove c'è, o il parametro di avvio
+      `options: '-c search_path=…'`. *(v4.0.0)*
 
 Fonte: `docs/roadmap.it.md` punto 16 — aggiornamenti rinviati dal bulk del 2026-05-19.
 

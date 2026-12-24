@@ -180,9 +180,11 @@
       markDirty();
       // reloadRules() è già stato chiamato dal server: le regole sono in vigore
       // adesso, senza riavvio.
+      // Il messaggio va DOPO load(), che comincia togliendo quello che c'è.
+      await load();
       setAlert(t('saved', { n: data.ruleCount })
         + (data.backup ? t('savedBackup', { file: data.backup }) : ''), 'success');
-      load();
+      if (data.warnings && data.warnings.length) renderValidation(data);
     } catch (err) {
       setAlert(t('networkError', { error: err.message }), 'danger');
     }

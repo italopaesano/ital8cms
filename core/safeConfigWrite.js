@@ -48,13 +48,20 @@ function readRaw(filePath) {
 /**
  * Crea un backup timestamped del file in backupDir e applica la retention
  * (mantiene al massimo `maxBackups` backup per file base).
+ *
+ * @returns {string|null} il nome della copia, `null` se il file non esisteva
  */
 function backup(filePath, backupDir, maxBackups = 10) {
-  if (!fs.existsSync(filePath)) return;
+  if (!fs.existsSync(filePath)) return null;
   fs.mkdirSync(backupDir, { recursive: true });
   const base = path.basename(filePath);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  fs.copyFileSync(filePath, path.join(backupDir, `${base}.${stamp}.bak`));
+  // Due salvataggi nello stesso millisecondo: senza un suffisso la seconda copia
+  // sostituirebbe la prima, cioè proprio l'originale. `_` ordina dopo il punto, quindi
+  // la rotazione qui sotto continua a togliere le più vecchie.
+  let copy = `${base}.${stamp}.bak`;
+  for (let n = 1; fs.existsSync(path.join(backupDir, copy)); n += 1) copy = `${base}.${stamp}_${n}.bak`;
+  fs.copyFileSync(filePath, path.join(backupDir, copy));
 
   // Retention: tieni solo gli ultimi maxBackups per questo file base
   const prefix = base + '.';
@@ -65,13 +72,22 @@ function backup(filePath, backupDir, maxBackups = 10) {
     const oldest = backups.shift();
     try { fs.unlinkSync(path.join(backupDir, oldest)); } catch (e) { /* ignora */ }
   }
+  return copy;
 }
 
-/** Scrittura atomica: scrive su file temporaneo e poi rinomina. */
+/**
+ * Scrittura atomica: scrive su file temporaneo e poi rinomina. Se fallisce lancia, il
+ * file di prima resta intatto e il temporaneo non rimane in giro.
+ */
 function writeAtomic(filePath, content) {
   const tmp = filePath + '.tmp';
-  fs.writeFileSync(tmp, content, 'utf8');
-  fs.renameSync(tmp, filePath);
+  try {
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch (_) { /* mai creato */ }
+    throw err;
+  }
 }
 
 module.exports = { readRaw, backup, writeAtomic };

@@ -2,6 +2,7 @@
 {
         "name": "examplePlugin",
         "version": "1.0.0",
+        "usesDataFolder": true,
         "description": " an example of examplePlugin",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",

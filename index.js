@@ -101,15 +101,25 @@ function warnSentinelEngineMissing(pluginState) {
     '[SENTINEL]  Lo slot pre-router è vuoto: nessuna richiesta viene filtrata',
     '[SENTINEL]  né osservata. Il sito funziona normalmente.',
     '[SENTINEL]',
-    '[SENTINEL]  Controlla plugins/sentinel/pluginConfig.json5 (active: 1) e i',
+    `[SENTINEL]  Controlla ${sentinelConfigPath()} (active: 1) e i`,
     '[SENTINEL]  messaggi [PLUGINS] più sopra.',
     line,
     '',
   ].join('\n'));
 }
 
+// Dove sta il descrittore vivo di sentinel, per il messaggio qui sopra. Un avviso non
+// deve mai fermare il boot: se la descrizione del plugin è illeggibile (è proprio uno dei
+// motivi per cui manca il motore) si indica la cartella del codice.
+function sentinelConfigPath() {
+  let folder = path.join(__dirname, 'plugins', 'sentinel');
+  try { folder = require('./core/pluginDataFolder')(folder); } catch (_) { /* lo dice il box [PLUGINS] */ }
+  return path.relative(__dirname, path.join(folder, 'pluginConfig.json5'));
+}
+
 const materializeFromDefault = require('./core/materializeFromDefault');
 const materializeMissingConfigs = require('./core/materializeMissingConfigs');
+const relocatePluginData = require('./core/relocatePluginData');
 const reconcileSchemaVersions = require('./core/reconcileSchemaVersions');
 const { reportPendingMigrations } = require('./core/migrationRunner');
 const ensureThemesInstalled = require('./core/ensureThemesInstalled');
@@ -304,6 +314,16 @@ async function startApp() {
     path.join(__dirname, 'core/admin/adminConfig.json5'),
   );
 
+  // ── The live files of the plugins go to /data/<plugin>/ ─────────────────────
+  // BEFORE creating the missing configs: seen from the new place, a userAccount.json5
+  // that has not been moved yet is missing, and it would be born again, empty. And
+  // after the single-instance lock, taken above: two processes never move the same
+  // files. It never throws: if a move is impossible the CMS runs from the old place.
+  // See core/relocatePluginData.js.
+  const relocation = await relocatePluginData(__dirname);
+  // Closed to the other users of the machine, and writable: it says what is not so.
+  require('./core/storageWritabilityCheck').checkDataFolder(__dirname);
+
   // ── Materializzazione dei config di plugin/temi dai loro .default ──────────
   // Clone fresco o post-reset: i x.json5 vivi mancanti vengono rigenerati dai
   // rispettivi x.default.json5 PRIMA che pluginSys/themeSys leggano i config
@@ -378,6 +398,10 @@ async function startApp() {
   // Iniettato PRIMA di initialize() cosi le rotte registrate lo trovano gia
   // disponibile. Vedi core/priorityMiddlewares/runtimeGate.js.
   pluginSys.setReservedGate(reservedGate);
+
+  // Files in two places that could not be reconciled: until somebody settles it, the
+  // plugin does not start (the [RELOCATE] box says how).
+  pluginSys.setBlockedPlugins([...relocation.blocked.keys()]);
 
   // Carica/installa/aggiorna i plugin risolvendo le dipendenze. await: i lifecycle hook
   // dei plugin (loadPlugin/installPlugin/upgradePlugin) possono essere async → questo

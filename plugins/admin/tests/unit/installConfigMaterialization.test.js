@@ -152,6 +152,23 @@ describe('pluginsInstall — materializeConfigFile', () => {
   });
 });
 
+describe('pluginsInstall — usesDataFolder: lo scarto dei vivi pubblicati non tocca /data', () => {
+  test('sparisce il vivo arrivato col clone, resta quello già in /data', async () => {
+    const packageDir = path.join(workDir, 'plugins', 'demoPlugin');
+    const dataDir = path.join(workDir, 'data', 'demoPlugin');
+    write('plugins/demoPlugin/pluginDescription.json5', '{ name: "demoPlugin", usesDataFolder: true }');
+    write('plugins/demoPlugin/pluginConfig.default.json5', '{ schemaVersion: 1, active: 1 }');
+    write('plugins/demoPlugin/pluginConfig.json5', '{ pubblicato: "per errore" }');
+    write('data/demoPlugin/pluginConfig.json5', '{ schemaVersion: 1, da: "conservare" }');
+
+    const res = await materializePluginConfigFile(packageDir, 'pluginConfig');
+
+    expect(res.ok).toBe(true);
+    expect(fs.existsSync(path.join(packageDir, 'pluginConfig.json5'))).toBe(false);
+    expect(fs.readFileSync(path.join(dataDir, 'pluginConfig.json5'), 'utf8')).toContain('conservare');
+  });
+});
+
 describe('pluginsInstall — validateClonedPlugin (standard .default)', () => {
   test('accetta il repo conforme dopo la materializzazione', async () => {
     scaffoldPluginRepo({ extraConfigDefault: false });

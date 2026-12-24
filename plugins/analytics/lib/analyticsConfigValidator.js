@@ -1,10 +1,11 @@
 /**
  * ANALYTICS CONFIG VALIDATOR
  *
- * Validates the custom block of plugins/analytics/pluginConfig.json5.
- * Used by adminAnalytics routes before saving.
+ * Validates the custom block of analytics' pluginConfig.json5.
+ * It lives with the plugin that owns the file, which is also the one that writes it
+ * (see `configStore` in main.js): adminAnalytics asks.
  *
- * @module plugins/adminAnalytics/lib/analyticsConfigValidator
+ * @module plugins/analytics/lib/analyticsConfigValidator
  */
 
 'use strict';
@@ -79,19 +80,6 @@ function validateSettings(custom) {
     }
   }
 
-  // ── dataPath ──────────────────────────────────────────────────────────────
-  if (custom.dataPath !== undefined) {
-    if (typeof custom.dataPath !== 'string') {
-      errors.push('dataPath must be a string');
-    } else if (custom.dataPath.trim() === '') {
-      errors.push('dataPath must not be empty');
-    } else if (custom.dataPath.startsWith('/')) {
-      errors.push('dataPath must be a relative path (must not start with /)');
-    } else if (custom.dataPath.includes('..')) {
-      errors.push('dataPath must not contain ".." path traversal sequences');
-    }
-  }
-
   // ── flushIntervalSeconds ──────────────────────────────────────────────────
   if (custom.flushIntervalSeconds !== undefined) {
     if (typeof custom.flushIntervalSeconds !== 'number' || !Number.isInteger(custom.flushIntervalSeconds)) {
@@ -106,4 +94,20 @@ function validateSettings(custom) {
   return { valid: errors.length === 0, errors, warnings };
 }
 
-module.exports = { validateSettings };
+/**
+ * Validates the WHOLE pluginConfig.json5, as the text editor sends it.
+ *
+ * The `custom` block must be there. The editor used to accept the block alone too, and
+ * wrote it as the entire file: `active`, `weight` and `dependency` disappeared with it.
+ *
+ * @param {object} descriptor
+ * @returns {{ valid: boolean, errors: string[], warnings: string[] }}
+ */
+function validateDescriptor(descriptor) {
+  if (!descriptor || typeof descriptor !== 'object' || !descriptor.custom || typeof descriptor.custom !== 'object') {
+    return { valid: false, errors: ['the file must keep its "custom" block: send the whole pluginConfig.json5'], warnings: [] };
+  }
+  return validateSettings(descriptor.custom);
+}
+
+module.exports = { validateSettings, validateDescriptor };

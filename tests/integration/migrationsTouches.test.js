@@ -39,13 +39,14 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const PROJECT_ROOT = path.join(__dirname, '../..');
 
 /**
  * Trova ogni `migrations.json5` del repo e ne deduce il `packageDir`, con la
  * STESSA regola del runner:
- *   - plugin/tema → la cartella del pacchetto (`plugins/<nome>`);
+ *   - plugin/tema → la cartella dei suoi file vivi (core/pluginDataFolder.js);
  *   - core        → la cartella che ospita il config vivo, non la radice.
  *
  * @returns {Array<{label: string, indexPath: string, packageDir: string}>}
@@ -59,7 +60,7 @@ function trovaIndiciMigrazione() {
     for (const nome of fs.readdirSync(dir)) {
       const indexPath = path.join(dir, nome, 'migrations', 'migrations.json5');
       if (!fs.existsSync(indexPath)) continue;
-      trovati.push({ label: `${contenitore}/${nome}`, indexPath, packageDir: path.join(dir, nome) });
+      trovati.push({ label: `${contenitore}/${nome}`, indexPath, packageDir: getPluginDataFolder(path.join(dir, nome)) });
     }
   }
 

@@ -6,7 +6,7 @@ const DEFAULT_SALT = 'cambia-questo-salt-in-produzione-con-stringa-casuale';
 
 const TAB_FIELDS = {
   privacy:     ['gdprCompliance', 'sessionSalt', 'useAnalyticsCookie', 'analyticsCookieName'],
-  storage:     ['rotationMode', 'retentionDays', 'dataPath'],
+  storage:     ['rotationMode', 'retentionDays'],
   performance: ['flushIntervalSeconds'],
 };
 
@@ -162,7 +162,6 @@ function formToData() {
     analyticsCookieName:  document.getElementById('analyticsCookieName').value,
     rotationMode:         (document.querySelector('input[name="rotationMode"]:checked') || {}).value || 'none',
     retentionDays:        parseInt(document.getElementById('retentionDays').value, 10) || 0,
-    dataPath:             document.getElementById('dataPath').value,
     flushIntervalSeconds: parseInt(document.getElementById('flushIntervalSeconds').value, 10) || 0,
   };
 }
@@ -188,9 +187,6 @@ function dataToForm(data) {
   }
   if (data.retentionDays !== undefined) {
     document.getElementById('retentionDays').value = data.retentionDays;
-  }
-  if (data.dataPath !== undefined) {
-    document.getElementById('dataPath').value = data.dataPath;
   }
   if (data.flushIntervalSeconds !== undefined) {
     document.getElementById('flushIntervalSeconds').value = data.flushIntervalSeconds;
@@ -310,7 +306,7 @@ async function saveTab(tabId) {
     const res  = await fetch(`/${apiPrefix}/adminAnalytics/save-settings`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(tabData),
+      body:    JSON.stringify({ data: tabData }),
     });
     const body = await res.json();
 
@@ -496,12 +492,8 @@ function setupFormListeners() {
   document.querySelectorAll('input[name="rotationMode"]').forEach(el => {
     el.addEventListener('change', () => markDirty('storage'));
   });
-  ['retentionDays', 'dataPath'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener('change', () => markDirty('storage'));
-    el.addEventListener('input',  () => markDirty('storage'));
-  });
+  document.getElementById('retentionDays')?.addEventListener('change', () => markDirty('storage'));
+  document.getElementById('retentionDays')?.addEventListener('input',  () => markDirty('storage'));
 
   // Performance tab
   const flushEl = document.getElementById('flushIntervalSeconds');

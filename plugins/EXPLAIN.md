@@ -81,6 +81,7 @@ il risultato finale del path sarà qualcosa di simile a : path: `${api_prefox}/$
 {
         "name": "examplePlugin",
         "version": "1.0.0",
+        "usesDataFolder": true, // i file che il plugin scrive stanno in /data/examplePlugin/ (vedi punto 6)
         "description": " an example of examplePlugin",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",
@@ -89,11 +90,11 @@ il risultato finale del path sarà qualcosa di simile a : path: `${api_prefox}/$
 }
 ```
 
-6) all'interno del cartella del plugin sarà contenuto anche il file pluginConfig.json5 che avrà la seguente struttura:
+6) all'interno del cartella del plugin sarà contenuto anche il file pluginConfig.default.json5, la configurazione di partenza. Al primo avvio il CMS ne crea la copia viva, quella che si modifica, in /data/examplePlugin/pluginConfig.json5: la cartella del plugin contiene solo codice, e il plugin chiede dove sono i suoi file a core/pluginDataFolder.js. Il file ha la seguente struttura:
 ```json
 {
+        "schemaVersion": 1,
         "active": 0,
-        "isInstalled": 0,
         "weight": 0,
         "dependency": {},
         "nodeModuleDependency": {},
@@ -104,7 +105,7 @@ il risultato finale del path sarà qualcosa di simile a : path: `${api_prefox}/$
 analiziamo le seguenti parti:
 ```js
         "active": 0,// --> questo indica se il plugin deve essere attivo quindi se deve essere caricato o meno
-        "isInstalled": 0,// --> questo indica se ha subito il processo d'installasione o meno (richiamara la funzione installPlugin() nel filemain.js)
+        "isInstalled": 1,// --> non si scrive nel .default: lo aggiunge il CMS alla copia viva quando il plugin è installato (dopo aver richiamato la funzione installPlugin() nel file main.js)
         "weight": 0,// --> il peso di questo plugin indica la priorità con cui deve essere caricato rispetto a gli altri (bublesort) tenete presente che i plugin caricati dopo hanno a disposizione le funzionalità dei plugin caricati prima
         "dependency": {}//  --> elenca gli altri plugin da cui si dipende , in questo caso l'ordine di caricamento conta i plugin di questa lista devono esse caricati prima del plugin in oggetto 
 

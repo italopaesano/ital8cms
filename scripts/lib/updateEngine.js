@@ -143,6 +143,16 @@ function fetchTags(projectRoot) {
   git(projectRoot, ['fetch', '--tags', '--force', 'origin'], { inheritErr: true });
 }
 
+/** Se un ref (già scaricato) contiene un file. */
+function existsAt(projectRoot, ref, file) {
+  try {
+    git(projectRoot, ['cat-file', '-e', `${ref}:${file}`]);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /** Checkout di un ref (tag/sha) in detached HEAD. */
 function checkout(projectRoot, ref) {
   // Guard: un ref che inizia con '-' (o vuoto) verrebbe interpretato da git come
@@ -169,4 +179,5 @@ module.exports = {
   currentRef,
   fetchTags,
   checkout,
+  existsAt,
 };

@@ -9,6 +9,7 @@ const fs = require('fs')
 const path = require('path')
 const bcrypt = require('bcryptjs')
 const loadJson5 = require('../../../core/loadJson5')
+const getPluginDataFolder = require('../../../core/pluginDataFolder')
 
 /**
  * Validatori specifici per adminUsers
@@ -115,9 +116,10 @@ Informazioni richieste:
  * File da backuppare prima dell'init
  */
 function getFilesToBackup(pathPluginFolder) {
+  const dataFolder = getPluginDataFolder(pathPluginFolder)
   return [
-    path.join(pathPluginFolder, 'userAccount.json5'),
-    path.join(pathPluginFolder, 'userRole.json5')
+    path.join(dataFolder, 'userAccount.json5'),
+    path.join(dataFolder, 'userRole.json5')
   ]
 }
 
@@ -131,8 +133,21 @@ async function run(answers, context) {
     logger.info(`Creazione utente root: ${answers.username}`)
 
     // Path file
-    const userAccountPath = path.join(pathPluginFolder, 'userAccount.json5')
-    const userRolePath = path.join(pathPluginFolder, 'userRole.json5')
+    // Se gli account veri sono nell'altro posto (uno spostamento interrotto), crearne qui
+    // un secondo file li nasconderebbe: il nuovo root entrerebbe, tutti gli altri no.
+    for (const liveFile of getFilesToBackup(pathPluginFolder)) {
+      const strayCopy = getPluginDataFolder.strayCopyOf(pathPluginFolder, path.basename(liveFile))
+      if (strayCopy) {
+        return {
+          success: false,
+          message: `Esiste già ${strayCopy}: avvia il CMS, che completa lo spostamento dei file, e poi ripeti.`
+        }
+      }
+    }
+
+    const dataFolder = getPluginDataFolder.ensure(pathPluginFolder)
+    const userAccountPath = path.join(dataFolder, 'userAccount.json5')
+    const userRolePath = path.join(dataFolder, 'userRole.json5')
 
     // Leggi file esistenti o crea struttura vuota
     let userAccounts = { users: {} }

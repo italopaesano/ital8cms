@@ -44,6 +44,10 @@ themes/*/node_modules/
 !/plugins/sentinel/decoys/data/.gitkeep
 /plugins/admin/themeInstallLog.json5
 /plugins/admin/pluginInstallLog.json5
+# Coda, registro e posta di prova di mailer: indirizzi e testi delle mail vere
+/plugins/mailer/mailerQueue.json5
+/plugins/mailer/mailerLog.json5
+/plugins/mailer/mailerFakeOutbox.json5
 
 # Config-lifecycle (docs/decisions/config-lifecycle.it.md): config "vivi"
 # materializzati dai rispettivi *.default.json5 al boot (materializeMissingConfigs).
@@ -56,16 +60,13 @@ themes/*/node_modules/
 /plugins/adminAccessControl/accessControl.json5
 /plugins/rateLimiter/protectedRoutes.json5
 /plugins/sentinel/sentinelRules.json5
-# adminBootstrapNavbar committa il .gitkeep della sua cartella backups/ (gli
-# altri due sotto non lo fanno: core/safeConfigWrite.js la crea da sé al primo
-# backup, quindi per loro un .gitkeep sarebbe solo decorativo). Un `backups/`
-# secco ignorerebbe anche IL .gitkeep stesso — git non scende in una cartella
-# esclusa nemmeno per onorare un `!` più sotto — quindi qui ci vuole la stessa
-# forma di /www/* + !/www/.gitkeep: ignora il CONTENUTO, non la cartella.
-/plugins/adminBootstrapNavbar/backups/*
-!/plugins/adminBootstrapNavbar/backups/.gitkeep
-/plugins/adminSentinel/backups/
-/plugins/adminUrlRedirect/backups/
+# Le copie di sicurezza di QUALSIASI plugin: contengono configurazioni vere, e un
+# elenco di nomi dimentica sempre qualcuno (ne mancavano quattro). Un `backups/` secco
+# ignorerebbe anche il .gitkeep di chi lo committa — git non scende in una cartella
+# esclusa nemmeno per onorare un `!` più sotto — quindi ci vuole la stessa forma di
+# /www/* + !/www/.gitkeep: ignora il CONTENUTO, non la cartella.
+/plugins/*/backups/*
+!/plugins/*/backups/.gitkeep
 /plugins/adminUsers/userAccount.json5
 /plugins/adminUsers/userRole.json5
 
@@ -103,20 +104,15 @@ themes/*/node_modules/
 /plugins/dbApi/dbFile/*.db
 /plugins/dbApi/dbFile/pluginsDb/*.db
 
-# /data/ — dati e impostazioni VIVI, fuori dalle cartelle dei plugin.
+# /data/<plugin>/ — configurazioni vive, account, log e copie dei plugin: tutto ciò che nasce
+# o cambia sul posto (docs/decisions/plugin-data-folder.it.md). La crea il boot, chiusa agli
+# altri utenti.
 #
-# UNA riga al posto di una ventina. Struttura: /data/<sottosistema>/<plugin>/<file>
-# — il primo livello nomina il sottosistema che possiede quello spazio (così due
-# sottosistemi non si contendono un nome), il secondo il plugin proprietario (così
-# due plugin non si sovrappongono). Oggi esiste /data/dbApi/ (spazi dati dei
-# plugin, SPEC.it.md §4); /data/settings/ è registrato in TODO.md §2 come
-# cantiere separato.
-#
-# .gitkeep versionato come per /www: tiene la cartella nel repo senza versionarne
-# il contenuto. La cartella NON viene creata dal boot se manca — la crea dbApi
-# pigramente, dopo che il gate di scrivibilità l'ha sondata.
-/data/*
-!/data/.gitkeep
+# Senza `/` finale e senza un .gitkeep versionato, di proposito: /data può essere un
+# collegamento a un altro disco. Con un file tracciato al suo interno git lo vedrebbe
+# mancante, `npm run update` si rifiuterebbe, e `git checkout` metterebbe al posto del
+# collegamento una cartella vuota, cioè un sito senza utenti.
+/data
 
 # Public web root (user site content): keep the folder, ignore everything inside.
 # Covers site pages and runtime-generated files (e.g. SEO plugin's sitemap.xml / robots.txt).

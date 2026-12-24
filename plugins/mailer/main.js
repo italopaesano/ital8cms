@@ -21,7 +21,7 @@ const MailerService = require('./lib/mailerService');
  *   onMailEvent(callback)            → void
  *   reload()                         → Promise<void>
  *
- * Configurazione: plugins/mailer/pluginConfig.json5 (custom section)
+ * Configurazione: /data/mailer/pluginConfig.json5 (custom section)
  * Password SMTP: variabile d'ambiente (nome configurabile, default MAILER_SMTP_PASSWORD)
  */
 

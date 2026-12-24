@@ -28,10 +28,9 @@
 
 const path = require('path');
 const fs   = require('fs');
-const json5 = require('json5');
 const loadJson5 = require('../../core/loadJson5');
-const analyticsFileManager   = require('./lib/analyticsFileManager');
-const analyticsConfigValidator = require('./lib/analyticsConfigValidator');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { sendSaveResult } = require('../../core/configStore');
 
 const { selectFilesForRange }  = require('./lib/fileSelector');
 const { filterEvents, aggregate, determineGroupBy } = require('./lib/aggregator');
@@ -50,12 +49,6 @@ let config = null;
 
 /** @type {object|null} Shared object received from the analytics plugin */
 let analyticsApi = null;
-
-/** @type {string|null} Absolute path to the analytics plugin directory */
-let analyticsPluginPath = null;
-
-/** @type {string|null} Absolute path to the backups directory */
-let backupDir = null;
 
 /** @type {number} Maximum number of backup files to keep */
 let maxBackups = 10;
@@ -157,6 +150,28 @@ async function loadEventsForRange(fromDate, toDate) {
 
 // ── Plugin module ─────────────────────────────────────────────────────────────
 
+/** The fields the settings form edits. */
+const FORM_FIELDS = [
+  'gdprCompliance', 'sessionSalt', 'useAnalyticsCookie', 'analyticsCookieName',
+  'rotationMode', 'retentionDays', 'flushIntervalSeconds',
+];
+
+/**
+ * The configuration of analytics, offered by analytics itself: this plugin does not open
+ * its files (docs/decisions/plugin-data-folder.it.md, rule 5).
+ */
+function serviceConfig() {
+  return (analyticsApi && analyticsApi.configStore) || null;
+}
+
+/** Answers and returns true when analytics is not available. */
+function refuseIfServiceDown(ctx, body = { success: false, error: 'Analytics plugin not available' }) {
+  if (serviceConfig()) return false;
+  ctx.status = 409;
+  ctx.body = body;
+  return true;
+}
+
 module.exports = {
 
   /**
@@ -164,13 +179,11 @@ module.exports = {
    * @param {string} pathPluginFolder
    */
   async loadPlugin(pluginSys, pathPluginFolder) {
-    const configPath = path.join(pathPluginFolder, 'pluginConfig.json5');
+    const configPath = path.join(getPluginDataFolder(pathPluginFolder), 'pluginConfig.json5');
     const pluginConf = loadJson5(configPath);
     config = pluginConf.custom;
 
-    analyticsPluginPath = path.join(pathPluginFolder, '..', 'analytics');
-    backupDir           = path.join(pathPluginFolder, 'backups');
-    maxBackups          = config.maxBackupsPerFile || 10;
+    maxBackups = config.maxBackupsPerFile || 10;
 
     console.log(
       `${LOG_PREFIX} Plugin caricato — maxRawLogRows: ${config.maxRawLogRows}, ` +
@@ -352,13 +365,14 @@ module.exports = {
         path: '/load-settings',
         access: adminAccess,
         handler: async (ctx) => {
-          const result = analyticsFileManager.readSettings(analyticsPluginPath);
-          if (!result.success) {
+          if (refuseIfServiceDown(ctx)) return;
+          const settings = serviceConfig().read('config');
+          if (!settings.ok) {
             ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
+            ctx.body = { success: false, error: settings.error };
             return;
           }
-          ctx.body = { success: true, data: result.data, raw: result.raw };
+          ctx.body = { success: true, data: settings.data || {}, raw: serviceConfig().read('descriptor').content };
         },
       },
 
@@ -368,12 +382,18 @@ module.exports = {
         path: '/validate-settings',
         access: adminAccess,
         handler: async (ctx) => {
-          const { data } = ctx.request.body;
+          if (refuseIfServiceDown(ctx, { valid: false, errors: ['Analytics plugin not available'], warnings: [] })) return;
+          // The form sends the fields (`data`), the JSON5 editor the whole file (`content`).
+          const { data, content } = ctx.request.body;
+          if (typeof content === 'string') {
+            ctx.body = serviceConfig().validate('descriptor', content);
+            return;
+          }
           if (!data || typeof data !== 'object') {
             ctx.body = { valid: false, errors: ['Request body must contain a "data" object'], warnings: [] };
             return;
           }
-          ctx.body = analyticsConfigValidator.validateSettings(data);
+          ctx.body = serviceConfig().validate('config', data);
         },
       },
 
@@ -383,27 +403,19 @@ module.exports = {
         path: '/save-settings',
         access: adminAccess,
         handler: async (ctx) => {
+          if (refuseIfServiceDown(ctx)) return;
           const { data } = ctx.request.body;
           if (!data || typeof data !== 'object') {
             ctx.status = 400;
             ctx.body = { success: false, error: 'Request body must contain a "data" object' };
             return;
           }
-          const validation = analyticsConfigValidator.validateSettings(data);
-          if (!validation.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: validation.errors, warnings: validation.warnings };
-            return;
+          // Only the fields of the form: the rest of the block stays as it is.
+          const merged = { ...serviceConfig().read('config').data };
+          for (const field of FORM_FIELDS) {
+            if (Object.prototype.hasOwnProperty.call(data, field)) merged[field] = data[field];
           }
-          const result = await analyticsFileManager.saveSettings(
-            analyticsPluginPath, data, backupDir, maxBackups
-          );
-          if (!result.success) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
-            return;
-          }
-          ctx.body = { success: true, warnings: validation.warnings };
+          sendSaveResult(ctx, await serviceConfig().save('config', merged, { maxBackups }));
         },
       },
 
@@ -413,42 +425,8 @@ module.exports = {
         path: '/save-raw-settings',
         access: adminAccess,
         handler: async (ctx) => {
-          const { content } = ctx.request.body;
-          if (typeof content !== 'string') {
-            ctx.status = 400;
-            ctx.body = { success: false, error: 'Request body must contain a "content" string' };
-            return;
-          }
-
-          // Parse to extract and validate the custom block
-          let parsed;
-          try {
-            parsed = json5.parse(content);
-          } catch (err) {
-            ctx.status = 400;
-            ctx.body = { success: false, error: `JSON5 syntax error: ${err.message}` };
-            return;
-          }
-
-          const customData = parsed.custom || parsed; // accept both full config or just custom block
-          const validation = analyticsConfigValidator.validateSettings(
-            parsed.custom !== undefined ? parsed.custom : parsed
-          );
-          if (!validation.valid) {
-            ctx.status = 400;
-            ctx.body = { success: false, errors: validation.errors, warnings: validation.warnings };
-            return;
-          }
-
-          const result = await analyticsFileManager.saveRawSettings(
-            analyticsPluginPath, content, backupDir, maxBackups
-          );
-          if (!result.success) {
-            ctx.status = 500;
-            ctx.body = { success: false, error: result.error };
-            return;
-          }
-          ctx.body = { success: true, warnings: validation.warnings };
+          if (refuseIfServiceDown(ctx)) return;
+          sendSaveResult(ctx, await serviceConfig().save('descriptor', ctx.request.body.content, { maxBackups }));
         },
       },
 
@@ -458,13 +436,11 @@ module.exports = {
         path: '/storage-info',
         access: adminAccess,
         handler: async (ctx) => {
-          const dataDir = analyticsApi ? analyticsApi.getDataDir() : null;
-          if (!dataDir) {
+          if (!analyticsApi) {
             ctx.body = { success: false, error: 'Analytics plugin not available' };
             return;
           }
-          const info = analyticsFileManager.readStorageInfo(dataDir);
-          ctx.body = { success: true, dataDir, ...info };
+          ctx.body = { success: true, dataDir: analyticsApi.getDataDir(), ...analyticsApi.getStorageInfo() };
         },
       },
 

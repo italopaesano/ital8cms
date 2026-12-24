@@ -36,10 +36,10 @@ disabilita le azioni.
 | `POST` | `/api/adminRateLimiter/ban` | `{clientId, ruleName, seconds, tier?}` → ban manuale |
 | `GET`  | `/api/adminRateLimiter/rules` | Contenuto grezzo di `protectedRoutes.json5` |
 | `POST` | `/api/adminRateLimiter/validate-rules` | Valida senza salvare |
-| `POST` | `/api/adminRateLimiter/rules` | Salva (valida → backup → scrittura atomica → `reloadRules`) |
+| `POST` | `/api/adminRateLimiter/rules` | Salva attraverso il `configStore` di `rateLimiter` (valida → backup → scrittura atomica → `reloadRules`) |
 | `GET`  | `/api/adminRateLimiter/config` | Blocco `custom` serializzato |
 | `POST` | `/api/adminRateLimiter/validate-config` | Valida senza salvare |
-| `POST` | `/api/adminRateLimiter/config` | Salva (valida → backup → `editJson5('custom')` → `reloadConfig`) |
+| `POST` | `/api/adminRateLimiter/config` | Come sopra, per il solo blocco `custom` (→ `reloadConfig`) |
 | `POST` | `/api/adminRateLimiter/restart` | `pluginSys.requestRestart` (i blocchi persistono) |
 
 ---
@@ -72,9 +72,8 @@ Dipendenze: `rateLimiter ^1.0.0`, `bootstrap ^1.0.0`, `simpleI18n ^1.0.0`; nodeM
 | File | Scopo |
 |------|-------|
 | `main.js` | Route (status/attempts/unblock/ban/rules/config/restart), accesso al servizio via shared object |
-| `lib/configFileManager.js` | Lettura/scrittura atomica + backup a rotazione |
 | `adminWebSections/rateLimiterManagement/index.ejs` | Vista Dati (dashboard) |
 | `…/rules.ejs` + `rules-editor.js` | Editor JSON5 delle regole |
 | `…/settings.ejs` + `settings-editor.js` | Editor JSON5 delle impostazioni |
 | `…/rateLimiter-admin.js` + `.css` | Logica/stili della dashboard |
-| `tests/unit/` | Test (route + file manager) |
+| `tests/unit/` | Test (route, formattazione) |

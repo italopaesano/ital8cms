@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { updateJson5Serialized, writeJson5Serialized } = require('../../core/json5UpdateQueue');
 const escapeHtml = require('../../core/escapeHtml');
 
 // Percorso del file ruoli
-const rolesFilePath = path.join(__dirname, 'userRole.json5');
-const usersFilePath = path.join(__dirname, 'userAccount.json5');
+const rolesFilePath = path.join(getPluginDataFolder(__dirname), 'userRole.json5');
+const usersFilePath = path.join(getPluginDataFolder(__dirname), 'userAccount.json5');
 
 /**
  * Costruisce il messaggio che spiega perché un ruolo di sistema non si tocca.

@@ -11,8 +11,8 @@ Plugin **admin gemello** di `csrfProtection` (convenzione *Twin Admin Plugin*: `
 ## Come comunica col servizio
 
 `adminCsrfProtection` e `csrfProtection` girano nello **stesso processo**, quindi:
-- **Dati e azioni live** → oggetto condiviso, tirato on-demand: `pluginSys.getSharedObject('csrfProtection')`. Se `null` (servizio `custom.enabled=false`), la GUI mostra il banner "disattivato".
-- **File di configurazione** → il path della cartella del servizio è risolto via `pluginSys.getPlugin('csrfProtection').pathPluginFolder`; da lì si legge/scrive `pluginConfig.json5`.
+- **Dati e azioni live** → oggetto condiviso, tirato on-demand: `pluginSys.getSharedObject('csrfProtection', 'adminCsrfProtection')`. Con il servizio spento (`custom.enabled=false`) contiene il solo `configStore` — quanto basta per riaccenderlo — e la GUI mostra il banner "disattivato".
+- **File di configurazione** → passa dal `configStore` del servizio (`core/configStore.js`). Il gemello non apre `pluginConfig.json5`: non sa nemmeno dov'è.
 
 ## Propagazione delle modifiche (hot vs riavvio)
 
@@ -22,9 +22,9 @@ Plugin **admin gemello** di `csrfProtection` (convenzione *Twin Admin Plugin*: `
 
 ## Note di implementazione
 
-- Il salvataggio impostazioni usa **`core/editJson5`** per sostituire solo il blocco `custom` (preservando `active`/`dependency`/commenti). Scrittura **atomica** + backup a rotazione (`lib/configFileManager.js`, `maxBackupsPerFile`).
+- Il salvataggio sostituisce solo il blocco `custom` (preservando `active`/`dependency`/commenti). Scrittura **atomica** + copia a rotazione in `/data/csrfProtection/backups/` (`maxBackupsPerFile`).
 - Le POST fetch delle pagine admin (validate/save/simulate) sono a loro volta protette da CSRF: l'**interceptor** iniettato da `csrfProtection` aggiunge `X-CSRF-Token` in automatico (le pagine admin portano il `<meta>`), quindi il JS client non deve gestire il token.
 
 ## Test
 
-I test sono in `tests/`: route + file manager, con mock dell'oggetto condiviso e sandbox tmpdir per le scritture (mai la cartella reale del plugin/servizio).
+I test sono in `tests/`: le route, con mock dell'oggetto condiviso e cartelle temporanee per le scritture (mai quelle reali del plugin o del servizio). Il salvataggio col servizio vero è in `tests/unit/admin/ownerSaves.test.js`.

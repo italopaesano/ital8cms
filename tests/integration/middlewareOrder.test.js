@@ -40,13 +40,15 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const resolveLoadOrder = require('../../core/pluginLoadOrder');
 
 const PLUGINS_DIR = path.join(__dirname, '../../plugins');
+const liveConfigOf = (plugin) => loadJson5(path.join(getPluginDataFolder(path.join(PLUGINS_DIR, plugin)), 'pluginConfig.json5'));
 
 const isActive = (plugin) => {
   try {
-    return loadJson5(path.join(PLUGINS_DIR, plugin, 'pluginConfig.json5')).active === 1;
+    return liveConfigOf(plugin).active === 1;
   } catch {
     return false;
   }
@@ -60,7 +62,7 @@ const ordineReale = () => {
   const installabili = [];
   for (const name of fs.readdirSync(PLUGINS_DIR)) {
     let config;
-    try { config = loadJson5(path.join(PLUGINS_DIR, name, 'pluginConfig.json5')); } catch { continue; }
+    try { config = liveConfigOf(name); } catch { continue; }
     if (config.active !== 1) continue;
     installabili.push({
       name,

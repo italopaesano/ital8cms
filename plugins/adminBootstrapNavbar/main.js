@@ -8,9 +8,10 @@
 const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
-let pluginConfig = loadJson5(path.join(__dirname, 'pluginConfig.json5'));
+let pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const pluginName = path.basename(__dirname);
 
 const navbarFileManager = require('./lib/navbarFileManager');
@@ -31,7 +32,7 @@ let bootstrapUrls = null; // Shared URLs from bootstrap plugin
 // Absolute path to wwwPath
 const projectRoot = path.join(__dirname, '..', '..');
 const wwwDir = path.join(projectRoot, ital8Conf.wwwPath);
-const backupDir = path.join(__dirname, 'backups');
+const backupDir = path.join(getPluginDataFolder(__dirname), 'backups');
 
 // Access configuration — READ routes: root (0), admin (1), editor (2).
 // An editor may look at the navbars and preview them; it may not write one.
@@ -104,9 +105,12 @@ function isValidNavbarName(name) {
  */
 function loadRoleData() {
   try {
-    const roleFilePath = path.join(__dirname, '..', 'adminUsers', 'userRole.json5');
-    return loadJson5(roleFilePath);
+    const adminUsers = myPluginSys.getSharedObject('adminUsers', 'adminBootstrapNavbar');
+    return { roles: adminUsers.getRoles() };
   } catch (err) {
+    // The check of the role ids is skipped, and it says so: a silent `null` here would
+    // turn it off for good without anybody noticing.
+    console.warn(`[adminBootstrapNavbar] roles not available, allowedRoles not checked: ${err.message}`);
     return null;
   }
 }

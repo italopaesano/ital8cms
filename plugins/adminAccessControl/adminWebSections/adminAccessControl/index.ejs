@@ -117,7 +117,7 @@
           <div class="card-body">
             <!-- Info file -->
             <div class="alert alert-info">
-              <strong>📄 File:</strong> <code>/plugins/adminAccessControl/accessControl.json5</code><br>
+              <strong>📄 File:</strong> <code id="rules-file">accessControl.json5</code><br>
               <small class="text-muted">Questo file contiene tutte le regole di accesso del sistema (hardcoded + custom)</small>
             </div>
 
@@ -208,6 +208,7 @@
 
       if (data.success) {
         document.getElementById('rules-editor').value = data.data;
+        document.getElementById('rules-file').textContent = '/' + data.file;
         clearValidationErrors();
       } else {
         showAlert('error', 'Errore nel caricamento delle regole');
