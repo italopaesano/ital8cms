@@ -190,7 +190,8 @@ module.exports = {
             ctx.body = { enabled: false, error: 'rateLimiter non disponibile' };
             return;
           }
-          // enabled = servizio attivo (necessario per validare/salvare)
+          // enabled = servizio attivo. Spento dalla propria configurazione si può comunque
+          // salvarla: è l'unico modo di riaccenderlo da queste pagine.
           ctx.body = { enabled: !!getRateLimiter(), content: config.read('rules').content };
         },
       },
@@ -201,9 +202,9 @@ module.exports = {
         path: '/validate-rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          if (!getRateLimiter()) {
+          if (!serviceConfig()) {
             ctx.status = 409;
-            ctx.body = { valid: false, errors: ['rateLimiter disattivato'], warnings: [] };
+            ctx.body = { valid: false, errors: ['rateLimiter non disponibile'], warnings: [] };
             return;
           }
           const content = editorText(ctx);
@@ -218,9 +219,9 @@ module.exports = {
         path: '/rules',
         access: pluginAccess,
         handler: async (ctx) => {
-          if (!getRateLimiter()) {
+          if (!serviceConfig()) {
             ctx.status = 409;
-            ctx.body = { success: false, error: 'rateLimiter disattivato' };
+            ctx.body = { success: false, error: 'rateLimiter non disponibile' };
             return;
           }
           sendSaveResult(ctx, await serviceConfig().save('rules', editorText(ctx), { maxBackups }));
@@ -239,7 +240,8 @@ module.exports = {
             ctx.body = { enabled: false, error: 'rateLimiter non disponibile' };
             return;
           }
-          // enabled = servizio attivo (necessario per validare/salvare)
+          // enabled = servizio attivo. Spento dalla propria configurazione si può comunque
+          // salvarla: è l'unico modo di riaccenderlo da queste pagine.
           ctx.body = { enabled: !!getRateLimiter(), content: config.read('config').content || '{}' };
         },
       },
@@ -250,9 +252,9 @@ module.exports = {
         path: '/validate-config',
         access: pluginAccess,
         handler: async (ctx) => {
-          if (!getRateLimiter()) {
+          if (!serviceConfig()) {
             ctx.status = 409;
-            ctx.body = { valid: false, errors: ['rateLimiter disattivato'], warnings: [] };
+            ctx.body = { valid: false, errors: ['rateLimiter non disponibile'], warnings: [] };
             return;
           }
           const content = editorText(ctx);
@@ -267,9 +269,9 @@ module.exports = {
         path: '/config',
         access: pluginAccess,
         handler: async (ctx) => {
-          if (!getRateLimiter()) {
+          if (!serviceConfig()) {
             ctx.status = 409;
-            ctx.body = { success: false, error: 'rateLimiter disattivato' };
+            ctx.body = { success: false, error: 'rateLimiter non disponibile' };
             return;
           }
           sendSaveResult(ctx, await serviceConfig().save('config', editorText(ctx), { maxBackups }));

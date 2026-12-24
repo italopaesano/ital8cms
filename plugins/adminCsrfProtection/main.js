@@ -154,7 +154,8 @@ module.exports = {
             ctx.body = { enabled: false, error: 'csrfProtection non disponibile' };
             return;
           }
-          // enabled = servizio attivo (necessario per validare/salvare)
+          // enabled = servizio attivo. Spento dalla propria configurazione si può comunque
+          // salvarla: è l'unico modo di riaccenderlo da questa pagina.
           ctx.body = { enabled: !!getCsrf(), content: config.read('config').content || '{}' };
         },
       },
@@ -165,9 +166,9 @@ module.exports = {
         path: '/validate-config',
         access: pluginAccess,
         handler: async (ctx) => {
-          if (!getCsrf()) {
+          if (!serviceConfig()) {
             ctx.status = 409;
-            ctx.body = { valid: false, errors: ['csrfProtection disattivato'], warnings: [] };
+            ctx.body = { valid: false, errors: ['csrfProtection non disponibile'], warnings: [] };
             return;
           }
           const content = editorText(ctx);
@@ -182,9 +183,9 @@ module.exports = {
         path: '/config',
         access: pluginAccess,
         handler: async (ctx) => {
-          if (!getCsrf()) {
+          if (!serviceConfig()) {
             ctx.status = 409;
-            ctx.body = { success: false, error: 'csrfProtection disattivato' };
+            ctx.body = { success: false, error: 'csrfProtection non disponibile' };
             return;
           }
           sendSaveResult(ctx, await serviceConfig().save('config', editorText(ctx), { maxBackups }));

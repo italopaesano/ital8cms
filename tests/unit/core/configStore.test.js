@@ -57,9 +57,9 @@ describe('read', () => {
     expect(store.read('config')).toMatchObject({ ok: true, data: { limit: 5 }, content: '{\n  "limit": 5\n}' });
   });
 
-  test('a file that does not parse is still readable as text', () => {
-    fs.writeFileSync(file('rules.json5'), '{ rotto');
-    expect(store.read('rules')).toMatchObject({ ok: true, content: '{ rotto', data: undefined });
+  test('a file that does not parse is still readable as text, and says where it is broken', () => {
+    fs.writeFileSync(file('rules.json5'), '{\n  rotto');
+    expect(store.read('rules')).toMatchObject({ ok: true, content: '{\n  rotto', data: undefined, error: expect.stringMatching(/^rules\.json5: .*2:\d+/) });
   });
 
   test('a missing file is an answer, not an exception', () => {
@@ -69,7 +69,7 @@ describe('read', () => {
 
   test('a key of a file that does not parse cannot be read', () => {
     fs.writeFileSync(file('pluginConfig.json5'), '{ rotto');
-    expect(store.read('config')).toMatchObject({ ok: false, content: '', error: expect.any(String) });
+    expect(store.read('config')).toMatchObject({ ok: false, content: '', error: expect.stringMatching(/^pluginConfig\.json5: .*1:\d+/) });
   });
 
   test('a key that is not there reads as empty', () => {

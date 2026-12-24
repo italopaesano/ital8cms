@@ -770,7 +770,7 @@ module.exports = {
             ok: true,
             saved: true,
             ruleCount: result.reloaded,
-            warnings: check.warnings,
+            warnings: result.warnings,
             backup: result.backup,
             backupError: result.backupError,
           };

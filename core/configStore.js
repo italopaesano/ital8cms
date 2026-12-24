@@ -74,10 +74,11 @@ function createConfigStore({ getFolder, entries }) {
 
   /**
    * @param {string} name
-   * @returns {{ok: true, content: string, data: any, mtime: string}|{ok: false, content: '', error: string, mtime: null}}
+   * @returns {{ok: true, content: string, data: any, mtime: string, error?: string}|{ok: false, content: '', error: string, mtime: null}}
    *   `content` is the text of the file, or of the key alone; `data` is the parsed
-   *   value. A file that exists but does not parse is still readable as text: it is
-   *   the case in which the admin needs the editor most.
+   *   value. A file that exists but does not parse is still readable as text — it is
+   *   the case in which the admin needs the editor most — and `error` says where it is
+   *   broken.
    */
   function read(name) {
     const entry = entryOf(name);
@@ -86,14 +87,16 @@ function createConfigStore({ getFolder, entries }) {
       const text = fs.readFileSync(filePath, 'utf8');
       const mtime = mtimeOf(filePath);
       if (!entry.key) {
-        let data;
-        try { data = JSON5.parse(text); } catch (_) { data = undefined; }
-        return { ok: true, content: text, data, mtime };
+        try {
+          return { ok: true, content: text, data: JSON5.parse(text), mtime };
+        } catch (err) {
+          return { ok: true, content: text, data: undefined, mtime, error: `${entry.file}: ${err.message}` };
+        }
       }
       const value = JSON5.parse(text)[entry.key];
       return { ok: true, content: JSON.stringify(value === undefined ? {} : value, null, 2), data: value, mtime };
     } catch (err) {
-      return { ok: false, content: '', error: err.message, mtime: null };
+      return { ok: false, content: '', error: `${entry.file}: ${err.message}`, mtime: null };
     }
   }
 
@@ -144,8 +147,10 @@ function createConfigStore({ getFolder, entries }) {
       return { ok: false, status: 'invalid', errors: verdict.errors || [], warnings: verdict.warnings || [] };
     }
 
-    // Fail-soft and declared: refusing an urgent fix because the broken version cannot
-    // be archived would be the worst of the two.
+    // Fail-soft, and said to whoever saves: refusing an urgent fix because the broken
+    // version cannot be archived would be the worst of the two, but the safety net is
+    // missing and nobody else would tell.
+    const warnings = [...(verdict.warnings || [])];
     let backup = null;
     let backupError = null;
     try {
@@ -153,6 +158,7 @@ function createConfigStore({ getFolder, entries }) {
         Number.isFinite(maxBackups) && maxBackups > 0 ? maxBackups : DEFAULT_MAX_BACKUPS);
     } catch (err) {
       backupError = err.message;
+      warnings.push(`Copia di sicurezza non riuscita, la versione precedente non è recuperabile: ${err.message}`);
     }
 
     let droppedComments = [];
@@ -165,7 +171,7 @@ function createConfigStore({ getFolder, entries }) {
       return { ok: false, status: 'write-failed', error: `Scrittura fallita: ${err.message}` };
     }
 
-    return { ok: true, status: 'saved', warnings: verdict.warnings || [], droppedComments, reloaded, backup, backupError, mtime: mtimeOf(filePath) };
+    return { ok: true, status: 'saved', warnings, droppedComments, reloaded, backup, backupError, mtime: mtimeOf(filePath) };
   }
 
   /**

@@ -93,6 +93,24 @@ describe('safeConfigWrite — backup + retention', () => {
     expect(baks.some((b) => b.includes('2026-06-02'))).toBe(false);
   });
 
+  test('due copie nello stesso millisecondo: la prima, cioè l\'originale, resta', () => {
+    const file = path.join(dir, 'regole.json5');
+    const backups = path.join(dir, 'backups');
+    jest.useFakeTimers({ now: new Date('2026-12-24T01:00:00.123Z') });
+    try {
+      const copie = ['originale', 'seconda', 'terza'].map((contenuto) => {
+        fs.writeFileSync(file, contenuto);
+        return backup(file, backups, 10);
+      });
+      expect(new Set(copie).size).toBe(3);
+      // In ordine alfabetico sono anche in ordine di tempo: la rotazione toglie le più vecchie.
+      expect(fs.readdirSync(backups).sort().map((f) => fs.readFileSync(path.join(backups, f), 'utf8'))).toEqual(['originale', 'seconda', 'terza']);
+      fs.writeFileSync(file, 'quarta');
+      backup(file, backups, 3);
+      expect(fs.readdirSync(backups).sort().map((f) => fs.readFileSync(path.join(backups, f), 'utf8'))).toEqual(['seconda', 'terza', 'quarta']);
+    } finally { jest.useRealTimers(); }
+  });
+
   test('la retention conta per file base, non globalmente', () => {
     const uno = path.join(dir, 'unoConfig.json5');
     const due = path.join(dir, 'dueConfig.json5');

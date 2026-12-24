@@ -56,7 +56,11 @@ function backup(filePath, backupDir, maxBackups = 10) {
   fs.mkdirSync(backupDir, { recursive: true });
   const base = path.basename(filePath);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const copy = `${base}.${stamp}.bak`;
+  // Due salvataggi nello stesso millisecondo: senza un suffisso la seconda copia
+  // sostituirebbe la prima, cioè proprio l'originale. `_` ordina dopo il punto, quindi
+  // la rotazione qui sotto continua a togliere le più vecchie.
+  let copy = `${base}.${stamp}.bak`;
+  for (let n = 1; fs.existsSync(path.join(backupDir, copy)); n += 1) copy = `${base}.${stamp}_${n}.bak`;
   fs.copyFileSync(filePath, path.join(backupDir, copy));
 
   // Retention: tieni solo gli ultimi maxBackups per questo file base

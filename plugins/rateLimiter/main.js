@@ -59,6 +59,7 @@ const zoneMap = resolvePathZones(ital8Conf);
 let dataFolder = null;   // where the live files are (core/pluginDataFolder.js)
 let custom = null; // pluginConfig.custom
 let cachedRules = null; // Map<string, object> ruleName → override
+let lastReadRules = new Map(); // the last ones that could be read
 let engine = null;
 let stateStore = null;
 let attemptLog = null;
@@ -81,11 +82,14 @@ function loadRules() {
         map.set(rule.name, rule);
       }
     }
+    lastReadRules = map;
   } catch (err) {
-    logger.warn(LOG_PREFIX, `Lettura protectedRoutes.json5 fallita: ${err.message}`);
+    // Un file illeggibile non spegne le regole in vigore: basterebbe un errore di
+    // sintassi e un salvataggio delle impostazioni, che azzera la cache.
+    logger.warn(LOG_PREFIX, `Lettura protectedRoutes.json5 fallita, restano le regole di prima: ${err.message}`);
   }
-  cachedRules = map;
-  return map;
+  cachedRules = lastReadRules;
+  return cachedRules;
 }
 
 /** Risolve la policy effettiva per una regola: default + override. */

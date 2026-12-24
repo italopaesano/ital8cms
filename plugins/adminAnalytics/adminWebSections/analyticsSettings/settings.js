@@ -310,7 +310,7 @@ async function saveTab(tabId) {
     const res  = await fetch(`/${apiPrefix}/adminAnalytics/save-settings`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(tabData),
+      body:    JSON.stringify({ data: tabData }),
     });
     const body = await res.json();
 

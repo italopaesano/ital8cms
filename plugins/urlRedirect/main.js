@@ -44,11 +44,14 @@ let hitCounter = null;
  * Loads and validates redirect rules from redirectMap.json5.
  * In debug mode, re-reads from disk on every call.
  * In production mode, uses cached rules after first load.
+ * A file that cannot be read never drops the rules in force.
  *
+ * @param {object} [options]
+ * @param {boolean} [options.fresh] - re-read the file even if there are cached rules
  * @returns {Array} Array of validated redirect rules
  */
-function loadRules() {
-  if (!isDebugMode && cachedRules !== null) {
+function loadRules({ fresh = false } = {}) {
+  if (!isDebugMode && !fresh && cachedRules !== null) {
     return cachedRules;
   }
 
@@ -98,8 +101,7 @@ function countRuleTypes(rules) {
 }
 
 function reloadRules() {
-  cachedRules = null;
-  return loadRules().length;
+  return loadRules({ fresh: true }).length;
 }
 
 // ⚠ ASINCRONA dalla fase 2 (v3.71.0): il flush finale del contatore passa
@@ -108,7 +110,9 @@ function reloadRules() {
 async function reloadConfig() {
   const fresh = loadJson5(path.join(dataFolder, 'pluginConfig.json5'));
   pluginConfig = fresh.custom;
-  cachedRules = null;
+  // The rules depend on the settings too (which patterns are active, which targets are
+  // allowed): at once, before the first await, so no request meets one without the other.
+  const rules = loadRules({ fresh: true });
 
   // Always rebuild against the fresh config, instead of only reacting
   // to enableHitCounter flipping true/false. The old code left an
@@ -132,7 +136,7 @@ async function reloadConfig() {
     hitCounter.init();
   }
 
-  return { ruleCount: loadRules().length, hitCounter: !!hitCounter };
+  return { ruleCount: rules.length, hitCounter: !!hitCounter };
 }
 
 /**

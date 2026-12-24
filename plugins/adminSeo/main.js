@@ -125,7 +125,7 @@ module.exports = {
           const rules = serviceConfig().read('pageRules');
           if (!rules.ok || rules.data === undefined) {
             ctx.status = 500;
-            ctx.body = { success: false, error: rules.error || 'seoPages.json5 is not valid JSON5' };
+            ctx.body = { success: false, error: rules.error };
             return;
           }
           ctx.body = { success: true, data: rules.data, raw: rules.content };

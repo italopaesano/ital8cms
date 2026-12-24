@@ -23,6 +23,7 @@
  * elencarli.
  */
 
+const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -57,6 +58,13 @@ describe('ogni backups/.gitkeep committato ha il contenuto ignorato', () => {
   test.each(guardiani)('%s: una scrittura dentro la stessa cartella è ignorata', (guardiano) => {
     const sonda = path.join(path.dirname(guardiano), 'probe.bak');
     expect(isIgnorato(sonda)).toBe(true);
+  });
+
+  // Con o senza .gitkeep: dentro ci sono configurazioni vere, sali e chiavi compresi.
+  test('la cartella backups/ di ogni plugin è ignorata', () => {
+    const plugin = fs.readdirSync(path.join(PROJECT_ROOT, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    expect(plugin.length).toBeGreaterThan(20);
+    expect(plugin.filter((nome) => !isIgnorato(`plugins/${nome}/backups/pluginConfig.json5.x.bak`))).toEqual([]);
   });
 
   test('il guardiano stesso NON è ignorato — altrimenti git non lo avrebbe tracciato', () => {

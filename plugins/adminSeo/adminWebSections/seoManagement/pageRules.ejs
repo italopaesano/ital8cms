@@ -366,11 +366,10 @@
     }
 
     function showSuccessMessage(text) {
-      messagesEl.innerHTML = '';
       const div = document.createElement('div');
       div.className = 'message-item message-success';
       div.textContent = text;
-      messagesEl.appendChild(div);
+      messagesEl.prepend(div);
     }
 
     function clearMessages() { messagesEl.innerHTML = ''; }
@@ -530,7 +529,9 @@
         }
         savedContent = content;
         updateDirtyIndicator();                 // Fase 4: torna btn-primary
-        showSuccessMessage(i18n.saved);         // Fase 2: solo editorMessages
+        // Fase 2: solo editorMessages. Prima gli avvisi: showMessages svuota l'area.
+        showMessages([], result.warnings);
+        showSuccessMessage(i18n.saved);
         populateDiff(beforeContent, content);
         return true;
       } catch (err) {

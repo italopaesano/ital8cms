@@ -44,6 +44,10 @@ themes/*/node_modules/
 !/plugins/sentinel/decoys/data/.gitkeep
 /plugins/admin/themeInstallLog.json5
 /plugins/admin/pluginInstallLog.json5
+# Coda, registro e posta di prova di mailer: indirizzi e testi delle mail vere
+/plugins/mailer/mailerQueue.json5
+/plugins/mailer/mailerLog.json5
+/plugins/mailer/mailerFakeOutbox.json5
 
 # Config-lifecycle (docs/decisions/config-lifecycle.it.md): config "vivi"
 # materializzati dai rispettivi *.default.json5 al boot (materializeMissingConfigs).
@@ -56,16 +60,13 @@ themes/*/node_modules/
 /plugins/adminAccessControl/accessControl.json5
 /plugins/rateLimiter/protectedRoutes.json5
 /plugins/sentinel/sentinelRules.json5
-# adminBootstrapNavbar committa il .gitkeep della sua cartella backups/ (gli
-# altri due sotto non lo fanno: core/safeConfigWrite.js la crea da sé al primo
-# backup, quindi per loro un .gitkeep sarebbe solo decorativo). Un `backups/`
-# secco ignorerebbe anche IL .gitkeep stesso — git non scende in una cartella
-# esclusa nemmeno per onorare un `!` più sotto — quindi qui ci vuole la stessa
-# forma di /www/* + !/www/.gitkeep: ignora il CONTENUTO, non la cartella.
-/plugins/adminBootstrapNavbar/backups/*
-!/plugins/adminBootstrapNavbar/backups/.gitkeep
-/plugins/adminSentinel/backups/
-/plugins/adminUrlRedirect/backups/
+# Le copie di sicurezza di QUALSIASI plugin: contengono configurazioni vere, e un
+# elenco di nomi dimentica sempre qualcuno (ne mancavano quattro). Un `backups/` secco
+# ignorerebbe anche il .gitkeep di chi lo committa — git non scende in una cartella
+# esclusa nemmeno per onorare un `!` più sotto — quindi ci vuole la stessa forma di
+# /www/* + !/www/.gitkeep: ignora il CONTENUTO, non la cartella.
+/plugins/*/backups/*
+!/plugins/*/backups/.gitkeep
 /plugins/adminUsers/userAccount.json5
 /plugins/adminUsers/userRole.json5
 

@@ -383,7 +383,12 @@ module.exports = {
         access: adminAccess,
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx, { valid: false, errors: ['Analytics plugin not available'], warnings: [] })) return;
-          const { data } = ctx.request.body;
+          // The form sends the fields (`data`), the JSON5 editor the whole file (`content`).
+          const { data, content } = ctx.request.body;
+          if (typeof content === 'string') {
+            ctx.body = serviceConfig().validate('descriptor', content);
+            return;
+          }
           if (!data || typeof data !== 'object') {
             ctx.body = { valid: false, errors: ['Request body must contain a "data" object'], warnings: [] };
             return;

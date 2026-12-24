@@ -168,10 +168,15 @@ module.exports = {
   // METODI PRIVATI
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-  /** Rilegge impostazioni e regole dai file: dopo un salvataggio valgono subito. */
-  _reload() {
+  // Dopo un salvataggio vale subito il file salvato, e SOLO quello. Rileggerli entrambi
+  // spegneva tutte le regole per pagina — `noindex` compresi — salvando il nome del sito
+  // mentre seoPages.json5 aveva un errore di sintassi, e il pannello diceva « salvato ».
+  _reloadConfig() {
     this.config = loadJson5(path.join(getPluginDataFolder(this.pathPluginFolder), 'pluginConfig.json5')).custom;
-    this.seoPages = this._loadSeoPages();
+  },
+
+  _reloadPageRules() {
+    this.seoPages = loadJson5(this.seoPagesPath);
   },
 
   /**
@@ -283,7 +288,7 @@ module.exports = {
 module.exports.configStore = createConfigStore({
   getFolder: () => getPluginDataFolder(module.exports.pathPluginFolder),
   entries: {
-    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateGlobalSettings, afterSave: () => module.exports._reload() },
-    pageRules: { file: 'seoPages.json5', validate: validatePageRules, afterSave: () => module.exports._reload() },
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateGlobalSettings, afterSave: () => module.exports._reloadConfig() },
+    pageRules: { file: 'seoPages.json5', validate: validatePageRules, afterSave: () => module.exports._reloadPageRules() },
   },
 });
