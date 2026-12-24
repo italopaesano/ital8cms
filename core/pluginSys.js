@@ -558,6 +558,16 @@ class pluginSys{
     // ── BOX [WEIGHT]: i pesi che le dipendenze hanno reso impossibili ─────────
     this.#printWeightInversions(weightInversions);
 
+    // ── Plugins that still keep their files among their code ─────────────────
+    // They work, and until 1.0 nothing changes for them; from 1.0 they are not loaded
+    // (docs/decisions/plugin-data-folder.it.md, rules 9 and 13). Said here, once, to
+    // whoever can ask the author for a new version.
+    const inTheOldWay = [...this.#activePlugins.keys()].filter((name) => !getPluginDataFolder.usesDataFolder(path.join(baseDir, name)));
+    if (inTheOldWay.length > 0) {
+      logger.warn('pluginSys', `non seguono ancora lo standard /data/<plugin>/ (usesDataFolder in pluginDescription.json5): ${inTheOldWay.join(', ')}. `
+        + 'Funzionano come prima, ma dalla versione 1.0 non verranno caricati');
+    }
+
     // ── BOX DI RIEPILOGO degli stati non-installed ───────────────────────────
     this.#printPluginSummary();
 

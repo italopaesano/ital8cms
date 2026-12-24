@@ -2,6 +2,7 @@
 {
         "name": "adminUsers",
         "version": "1.0.0",
+        "usesDataFolder": true,
         "description": "Plugin di amministrazione utenti, ruoli e autenticazione con koa-session",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",

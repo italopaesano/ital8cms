@@ -246,6 +246,13 @@ describe('plugin data census', () => {
     expect(LIVE_NAMES).toEqual(expect.arrayContaining(['pluginConfig.json5', 'userAccount.json5', 'seoPages.json5']));
   });
 
+  test('every plugin of the project follows the standard', () => {
+    const { usesDataFolder } = require('../../../core/pluginDataFolder');
+    judge('Plugins that keep their files among their code:', pluginNames.filter((name) => !usesDataFolder(path.join(PLUGINS, name))).map((name) => ({ rel: name })), {},
+      'Add "usesDataFolder": true to their pluginDescription.json5, and ask the core where\n'
+      + 'their files are (core/pluginDataFolder.js).');
+  });
+
   test('a live file is named only beside the folder given by the core', () => {
     judge('Live files reached without asking the core where they are:', liveFilesNamedElsewhere(), PATH_EXEMPTIONS,
       'Write path.join(getPluginDataFolder(pathPluginFolder), \'file.json5\') on the spot.\n'

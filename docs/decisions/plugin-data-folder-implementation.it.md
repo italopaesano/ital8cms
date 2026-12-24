@@ -405,7 +405,7 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea; i 7 rilievi della rilettura sono corretti in `il censimento guardava i nomi delle variabili` |
 | 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; gli 8 rilievi della rilettura sono corretti in `salvare il nome del sito poteva riaprire una pagina riservata` |
 | 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 29 mutazioni rosse; gli 8 rilievi della rilettura, 3 dei quali perdevano dati, sono corretti in `lo spostamento poteva cancellare l'unica copia` |
-| 5 | in corso | un commit per gruppo | col flag 23 plugin su 27; mancano `adminUsers`, `adminAccessControl`, `adminBootstrapNavbar`, `bootstrapNavbar`, che aspettano le correzioni alla fase 4 |
+| 5 | chiusa | un commit per gruppo, l'ultimo è `gli utenti e le navbar tengono i loro file in /data` | tutti i 27 plugin col flag; provati aggiornando l'installazione di riferimento, da zero, e col browser |
 | 6-10 | non iniziata | — | |
 
 ---
