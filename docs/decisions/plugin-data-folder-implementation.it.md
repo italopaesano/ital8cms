@@ -414,7 +414,8 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 6 | chiusa | `tornare a una versione vecchia riporta indietro i file` | andata e ritorno: 77 file, stessi hash; provati `npm run update -- --tag` e `npm run restore`. `getWritablePaths()` resta com'era (vedi §6) |
 | 7 | chiusa | `la documentazione indica i file in /data` | un documento che indica il vecchio posto fa fallire il censimento; `CHANGELOG.md` e `TODO.md` si scrivono una volta sola, chiudendo la 8 |
 | 8 | chiusa | `togliere un plugin: uninstall conserva i dati, purge no` | 36 mutazioni rosse; `purge` provato anche su PostgreSQL 14 e MariaDB 11.8 veri |
-| 9-10 | non iniziata | — | |
+| 9 | chiusa | `dopo un ripristino, npm run update non partiva più` | clone mai avviato: jest 6643 superati e 7 saltati, Playwright 118 e 18 (1 saltato ciascuno); aggiornamento vero avanti, indietro e avanti, backup e ripristino: 61 file spostati, tre utenti che entrano a ogni passo; CI verde su Node 24 e 26 |
+| 10 | in corso | — | due revisori: uno sul codice, uno su test e documenti |
 
 ---
 
