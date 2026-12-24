@@ -83,6 +83,15 @@ function copyEntry(src, dest, filter) {
   }
 }
 
+/** I file che appartengono alla versione installata, così come git li conosce. Senza git, nessuno. */
+function officialFiles(projectRoot) {
+  const git = (...args) => execFileSync('git', args, { cwd: projectRoot, encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
+  try {
+    const changed = new Set(git('diff', '--name-only', '-z', 'HEAD'));
+    return git('ls-files', '-z').filter((file) => !changed.has(file));
+  } catch (_) { return []; }
+}
+
 /**
  * Filtro profondo per fs.cpSync: esclude node_modules (ovunque), *.sock e .tmp a
  * qualsiasi profondità. (backups/ e .git top-level sono gestiti a monte, saltando
@@ -258,6 +267,9 @@ function pruneBackups(projectRoot, keep) {
  * `/data/<plugin>/`, o viceversa. Ripristinare li lascerebbe nei due posti, di due momenti
  * diversi, e il CMS non partirebbe: quelli di adesso vengono messi da parte.
  *
+ * E una seconda: il codice che la versione dello snapshot non ha. Non è di chi usa il sito, sta
+ * in git, e lasciandolo `npm run update` si rifiuterebbe di riscriverlo.
+ *
  * @param {string} projectRoot
  * @param {string} name
  * @returns {Promise<{name:string, restored:string[], setAside:string[], manifest:(object|null)}>}
@@ -296,12 +308,18 @@ async function restoreBackup(projectRoot, name) {
     return true;
   };
 
+  const hasGit = fs.existsSync(path.join(treeDir, '.git'));
+  const before = hasGit ? officialFiles(projectRoot) : [];
+
   const restored = [];
   for (const ent of fs.readdirSync(treeDir, { withFileTypes: true })) {
     if (LOCKS.has(ent.name)) continue;
     copyEntry(path.join(treeDir, ent.name), path.join(projectRoot, ent.name), replace);
     restored.push(ent.name);
   }
+
+  const now = new Set(before.length > 0 ? officialFiles(projectRoot) : []);
+  if (now.size > 0) for (const file of before) if (!now.has(file) && !fs.lstatSync(path.join(treeDir, file), { throwIfNoEntry: false })) fs.rmSync(path.join(projectRoot, file), { force: true });
   return { name, restored, setAside, manifest: found.manifest };
 }
 

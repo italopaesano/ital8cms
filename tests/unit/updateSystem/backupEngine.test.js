@@ -1,6 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const backupEngine = require('../../../scripts/lib/backupEngine');
 
 let root;
@@ -122,6 +123,29 @@ describe('backupEngine', () => {
     expect(fs.readlinkSync(path.join(b.dir, 'tree', 'sub', 'link.txt'))).toBe('../file.txt');
     await backupEngine.restoreBackup(root, b.name);
     expect(fs.readlinkSync(path.join(root, 'sub', 'link.txt'))).toBe('../file.txt');
+  });
+
+  test('the code of a newer version goes with it, or git would refuse the next update; what is not code stays', async () => {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    git('init', '-q');
+    git('add', 'file.txt', 'sub');
+    git('commit', '-qm', 'old');
+    git('tag', 'old');
+    const b = backupEngine.createBackup(root);
+    for (const name of ['new.js', 'changed.js']) fs.writeFileSync(path.join(root, name), 'official');
+    git('add', 'new.js', 'changed.js');
+    git('commit', '-qm', 'new');
+    git('tag', 'new');
+    const forward = git('rev-parse', 'HEAD').trim();
+    fs.writeFileSync(path.join(root, 'changed.js'), 'by hand');
+    fs.writeFileSync(path.join(root, 'mine.txt'), 'mine');
+
+    await backupEngine.restoreBackup(root, b.name);
+
+    expect(['new.js', 'changed.js', 'mine.txt'].map((f) => fs.existsSync(path.join(root, f)))).toEqual([false, true, true]);
+    fs.rmSync(path.join(root, 'changed.js'));
+    git('checkout', '-q', forward); // nothing in the way
+    expect(fs.readFileSync(path.join(root, 'new.js'), 'utf8')).toBe('official');
   });
 
   test('the locks of who is at work now are not in it, and do not come back', async () => {

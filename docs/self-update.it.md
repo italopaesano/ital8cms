@@ -136,6 +136,8 @@ nello snapshot: sono la parte che conta preservare.
   `/data`** e l'installazione di dopo (o viceversa), i file dei plugin di adesso vengono
   **messi da parte** in `/data/_relocation/`. Restando, ce ne sarebbero due versioni, di due
   momenti diversi, e il CMS non partirebbe.
+  Se poi lo snapshot è di un'altra versione, il codice che quella versione non aveva viene
+  tolto: sta in git, e lasciato lì bloccherebbe il prossimo `npm run update`.
 - **`/data`, o la cartella di un plugin al suo interno, può essere un collegamento a un
   altro disco:** lo snapshot copia ciò che contiene, e il ripristino lo rimette lì. Un
   collegamento più in profondità resta un collegamento: ciò a cui porta non è nella copia.
