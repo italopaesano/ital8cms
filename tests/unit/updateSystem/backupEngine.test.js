@@ -49,6 +49,15 @@ describe('backupEngine', () => {
     expect(fs.readFileSync(path.join(root, 'file.txt'), 'utf8')).toBe('v1');
   });
 
+  // One is tracked by git: rewritten, it would look changed and block `npm run update`.
+  test('a relative link comes back as it was, not with the path of this folder', async () => {
+    fs.symlinkSync('../file.txt', path.join(root, 'sub', 'link.txt'));
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    expect(fs.readlinkSync(path.join(b.dir, 'tree', 'sub', 'link.txt'))).toBe('../file.txt');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readlinkSync(path.join(root, 'sub', 'link.txt'))).toBe('../file.txt');
+  });
+
   // git keeps its packs read-only, and .git is the first folder to be restored: on a cloned
   // installation the restore had never worked.
   test('a read-only file does not stop the restore half way', async () => {

@@ -62,6 +62,11 @@ function readGitSha(projectRoot) {
   } catch (_) { return null; }
 }
 
+// `verbatimSymlinks`: senza, cpSync riscrive ogni collegamento relativo con il percorso
+// assoluto di QUESTA cartella. Ripristinando, `themes/SKILL.md` — l'unico tracciato da git —
+// risultava modificato, e da lì `npm run update` si rifiutava di partire.
+const AS_THEY_ARE = { recursive: true, force: true, verbatimSymlinks: true };
+
 /**
  * Filtro profondo per fs.cpSync: esclude node_modules (ovunque), *.sock e .tmp a
  * qualsiasi profondità. (backups/ e .git top-level sono gestiti a monte, saltando
@@ -125,7 +130,7 @@ function createBackup(projectRoot, opts = {}) {
     if (isExcludedTopLevel(name2, { withNodeModules, includeGit })) continue;
     const src = path.join(projectRoot, name2);
     const dest = path.join(treeDir, name2);
-    fs.cpSync(src, dest, { recursive: true, force: true, filter: deepFilter });
+    fs.cpSync(src, dest, { ...AS_THEY_ARE, filter: deepFilter });
     fileCount++;
   }
 
@@ -258,7 +263,7 @@ async function restoreBackup(projectRoot, name) {
   for (const ent of fs.readdirSync(treeDir, { withFileTypes: true })) {
     const src = path.join(treeDir, ent.name);
     const dest = path.join(projectRoot, ent.name);
-    fs.cpSync(src, dest, { recursive: true, force: true, filter: replace });
+    fs.cpSync(src, dest, { ...AS_THEY_ARE, filter: replace });
     restored.push(ent.name);
   }
   return { name, restored, setAside, manifest: found.manifest };
