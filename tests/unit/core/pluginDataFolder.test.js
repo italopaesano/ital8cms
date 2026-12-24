@@ -61,6 +61,13 @@ describe('getPluginDataFolder — the table', () => {
     expect(getPluginDataFolder(pluginFolder)).toBe(dataFolder);
   });
 
+  test('a third-party plugin without pluginConfig.default.json5 → its descriptor counts all the same', () => {
+    fs.rmSync(path.join(pluginFolder, 'pluginConfig.default.json5'));
+    describePlugin({ usesDataFolder: true });
+    write(path.join(pluginFolder, 'pluginConfig.json5'), {});
+    expect(getPluginDataFolder(pluginFolder)).toBe(pluginFolder);
+  });
+
   test('flag, no descriptor anywhere but other live configs in the old place → not moved yet', () => {
     describePlugin({ usesDataFolder: true });
     write(path.join(pluginFolder, 'accounts.json5'), { users: { real: {} } });

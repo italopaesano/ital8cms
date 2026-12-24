@@ -83,7 +83,7 @@ file giusti senza doverli spostare; e che **solo il boot sposta**.
 | **D3** | Dove stanno `uninstall` e `purge`? | Solo da terminale, a CMS fermo | un plugin caricato in memoria non si toglie in modo pulito |
 | **D4** | Il plugin `admin` modifica il `pluginConfig` di tutti | Eccezione alla regola 5, da aggiungere allo standard | è il suo mestiere: attivare e configurare plugin |
 | **D5** | Lo stesso file esiste nei due posti (regola 11) | Vedi sotto | senza, tornare indietro e riaggiornare bloccherebbe il CMS |
-| **D6** | `dataPath` punta a una cartella scelta dall'utente | Si spostano solo i file con i nomi che il plugin riconosce | quella cartella può contenere altro |
+| **D6** | `dataPath` punta a una cartella scelta dall'utente | Si spostano solo i file con i nomi che il plugin riconosce; se è fuori dal progetto si **copiano** | quella cartella può contenere altro, e questa può essere una copia del sito vero |
 | **D7** | `npm run update -- --tag <versione vecchia>` | Prima di cambiare versione, i file tornano nel vecchio posto | la versione vecchia non conosce `/data`: ricreerebbe gli account vuoti |
 | **D8** | Lo spostamento non è possibile (permessi, disco pieno) | Non si sposta **nulla**, il CMS parte dal vecchio posto e avvisa a ogni boot | un sito che funziona vale più di uno standard rispettato |
 
@@ -93,9 +93,11 @@ cancellata.
 - *Configurazioni:* si confrontano i valori ignorando `version`, `isInstalled` e
   `schemaVersion`, che il boot scrive da sé. Se sono uguali vale il nuovo. Se una sola
   delle due è rimasta al default, vale l'altra. Se sono diverse ed entrambe modificate,
-  quel plugin si ferma e il messaggio indica il comando per scegliere (N10).
+  quel plugin si ferma e il messaggio indica il comando per scegliere (N10). Una chiave
+  del default che manca è una scelta, a meno che la copia venga da una struttura più
+  vecchia.
 - *Dati* (log, contatori, stato): non hanno un default con cui confrontarsi. Vale il
-  nuovo.
+  nuovo. I file di un database (`.db`, `-wal`, `-shm`) seguono tutti la stessa sorte.
 
 ### Già prese in questo documento (tecniche, reversibili)
 
@@ -402,7 +404,7 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 1 | chiusa | `il core chiede dove sono i file di un plugin` | nessuna verifica esistente modificata; gli 8 rilievi della rilettura sono corretti in `802321c` |
 | 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea; i 7 rilievi della rilettura sono corretti in `il censimento guardava i nomi delle variabili` |
 | 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; gli 8 rilievi della rilettura sono corretti in `salvare il nome del sito poteva riaprire una pagina riservata` |
-| 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 19 mutazioni rosse; la rilettura ha trovato 8 difetti, 3 dei quali perdono dati: correzione in corso |
+| 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 29 mutazioni rosse; gli 8 rilievi della rilettura, 3 dei quali perdevano dati, sono corretti in `lo spostamento poteva cancellare l'unica copia` |
 | 5 | in corso | un commit per gruppo | col flag 23 plugin su 27; mancano `adminUsers`, `adminAccessControl`, `adminBootstrapNavbar`, `bootstrapNavbar`, che aspettano le correzioni alla fase 4 |
 | 6-10 | non iniziata | — | |
 

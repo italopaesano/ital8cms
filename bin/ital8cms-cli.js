@@ -190,6 +190,12 @@ program
   .option('-y, --yes', 'skip the confirmation prompt')
   .action(async (target, cmdOpts) => doMigrate(target, cmdOpts));
 
+program
+  .command('relocate <plugin>')
+  .description('choose which configuration to keep when a plugin has two different ones, in plugins/ and in /data/ (offline)')
+  .requiredOption('--keep <copy>', 'data = the one in /data/<plugin>/, plugin = the one in plugins/<plugin>/')
+  .action(async (plugin, cmdOpts) => doRelocate(plugin, cmdOpts));
+
 program.parseAsync(process.argv).catch((err) => {
   bail('client_error', err.message || String(err));
 });
@@ -765,6 +771,53 @@ function safeSocketPath() {
   } catch (_) {
     return null;
   }
+}
+
+// ── relocate (offline, filesystem) ──────────────────────────────────────────
+// The answer to the [RELOCATE] box « two different copies of its configuration »
+// (core/relocatePluginData.js): the copy that loses is set aside, and the next boot
+// completes the move. A running CMS has already read one of the two, so it must be off.
+
+async function doRelocate(plugin, cmdOpts) {
+  const opts = program.opts();
+  const { keep } = cmdOpts;
+  if (!/^[A-Za-z0-9_-]+$/.test(plugin)) {
+    bail('client_error', `nome plugin non valido: ${JSON.stringify(plugin)} (ammessi lettere, numeri, _ e -)`);
+  }
+  if (keep !== 'data' && keep !== 'plugin') {
+    bail('client_error', `--keep accetta "data" (la copia in /data/${plugin}/) o "plugin" (quella in plugins/${plugin}/), non ${JSON.stringify(keep)}`);
+  }
+
+  const configPath = path.resolve(opts.config || './ital8Config.json5');
+  if (!fs.existsSync(configPath)) {
+    bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
+  }
+  const projectRoot = path.dirname(configPath);
+  if (!fs.existsSync(path.join(projectRoot, 'plugins', plugin))) bail('client_error', `target non trovato: plugins/${plugin}`);
+
+  const { acquireSingleProcessLock, releaseSingleProcessLock } = require('../core/singleProcessLock');
+  const lock = acquireSingleProcessLock({ projectRoot });
+  if (!lock.acquired) bail('client_error', `il CMS è in esecuzione (PID ${lock.heldBy.pid}): fermalo e ripeti il comando`);
+
+  let setAside;
+  try {
+    setAside = await require('../core/relocatePluginData').keepCopies(projectRoot, plugin, keep);
+  } catch (err) {
+    bail('client_error', err.message);
+  } finally {
+    releaseSingleProcessLock({ projectRoot });
+  }
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify({ ok: true, action: 'relocate', plugin, keep, noop: setAside.length === 0, setAside }) + '\n');
+  } else if (setAside.length === 0) {
+    process.stdout.write(`= relocate ${plugin}: non ci sono due copie diverse, niente da scegliere\n`);
+  } else {
+    process.stdout.write(`✓ relocate ${plugin}: si tiene ${keep === 'data' ? `la copia in data/${plugin}/` : `quella in plugins/${plugin}/`}. L'altra è conservata in:\n`);
+    for (const file of setAside) process.stdout.write(`  - ${file}\n`);
+    process.stdout.write('\nℹ il prossimo avvio completa lo spostamento.\n');
+  }
+  process.exit(0);
 }
 
 // ── migrate (offline, filesystem) ───────────────────────────────────────────

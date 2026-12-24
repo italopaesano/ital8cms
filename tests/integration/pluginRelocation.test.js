@@ -9,7 +9,6 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const relocatePluginData = require('../../core/relocatePluginData');
 const {
   LIMITED_USER, TrialClient, copyTrialSite, createTrialSite, expectStarted, listFiles,
   removeTrialSite, setDataFolderFlag, startTrialSite, stopTrialSites, strangersInPlugins, useEverything,
@@ -18,7 +17,7 @@ const {
 const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
 describe('the first boot after the update', () => {
-  let old;           // used without the flag, then updated: the files are still in plugins/
+  let old;           // used without the flag — the files are in plugins/ — then updated
   let filesBefore;   // what the plugins had, path → content
   const copies = [];
 
@@ -57,6 +56,8 @@ describe('the first boot after the update', () => {
     expect((await limited.get('/api/adminUsers/userList')).status).toBe(403);
     return root;
   }
+
+  const cli = (site, ...args) => execFileSync(process.execPath, ['bin/ital8cms-cli.js', ...args], { cwd: site.dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
   test('every file is in /data with its content, the users get in, everything can still be saved', async () => {
     const site = await updated();
@@ -119,14 +120,17 @@ describe('the first boot after the update', () => {
     expect(stopped.exitCode).toBe(1);
     expect(stopped.output()).toMatch(/\[RELOCATE\].*"adminUsers" È FERMO/);
     expect(stopped.output()).toContain('npm run cli -- relocate adminUsers --keep plugin');
-    expect(stopped.output()).toMatch(/\[FATAL\].*adminUsers — due copie diverse/);
+    expect(stopped.output()).toMatch(/\[FATAL\].*adminUsers — i suoi file sono in due posti/);
     expect(fs.readFileSync(path.join(site.dir, 'plugins/adminUsers/userAccount.json5'))).toEqual(filesBefore['plugins/adminUsers/userAccount.json5']);
 
-    await relocatePluginData.keepCopies(site.dir, 'adminUsers', 'plugin');
+    // The command of the message, as it is.
+    expect(cli(site, 'relocate', 'adminUsers', '--keep', 'plugin')).toContain('discarded/data/adminUsers/userAccount.json5');
     const run = await startTrialSite(site);
     expectStarted(run);
     await usersGetIn(site);
+    expect(() => cli(site, 'relocate', 'adminUsers', '--keep', 'data')).toThrow(/il CMS è in esecuzione/);
     await run.stop();
+    expect(cli(site, 'relocate', 'adminUsers', '--keep', 'data')).toContain('niente da scegliere');
   }, 90000);
 
   test('a second instance, started while the files are moving, stops at the lock', async () => {

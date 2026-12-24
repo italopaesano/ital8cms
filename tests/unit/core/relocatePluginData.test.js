@@ -171,9 +171,9 @@ describe('a normal update', () => {
   });
 
   test('a configuration that is a relative link keeps pointing to its file', async () => {
-    const root = oldSite({ 'altrove/utenti.json5': USERS });
+    const root = oldSite({ 'plugins/utenti.json5': USERS }); // `../utenti.json5` means another file from /data
     fs.rmSync(path.join(root, 'plugins/adminUsers/userAccount.json5'));
-    fs.symlinkSync('../../altrove/utenti.json5', path.join(root, 'plugins/adminUsers/userAccount.json5'));
+    fs.symlinkSync('../utenti.json5', path.join(root, 'plugins/adminUsers/userAccount.json5'));
     await relocatePluginData(root);
     expect(text(root, 'data/adminUsers/userAccount.json5')).toBe(USERS);
   });
@@ -244,7 +244,8 @@ describe('interrupted half way', () => {
       const lost = Object.entries(OLD_SITE).filter(([from, [content, to]]) => files[from] !== content && files[to] !== content);
       if (lost.length > 0) throw new Error(`killed after operation ${step}: ${lost.map(([f]) => f).join(', ')} is nowhere`);
 
-      expect((await relocateInAnotherProcess(root, { otherDisk })).code).toBe(0);
+      if (otherDisk) expect((await relocateInAnotherProcess(root, { otherDisk })).code).toBe(0);
+      else expect((await relocatePluginData(root)).failure).toBeNull();
       const now = filesOf(root);
       const wrong = Object.keys({ ...now, ...MOVED_SITE }).filter((f) => now[f] !== MOVED_SITE[f]);
       if (wrong.length > 0) throw new Error(`killed after operation ${step}, then completed: different from a normal run in ${wrong.join(', ')}`);
@@ -394,7 +395,7 @@ describe('the same file in both places (D5)', () => {
     const before = filesOf(root, { archive: true });
 
     const { blocked, moved } = await relocatePluginData(root);
-    expect([...blocked]).toEqual([['adminUsers', [{ plugin: OLD, data: NOW }]]]);
+    expect([...blocked]).toEqual([['adminUsers', { copies: [{ plugin: OLD, data: NOW }], split: [] }]]);
     expect(moved).toBe(0);
     expect(filesOf(root, { archive: true })).toEqual(before);
     expect(said.join('\n')).toMatch(/npm run cli -- relocate adminUsers --keep data/);
@@ -487,6 +488,285 @@ describe('dataPath and SQLitePath (D6, T7)', () => {
     await relocatePluginData(root);
     expect(filesOf(root)).toMatchObject({ 'data/media/dbApi/media.db': 'SQLite', 'data/media/dbApi/media.db-shm': 'shm', 'archivi/foto/gita.jpg': 'non mio' });
   });
+});
+
+// ── Found by an independent reading: each of these lost data, or locked the users out ──
+
+const LIVES_IN_THE_OLD_PLACE = (root, plugin) => getPluginDataFolder(path.join(root, 'plugins', plugin)) === path.join(root, 'plugins', plugin);
+
+/** Makes `fs[name]` fail for the paths that match, as a disk or the system would. */
+function failing(name, matches, code) {
+  const original = fs[name];
+  return jest.spyOn(fs, name).mockImplementation((...args) => {
+    if (matches(...args.map(String))) throw Object.assign(new Error(`${code}: ${args[0]}`), { code });
+    return original(...args);
+  });
+}
+
+/** `/data` on another disk: a rename from one side to the other is refused by the system. */
+const onTwoDisks = (root) => {
+  const inData = (file) => file.startsWith(path.join(root, 'data'));
+  return failing('renameSync', (from, to) => inData(from) !== inData(to), 'EXDEV');
+};
+
+describe('the old place and the new one are the same folder', () => {
+  // `cp` semantics would delete the only copy: equal content, so « already copied ».
+  test('the old data folder is a link to the new one', async () => {
+    const root = oldSite();
+    fs.mkdirSync(path.join(root, 'data/sentinel'), { recursive: true });
+    for (const f of ['sentinel-2026-12-23.jsonl', 'ruleHits.w1.json5']) fs.renameSync(path.join(root, 'plugins/sentinel/data', f), path.join(root, 'data/sentinel', f));
+    fs.rmSync(path.join(root, 'plugins/sentinel/data'), { recursive: true });
+    fs.symlinkSync('../../data/sentinel', path.join(root, 'plugins/sentinel/data'));
+    const { left } = await relocatePluginData(root);
+    expect(left).toEqual([]); // they are in the right place, seen from the wrong door
+    expect(text(root, 'data/sentinel/sentinel-2026-12-23.jsonl')).toBe('{"e":1}\n');
+    expect(text(root, 'data/sentinel/ruleHits.w1.json5')).toBe('{ "hits": 3 }');
+  });
+
+  test('the new folder is a link to the plugin', async () => {
+    const root = oldSite();
+    fs.symlinkSync('../plugins/adminUsers', path.join(root, 'data/adminUsers'));
+    await relocatePluginData(root);
+    expect(text(root, 'data/adminUsers/userAccount.json5')).toBe(USERS);
+  });
+});
+
+describe('the files of a database are one thing', () => {
+  const DB = {
+    'plugins/dbApi/pluginDescription.json5': description('dbApi', true),
+    'plugins/dbApi/pluginConfig.default.json5': '{ "active": 0, "custom": {} }',
+    'plugins/dbApi/pluginConfig.json5': '{ "active": 1, "custom": {} }',
+    'data/dbApi/media/media.db': 'vecchio',
+    'data/dbApi/media/media.db-wal': 'righe del vecchio',
+  };
+
+  test('a different database is already in use: the old -wal is not put beside it', async () => {
+    const root = newRoot({ ...DB, 'data/dbApi/pluginConfig.json5': '{ "active": 1, "custom": {} }', 'data/media/dbApi/media.db': 'nuovo' });
+    const { discarded } = await relocatePluginData(root);
+    expect(fs.readdirSync(path.join(root, 'data/media/dbApi'))).toEqual(['media.db']);
+    expect(text(root, 'data/media/dbApi/media.db')).toBe('nuovo');
+    expect(Object.fromEntries(discarded.filter((f) => f.includes('media.db')).map((f) => [path.basename(f), text(root, f)]))).toEqual({ 'media.db': 'vecchio', 'media.db-wal': 'righe del vecchio' });
+  });
+
+  test('the same database, with dbApi already moved: its old -wal is stale and is set aside', async () => {
+    const root = newRoot({ ...DB, 'data/dbApi/pluginConfig.json5': '{ "active": 1, "custom": {} }', 'data/media/dbApi/media.db': 'vecchio' });
+    await relocatePluginData(root);
+    expect(fs.readdirSync(path.join(root, 'data/media/dbApi'))).toEqual(['media.db']);
+  });
+
+  test('a -wal without its database does not survive beside another one', async () => {
+    const root = newRoot({ ...DB, 'data/media/dbApi/media.db-wal': 'orfano' });
+    await relocatePluginData(root);
+    expect(text(root, 'data/media/dbApi/media.db')).toBe('vecchio');
+    expect(text(root, 'data/media/dbApi/media.db-wal')).toBe('righe del vecchio');
+  });
+});
+
+describe('across two disks', () => {
+  test('whatever original cannot be removed, no copy is left in /data', async () => {
+    let tried = 0;
+    for (let nth = 1; ; nth += 1) {
+      const root = oldSite();
+      const before = filesOf(root);
+      const disks = onTwoDisks(root);
+      let calls = 0;
+      const unlink = failing('unlinkSync', (file) => file.startsWith(path.join(root, 'plugins')) && (calls += 1) === nth, 'EBUSY');
+      const { failure } = await relocatePluginData(root);
+      disks.mockRestore();
+      unlink.mockRestore();
+      if (calls < nth) break;
+      tried += 1;
+      expect({ nth, failure: failure && failure.message.includes('EBUSY'), files: filesOf(root, { archive: true }) }).toEqual({ nth, failure: true, files: before });
+      expect(LIVES_IN_THE_OLD_PLACE(root, 'adminUsers')).toBe(true);
+    }
+    expect(tried).toBeGreaterThan(12);
+  });
+
+  test('a copy interrupted half way does not take the room of the next attempt', async () => {
+    const root = oldSite({ 'data/rateLimiter/logs/attempts.jsonl.relocating': 'x'.repeat(1000) });
+    const partial = path.join(root, 'data/rateLimiter/logs/attempts.jsonl.relocating');
+    onTwoDisks(root);
+    const stat = fs.statSync;
+    jest.spyOn(fs, 'statSync').mockImplementation((file, ...rest) => { // two devices, as the check sees them
+      const real = stat(file, ...rest);
+      return real && String(file).startsWith(path.join(root, 'data')) ? Object.assign(Object.create(real), { dev: 1, isFile: () => real.isFile() }) : real;
+    });
+    jest.spyOn(fs, 'statfsSync').mockImplementation(() => ({ bsize: 1, bavail: fs.existsSync(partial) ? 0 : 1e9 }));
+    expect((await relocatePluginData(root)).failure).toBeNull();
+  });
+});
+
+describe('interrupted, and then the next boot cannot complete it', () => {
+  (asRoot ? test.skip : test)('no plugin starts with half of its files: they go back, or it stops', async () => {
+    await killAfterEveryOperation({}, async (root, step) => {
+      const locked = [path.join(root, 'plugins/rateLimiter/logs'), path.join(root, 'plugins/sentinel/decoys/data')].filter((d) => fs.existsSync(d));
+      const survivor = locked.find((d) => fs.readdirSync(d).length > 0 && LIVES_IN_THE_OLD_PLACE(root, path.relative(path.join(root, 'plugins'), d).split(path.sep)[0]));
+      if (!survivor) return; // everything that could be locked has already moved
+      fs.chmodSync(survivor, 0o500);
+      const { blocked, failure } = await relocatePluginData(root);
+      fs.chmodSync(survivor, 0o700);
+
+      if (failure) {
+        const files = filesOf(root);
+        for (const plugin of ['adminUsers', 'rateLimiter', 'sentinel', 'dbApi']) {
+          if (blocked.has(plugin)) continue;
+          const old = LIVES_IN_THE_OLD_PLACE(root, plugin);
+          const holes = Object.entries(OLD_SITE).filter(([from, [, to]]) => from.startsWith(`plugins/${plugin}/`) && files[old ? from : to] === undefined).map(([f]) => f);
+          if (holes.length > 0) throw new Error(`killed after operation ${step}: ${plugin} starts without ${holes.join(', ')}`);
+        }
+      }
+      expect((await relocatePluginData(root)).failure).toBeNull();
+      const now = filesOf(root);
+      const wrong = Object.keys({ ...now, ...MOVED_SITE }).filter((f) => now[f] !== MOVED_SITE[f]);
+      if (wrong.length > 0) throw new Error(`killed after operation ${step}, failed, then completed: different in ${wrong.join(', ')}`);
+    });
+  }, 60000);
+
+  (asRoot ? test.skip : test)('files that cannot go back stop their plugin, and are named', async () => {
+    const root = oldSite();
+    fs.mkdirSync(path.join(root, 'data/adminUsers'));
+    fs.renameSync(path.join(root, 'plugins/adminUsers/userAccount.json5'), path.join(root, 'data/adminUsers/userAccount.json5'));
+    for (const d of ['plugins/rateLimiter/logs', 'plugins/adminUsers']) fs.chmodSync(path.join(root, d), 0o500);
+    const { blocked } = await relocatePluginData(root);
+    for (const d of ['plugins/rateLimiter/logs', 'plugins/adminUsers']) fs.chmodSync(path.join(root, d), 0o700);
+    expect([...blocked.keys()]).toEqual(['adminUsers']);
+    expect(said.join('\n')).toContain('data/adminUsers/userAccount.json5');
+    expect(said.join('\n')).not.toContain('Nulla è cambiato');
+  });
+});
+
+describe('after everything has moved', () => {
+  test('a problem while tidying up is not a failure: the copies set aside stay', async () => {
+    const root = oldSite({ 'data/rateLimiter/logs/attempts.jsonl': '{"nuovo":1}\n' });
+    failing('lstatSync', (file) => file === path.join(root, 'plugins/rateLimiter/logs/archive'), 'EIO');
+    const { failure, discarded } = await relocatePluginData(root);
+    expect(failure).toBeNull();
+    expect(discarded.map((f) => text(root, f))).toEqual(['{"a":1}\n']);
+  });
+
+  test('what is left in the old folders is named, not denied', async () => {
+    const root = oldSite();
+    await relocatePluginData(root);
+    expect(said.join('\n')).toContain('plugins/sentinel/data/appunti.txt');
+    expect(said.join('\n')).not.toContain('resta solo il codice');
+  });
+
+  test('a file whose name is not valid text is named too', async () => {
+    const root = oldSite();
+    fs.writeFileSync(Buffer.concat([Buffer.from(path.join(root, 'plugins/rateLimiter/logs/perch')), Buffer.from([0xe9]), Buffer.from('.txt')]), 'x');
+    const { failure } = await relocatePluginData(root);
+    expect(failure).toBeNull();
+    expect(text(root, 'data/rateLimiter/logs/attempts.jsonl')).toBe('{"a":1}\n');
+    expect(said.join('\n')).toContain('plugins/rateLimiter/logs/perch');
+  });
+});
+
+describe('what the user had decided', () => {
+  const site = (own, now, shipped) => newRoot({
+    'plugins/adminUsers/pluginDescription.json5': description('adminUsers', true),
+    'plugins/adminUsers/pluginConfig.default.json5': '{ "active": 1 }',
+    'plugins/adminUsers/pluginConfig.json5': '{ "active": 1 }',
+    'plugins/adminUsers/regole.default.json5': shipped,
+    'plugins/adminUsers/regole.json5': own,
+    'data/adminUsers/regole.json5': now,
+  });
+
+  test('a rule taken away is a choice: nobody puts it back without asking', async () => {
+    const shipped = '{ "schemaVersion": 4, "regole": { "a": 1, "b": 2 } }';
+    const root = site('{ "schemaVersion": 4, "regole": { "a": 1 } }', '{ "schemaVersion": 4, "regole": { "a": 1, "b": 2, "c": 3 } }', shipped);
+    expect((await relocatePluginData(root)).blocked.has('adminUsers')).toBe(true);
+  });
+
+  test('data written in a chosen folder after going back to an old version are found', async () => {
+    const root = newRoot({
+      'plugins/analytics/pluginDescription.json5': description('analytics', true),
+      'plugins/analytics/pluginConfig.default.json5': '{ "custom": {} }',
+      'plugins/analytics/pluginConfig.json5': '{ "custom": { "dataPath": "./registri" } }',
+      'plugins/analytics/registri/analytics-2027-01.jsonl': '{"dopo":1}\n',
+      'data/analytics/pluginConfig.json5': '{ "custom": {} }',
+    });
+    await relocatePluginData(root);
+    expect(text(root, 'data/analytics/analytics-2027-01.jsonl')).toBe('{"dopo":1}\n');
+  });
+});
+
+test('two old folders with a file of the same name: the one of the settings in use wins, the other is set aside', async () => {
+  const root = newRoot({
+    'plugins/analytics/pluginDescription.json5': description('analytics', true),
+    'plugins/analytics/pluginConfig.default.json5': '{ "custom": {} }',
+    'plugins/analytics/pluginConfig.json5': '{ "custom": { "dataPath": "./registri" } }',
+    'plugins/analytics/registri/analytics-2026-12.jsonl': '{"in uso":1}\n',
+    'plugins/analytics/data/analytics-2026-12.jsonl': '{"di prima":1}\n',
+  });
+  const { discarded } = await relocatePluginData(root);
+  expect(text(root, 'data/analytics/analytics-2026-12.jsonl')).toBe('{"in uso":1}\n');
+  expect(discarded.map((f) => text(root, f))).toEqual(['{"di prima":1}\n']);
+});
+
+describe('a folder outside the project', () => {
+  test('is copied, not emptied: this may be a copy of the real site', async () => {
+    const elsewhere = newRoot({ 'analytics-2026-12.jsonl': '{"produzione":1}\n' });
+    const root = newRoot({
+      'plugins/analytics/pluginDescription.json5': description('analytics', true),
+      'plugins/analytics/pluginConfig.default.json5': '{ "custom": {} }',
+      'plugins/analytics/pluginConfig.json5': JSON.stringify({ custom: { dataPath: elsewhere } }),
+    });
+    for (let boot = 0; boot < 2; boot += 1) {
+      await relocatePluginData(root);
+      expect(text(elsewhere, 'analytics-2026-12.jsonl')).toBe('{"produzione":1}\n');
+      expect(text(root, 'data/analytics/analytics-2026-12.jsonl')).toBe('{"produzione":1}\n');
+      fs.appendFileSync(path.join(elsewhere, 'analytics-2026-12.jsonl'), '');
+    }
+    expect(said.join('\n')).toContain(elsewhere);
+  });
+});
+
+test('started with sudo, the new folders belong to who owns /data, not to root', async () => {
+  const root = oldSite();
+  const { uid, gid } = fs.statSync(path.join(root, 'data'));
+  jest.spyOn(process, 'getuid').mockReturnValue(0);
+  const owned = new Map();
+  jest.spyOn(fs, 'chownSync').mockImplementation((file, u, g) => { owned.set(path.relative(root, String(file)), [u, g]); });
+  await relocatePluginData(root);
+  for (const folder of ['data/adminUsers', 'data/rateLimiter', 'data/rateLimiter/logs/archive', 'data/_relocation']) expect({ folder, owner: owned.get(folder) }).toEqual({ folder, owner: [uid, gid] });
+});
+
+test('a link to a file that moves too follows it', async () => {
+  const root = oldSite();
+  fs.symlinkSync(path.join(root, 'plugins/rateLimiter/logs/attempts.jsonl'), path.join(root, 'plugins/rateLimiter/logs/ultimo.jsonl'));
+  const { failure } = await relocatePluginData(root);
+  expect(failure).toBeNull();
+  expect(text(root, 'data/rateLimiter/logs/ultimo.jsonl')).toBe('{"a":1}\n');
+});
+
+(asRoot ? test.skip : test)('a subfolder that cannot be read is not an empty one', async () => {
+  const root = oldSite();
+  const closed = path.join(root, 'plugins/rateLimiter/logs/archive');
+  fs.chmodSync(closed, 0o000);
+  const { skipped } = await relocatePluginData(root);
+  fs.chmodSync(closed, 0o700);
+  expect(skipped).toEqual([{ plugin: 'rateLimiter', reason: expect.stringContaining('archive') }]);
+  expect(text(root, 'plugins/rateLimiter/logs/attempts.jsonl')).toBe('{"a":1}\n');
+});
+
+test('the register is written before the first move, so an interrupted run has one too', async () => {
+  const root = oldSite();
+  failing('renameSync', (from) => from.startsWith(path.join(root, 'plugins')), 'EIO');
+  const saved = [];
+  const mkdir = fs.mkdirSync;
+  jest.spyOn(fs, 'mkdirSync').mockImplementation((...args) => mkdir(...args));
+  const access = fs.accessSync;
+  jest.spyOn(fs, 'accessSync').mockImplementation((...args) => access(...args));
+  // Seen from outside: when the first rename is attempted, the plan is already on the disk.
+  const spy = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (String(from).startsWith(path.join(root, 'plugins')) && saved.length === 0) saved.push(...archiveOf(root).map((d) => loadJson5(path.join(root, d, 'moves.json5'))));
+    return spy(from, to);
+  };
+  try { await relocatePluginData(root); } finally { fs.renameSync = spy; }
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ complete: false });
+  expect(saved[0].files.length).toBeGreaterThan(12);
 });
 
 test('a plugin whose description cannot be read is left alone: pluginSys reports it', async () => {

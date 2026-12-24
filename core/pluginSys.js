@@ -103,7 +103,7 @@ class pluginSys{
   #reservedRoutePaths = new Set();// path completi delle rotte che appartengono alla superficie riservata (popolato da loadRoutes)
   #ital8Conf = null;// configurazione principale del sistema (per whitelist funzioni globali)
   #pluginStates = new Map();// stato runtime per plugin: 'available'|'disabled'|'incomplete'|'installed' (+ reason/detail)
-  #blockedPlugins = new Set();// plugins with two different copies of their configuration (set by index.js)
+  #blockedPlugins = new Set();// plugins whose files are in two places, and nobody could choose (set by index.js)
   #pluginsRootPath = null;// cartella da cui si risolvono i plugin (default: <progetto>/plugins)
 
   /**
@@ -423,7 +423,7 @@ class pluginSys{
 
     for( const nameFile of Afiles ){
       if (this.#blockedPlugins.has(nameFile)) {
-        this.#pluginStates.set(nameFile, { state: 'incomplete', reason: 'two-copies' });
+        this.#pluginStates.set(nameFile, { state: 'incomplete', reason: 'two-places' });
         continue;
       }
       let pluginConfig;
@@ -671,7 +671,7 @@ class pluginSys{
       case 'dep-version': return `dipendenza "${d.dep}" incompatibile (richiesta ${d.range}, presente ${d.version})`;
       case 'dep-incomplete': return `dipende da "${d.dep}" che non è disponibile`;
       case 'circular': return 'dipendenza circolare';
-      case 'two-copies': return 'due copie diverse della sua configurazione, in plugins/ e in /data/: vedi il box [RELOCATE]';
+      case 'two-places': return 'i suoi file sono in due posti, plugins/ e /data/: vedi il box [RELOCATE]';
       case 'load-error': return `errore durante il caricamento: ${(st && st.detail) || 'vedi log'}`;
       default: return st.reason || 'motivo sconosciuto';
     }
@@ -698,6 +698,7 @@ class pluginSys{
       const st = this.#pluginStates.get(name);
       const why = !st ? 'assente (cartella plugin non trovata)'
         : st.state === 'disabled' ? 'disattivato (active:0)'
+        : st.state === 'available' && st.reason === 'config-error' ? `pluginConfig.json5 non leggibile: ${st.detail}`
         : st.state === 'available' ? 'non installato (pluginConfig.json5 assente)'
         : this.#describeReason(st);
       out.push(`[FATAL]    • ${name} — ${why}`);
@@ -903,8 +904,8 @@ class pluginSys{
 
   /**
    * Plugins that must not start: core/relocatePluginData.js found two different copies of
-   * their configuration, and loading either one would be a choice nobody has made.
-   * To be called before initialize().
+   * their configuration, or could not bring their files together. Loading what is in one
+   * place would be a choice nobody has made. To be called before initialize().
    *
    * @param {string[]} names
    */

@@ -148,8 +148,11 @@ progetto e non su quelli di terzi:
 3. **Sposta.** Sullo stesso disco è una rinomina. Se `/data` è su un altro disco la
    rinomina fallisce (`EXDEV`, misurato): allora copia, verifica e solo dopo cancella
    l'originale.
-4. **Se si interrompe a metà**, al boot successivo completa ciò che manca.
-5. **Lascia un registro** in `/data/_relocation/<data>/` (regola 4): cosa è andato dove,
+4. **Se si interrompe a metà**, al boot successivo completa ciò che manca. Se nemmeno
+   quello riesce riporta tutto indietro, e se non può ferma il plugin rimasto diviso.
+5. **Ciò che sta fuori dal progetto si copia**, e l'originale resta: chi prova
+   l'aggiornamento su una copia del sito non deve svuotare quello vero.
+6. **Lascia un registro** in `/data/_relocation/<data>/` (regola 4): cosa è andato dove,
    le configurazioni com'erano, e le copie doppie che non ha usato.
 
 Deve avvenire **prima** che il boot crei i file mancanti dai `.default`: altrimenti

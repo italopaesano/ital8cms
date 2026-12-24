@@ -397,8 +397,8 @@ async function startApp() {
   // disponibile. Vedi core/priorityMiddlewares/runtimeGate.js.
   pluginSys.setReservedGate(reservedGate);
 
-  // Two different copies of the same configuration: until somebody chooses, the plugin
-  // does not start (the [RELOCATE] box says how).
+  // Files in two places that could not be reconciled: until somebody settles it, the
+  // plugin does not start (the [RELOCATE] box says how).
   pluginSys.setBlockedPlugins([...relocation.blocked.keys()]);
 
   // Carica/installa/aggiorna i plugin risolvendo le dipendenze. await: i lifecycle hook

@@ -39,6 +39,7 @@
  *   getPluginDataFolder.otherFolderOf(pathPluginFolder)  → the place NOT in use, or null
  *   getPluginDataFolder.ensure(pathPluginFolder)         → same as the first, creating it
  *   getPluginDataFolder.strayCopyOf(pathPluginFolder, file) → the file, if it is ONLY in the other place
+ *   getPluginDataFolder.createPrivate(folder)            → creates a folder only its owner can open
  *
  * Only a folder inside `plugins/` is a plugin. Themes use the same config modules, and
  * for them every answer is their own folder — also for a theme that ships a
@@ -93,12 +94,13 @@ function dataFolderOf(pathPluginFolder) {
   return path.join(folder, '..', '..', DATA_ROOT_NAME, path.basename(folder));
 }
 
-// Live configs still in the old place: files that have their `.default` beside.
+// Live configs still in the old place: the descriptor, or files that have their
+// `.default` beside. (A third-party plugin may not ship `pluginConfig.default.json5`.)
 function hasLiveConfigs(pathPluginFolder) {
   let names;
   try { names = fs.readdirSync(pathPluginFolder); } catch (_) { return false; }
   const present = new Set(names);
-  return names.some((name) => name.endsWith(DEFAULT_SUFFIX)
+  return present.has(LIVE_DESCRIPTOR) || names.some((name) => name.endsWith(DEFAULT_SUFFIX)
     && present.has(name.slice(0, -DEFAULT_SUFFIX.length) + '.json5'));
 }
 
@@ -153,17 +155,30 @@ function strayCopyOf(pathPluginFolder, fileName) {
 }
 
 /**
- * Like `getPluginDataFolder`, and the folder exists when it returns.
+ * Creates a folder, and the missing ones above it, that only its owner can open: password
+ * hashes and private settings go there. An existing folder is left as it is.
  *
- * Created with mode 700: it holds password hashes and private configuration. An
- * existing folder is left as it is.
+ * Started once with `sudo`, the CMS would leave folders of root that the service could
+ * not even enter afterwards. So they take the owner of the folder that contains them.
+ *
+ * @param {string} folder
+ */
+function createPrivate(folder) {
+  const first = fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (!first || typeof process.getuid !== 'function' || process.getuid() !== 0) return;
+  const { uid, gid } = fs.statSync(path.dirname(first));
+  for (let dir = path.resolve(folder); dir.length >= path.resolve(first).length; dir = path.dirname(dir)) fs.chownSync(dir, uid, gid);
+}
+
+/**
+ * Like `getPluginDataFolder`, and the folder exists when it returns.
  *
  * @param {string} pathPluginFolder
  * @returns {string}
  */
 function ensure(pathPluginFolder) {
   const folder = getPluginDataFolder(pathPluginFolder);
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  createPrivate(folder);
   return folder;
 }
 
@@ -173,3 +188,4 @@ module.exports.dataFolderOf = dataFolderOf;
 module.exports.otherFolderOf = otherFolderOf;
 module.exports.strayCopyOf = strayCopyOf;
 module.exports.ensure = ensure;
+module.exports.createPrivate = createPrivate;
