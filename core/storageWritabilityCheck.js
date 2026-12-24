@@ -152,7 +152,7 @@ function formatFailuresBox(headerLine, failures, footerLines) {
   const out = ['', TAG_LINE, headerLine, LOG_PREFIX];
   for (const f of failures) {
     const purpose = f.purpose ? ` (${f.purpose})` : '';
-    out.push(`${LOG_PREFIX}  plugin ${f.plugin}${purpose}:`);
+    out.push(`${LOG_PREFIX}  ${f.dir.endsWith(f.plugin) ? '' : 'plugin '}${f.plugin}${purpose}:`);
     out.push(...describeFailure(f.dir, f.error));
     out.push(LOG_PREFIX);
   }
@@ -342,8 +342,51 @@ function adviseWritabilityForPluginsDir(pluginsDir, options = {}) {
   return false;
 }
 
+/**
+ * `/data` at boot: it holds password hashes, so the other users of the machine must not
+ * open it; and it is where every plugin writes, so whoever runs the CMS must be able to.
+ *
+ * Neither stops the boot. A site that is only read works all the same, and a mounted
+ * volume may not allow to change permissions: both are said, and the person decides.
+ * A plugin that is useless without its folder says so itself, with getWritablePaths().
+ *
+ * Only access for OTHERS is taken away: git creates the folder open (755), while a group
+ * chosen on purpose, for the backups for example, is left alone.
+ *
+ * @param {string} projectRoot
+ * @param {object} [options]
+ * @param {(...a:any)=>void} [options.warn] - override di console.warn (test)
+ * @returns {boolean} whether everything is in order
+ */
+function checkDataFolder(projectRoot, options = {}) {
+  const warn = options.warn || console.warn.bind(console);
+  const root = path.join(projectRoot, 'data');
+  let closed = true;
+
+  try {
+    getPluginDataFolder.createPrivate(root);
+    if (process.platform !== 'win32' && (fs.statSync(root).mode & 0o007) !== 0) fs.chmodSync(root, 0o700);
+  } catch (err) {
+    closed = false;
+    warn(`${LOG_PREFIX} ⚠  ${root} può essere letta dagli altri utenti della macchina, e contiene gli hash delle password: ${err.message}`);
+  }
+
+  let folders = [];
+  try { folders = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(root, e.name)); } catch (_) { /* the probe below says it */ }
+  const failures = probeFailures([root, ...folders].map((dir) => ({ plugin: path.relative(projectRoot, dir), dir, purpose: '' })));
+  if (failures.length > 0) {
+    warn(formatFailuresBox(
+      `${LOG_PREFIX}  ⚠  Cartelle dei dati non scrivibili: il CMS parte, ma ciò che cambia non si salva`,
+      failures,
+      remedyLines(),
+    ));
+  }
+  return closed && failures.length === 0;
+}
+
 module.exports = {
   assertPluginWritableOrThrow,
+  checkDataFolder,
   adviseWritabilityForPluginsDir,
   probeWritable,
 };

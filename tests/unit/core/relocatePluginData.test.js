@@ -769,6 +769,96 @@ test('the register is written before the first move, so an interrupted run has o
   expect(saved[0].files.length).toBeGreaterThan(12);
 });
 
+// ── The way back ─────────────────────────────────────────────────────────────
+
+describe('back to a version that does not know /data', () => {
+  const { goBack, makeRoomFor } = relocatePluginData;
+  const WITH_SETTING = { 'plugins/sentinel/pluginConfig.json5': '// mia\n{ "active": 1, "custom": {\n    "dataPath": "./data", // dove\n    "mode": "enforce" } }\n' };
+
+  test('there and back: every file is what it was, where it was', async () => {
+    const root = oldSite(WITH_SETTING);
+    const before = filesOf(root);
+    const { moved } = await relocatePluginData(root);
+    expect(loadJson5(path.join(root, 'data/sentinel/pluginConfig.json5')).custom).toEqual({ mode: 'enforce' });
+
+    expect(await goBack(root)).toMatchObject({ moved, archive: expect.any(String) });
+    expect(filesOf(root)).toEqual(before);
+    expect(LIVES_IN_THE_OLD_PLACE(root, 'adminUsers')).toBe(true);
+    expect(fs.existsSync(path.join(root, 'data/adminUsers'))).toBe(false);
+    // And forward again, as if nothing had happened.
+    await relocatePluginData(root);
+    expect(text(root, 'data/adminUsers/userAccount.json5')).toBe(USERS);
+  });
+
+  test('what was born in the meantime goes back too; the setting returns even if the file has changed', async () => {
+    const root = oldSite(WITH_SETTING);
+    await relocatePluginData(root);
+    write(root, { 'data/sentinel/sentinel-2027-01-02.jsonl': '{"e":2}\n', 'data/adminUsers/sconosciuto.txt': '?' });
+    fs.writeFileSync(path.join(root, 'data/sentinel/pluginConfig.json5'), '{ "active": 1, "custom": { "mode": "monitor" } }');
+    await goBack(root);
+    expect(text(root, 'plugins/sentinel/data/sentinel-2027-01-02.jsonl')).toBe('{"e":2}\n');
+    expect(loadJson5(path.join(root, 'plugins/sentinel/pluginConfig.json5')).custom).toEqual({ mode: 'monitor', dataPath: './data' });
+    // The old version has no place for it: it stays, it is not lost.
+    expect(text(root, 'data/adminUsers/sconosciuto.txt')).toBe('?');
+  });
+
+  test('a chosen folder gets its data back; one outside the project is not touched', async () => {
+    for (const outside of [false, true]) {
+      const elsewhere = outside ? newRoot({ 'analytics-2026-12.jsonl': '{"v":1}\n' }) : './registri';
+      const root = newRoot({
+        'plugins/analytics/pluginDescription.json5': description('analytics', true),
+        'plugins/analytics/pluginConfig.default.json5': '{ "custom": {} }',
+        'plugins/analytics/pluginConfig.json5': JSON.stringify({ custom: { dataPath: elsewhere } }),
+        ...(!outside && { 'plugins/analytics/registri/analytics-2026-12.jsonl': '{"v":1}\n' }),
+      });
+      await relocatePluginData(root);
+      fs.writeFileSync(path.join(root, 'data/analytics/analytics-2026-12.jsonl'), '{"v":2}\n');
+      await goBack(root);
+      expect(loadJson5(path.join(root, 'plugins/analytics/pluginConfig.json5')).custom.dataPath).toBe(elsewhere);
+      if (outside) {
+        expect(text(elsewhere, 'analytics-2026-12.jsonl')).toBe('{"v":1}\n');
+        expect(text(root, 'data/analytics/analytics-2026-12.jsonl')).toBe('{"v":2}\n');
+      } else expect(text(root, 'plugins/analytics/registri/analytics-2026-12.jsonl')).toBe('{"v":2}\n');
+    }
+  });
+
+  (asRoot ? test.skip : test)('if it is not possible it throws, and everything stays in /data', async () => {
+    const root = oldSite();
+    await relocatePluginData(root);
+    const before = filesOf(root);
+    fs.chmodSync(path.join(root, 'plugins/adminUsers'), 0o500);
+    await expect(goBack(root)).rejects.toThrow('plugins/adminUsers');
+    fs.chmodSync(path.join(root, 'plugins/adminUsers'), 0o700);
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  test('a snapshot taken before the move, put back after it: only one copy of the accounts', async () => {
+    const root = oldSite();
+    const snapshot = oldSite();
+    await relocatePluginData(root);
+    fs.writeFileSync(path.join(root, 'data/adminUsers/userAccount.json5'), '{ "users": { "dopo": {} } }');
+
+    const setAside = await makeRoomFor(root, snapshot);
+    fs.cpSync(snapshot, root, { recursive: true });
+    expect(setAside.map((f) => text(root, f))).toContain('{ "users": { "dopo": {} } }');
+    const { blocked } = await relocatePluginData(root);
+    expect(blocked.size).toBe(0);
+    expect(text(root, 'data/adminUsers/userAccount.json5')).toBe(USERS);
+  });
+
+  test('and the other way round', async () => {
+    const root = oldSite();
+    const snapshot = oldSite();
+    await relocatePluginData(snapshot);
+    fs.writeFileSync(path.join(root, 'plugins/adminUsers/userAccount.json5'), '{ "users": { "dopo": {} } }');
+
+    await makeRoomFor(root, snapshot);
+    fs.cpSync(snapshot, root, { recursive: true });
+    expect((await relocatePluginData(root)).blocked.size).toBe(0);
+    expect(text(root, 'data/adminUsers/userAccount.json5')).toBe(USERS);
+  });
+});
+
 test('a plugin whose description cannot be read is left alone: pluginSys reports it', async () => {
   const root = oldSite({ 'plugins/adminUsers/pluginDescription.json5': '{ rotto' });
   const { failure, blocked } = await relocatePluginData(root);

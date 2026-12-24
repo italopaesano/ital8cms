@@ -42,17 +42,30 @@ describe('backupEngine', () => {
     expect(list[0].name).toBe(b2.name); // il più recente
   });
 
-  test('restore overlays snapshot back onto the project', () => {
+  test('restore overlays snapshot back onto the project', async () => {
     const b = backupEngine.createBackup(root, { includeGit: false });
     fs.writeFileSync(path.join(root, 'file.txt'), 'MODIFIED', 'utf8');
-    backupEngine.restoreBackup(root, b.name);
+    await backupEngine.restoreBackup(root, b.name);
     expect(fs.readFileSync(path.join(root, 'file.txt'), 'utf8')).toBe('v1');
   });
 
-  test('restore does not clobber node_modules excluded from the snapshot', () => {
+  // git keeps its packs read-only, and .git is the first folder to be restored: on a cloned
+  // installation the restore had never worked.
+  test('a read-only file does not stop the restore half way', async () => {
+    const pack = path.join(root, '.git', 'objects', 'pack', 'x.pack');
+    fs.mkdirSync(path.dirname(pack), { recursive: true });
+    fs.writeFileSync(pack, 'pack', { mode: 0o444 });
+    const b = backupEngine.createBackup(root);
+    fs.writeFileSync(path.join(root, 'file.txt'), 'MODIFIED', 'utf8');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readFileSync(path.join(root, 'file.txt'), 'utf8')).toBe('v1');
+    expect(fs.readFileSync(pack, 'utf8')).toBe('pack');
+  });
+
+  test('restore does not clobber node_modules excluded from the snapshot', async () => {
     const b = backupEngine.createBackup(root, { includeGit: false }); // no node_modules
     fs.writeFileSync(path.join(root, 'node_modules', 'pkg', 'index.js'), 'CHANGED', 'utf8');
-    backupEngine.restoreBackup(root, b.name);
+    await backupEngine.restoreBackup(root, b.name);
     // node_modules non era nello snapshot → l'overlay non lo tocca
     expect(fs.readFileSync(path.join(root, 'node_modules', 'pkg', 'index.js'), 'utf8')).toBe('CHANGED');
   });

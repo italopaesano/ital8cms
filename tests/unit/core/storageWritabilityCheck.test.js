@@ -273,3 +273,52 @@ describe('adviseWritabilityForPluginsDir() — advisory wizard/offline', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+describe('checkDataFolder — /data at boot', () => {
+  const { checkDataFolder } = require('../../../core/storageWritabilityCheck');
+  const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  let root;
+  const mode = () => (fs.statSync(path.join(root, 'data')).mode & 0o777).toString(8);
+
+  beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'ital8-data-')); });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test.each([
+    ['as git creates it', 0o755, '700'],
+    ['open to everybody', 0o777, '700'],
+    ['already closed', 0o700, '700'],
+    ['with a group chosen on purpose', 0o750, '750'],
+  ])('%s (%s) → others never get in', (_name, before, after) => {
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.chmodSync(path.join(root, 'data'), before);
+    const warn = jest.fn();
+    expect(checkDataFolder(root, { warn })).toBe(true);
+    expect(mode()).toBe(after);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('missing → it is created, private', () => {
+    expect(checkDataFolder(root, { warn: jest.fn() })).toBe(true);
+    expect(mode()).toBe('700');
+  });
+
+  test('a volume that does not allow it → said, and the boot goes on', () => {
+    fs.mkdirSync(path.join(root, 'data'), { mode: 0o755 });
+    jest.spyOn(fs, 'chmodSync').mockImplementation(() => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); });
+    const warn = jest.fn();
+    expect(checkDataFolder(root, { warn })).toBe(false);
+    expect(warn.mock.calls.flat().join('\n')).toMatch(/hash delle password.*EPERM/);
+  });
+
+  (asRoot ? test.skip : test)('a folder that cannot be written → named, and the boot goes on', () => {
+    fs.mkdirSync(path.join(root, 'data/adminUsers'), { recursive: true });
+    fs.chmodSync(path.join(root, 'data/adminUsers'), 0o500);
+    const warn = jest.fn();
+    expect(checkDataFolder(root, { warn })).toBe(false);
+    fs.chmodSync(path.join(root, 'data/adminUsers'), 0o700);
+    expect(warn.mock.calls.flat().join('\n')).toMatch(/\[STORAGE\][\s\S]*data\/adminUsers[\s\S]*EACCES/);
+  });
+});

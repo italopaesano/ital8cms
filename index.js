@@ -321,6 +321,8 @@ async function startApp() {
   // files. It never throws: if a move is impossible the CMS runs from the old place.
   // See core/relocatePluginData.js.
   const relocation = await relocatePluginData(__dirname);
+  // Closed to the other users of the machine, and writable: it says what is not so.
+  require('./core/storageWritabilityCheck').checkDataFolder(__dirname);
 
   // ── Materializzazione dei config di plugin/temi dai loro .default ──────────
   // Clone fresco o post-reset: i x.json5 vivi mancanti vengono rigenerati dai

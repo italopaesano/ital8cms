@@ -84,9 +84,10 @@ describe('a site whose plugins follow the standard', () => {
   });
 
   test('the data folders can be read only by who runs the site', () => {
-    expectNone('Folders open to other users of the machine:', fs.readdirSync(path.join(site.dir, 'data'), { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => [e.name, (fs.statSync(path.join(site.dir, 'data', e.name)).mode & 0o777).toString(8)])
+    // `/data` itself arrives open (755), created by git.
+    expectNone('Folders open to other users of the machine:', ['', ...fs.readdirSync(path.join(site.dir, 'data'), { withFileTypes: true })
+      .filter((e) => e.isDirectory()).map((e) => e.name)]
+      .map((name) => [name, (fs.statSync(path.join(site.dir, 'data', name)).mode & 0o777).toString(8)])
       .filter(([, mode]) => mode !== '700')
       .map(([name, mode]) => `data/${name}: ${mode}`));
   });

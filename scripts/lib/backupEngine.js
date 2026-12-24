@@ -223,23 +223,45 @@ function pruneBackups(projectRoot, keep) {
  * (es. node_modules se escluso) resta intatto. NON rimuove i file creati dopo il
  * backup (overlay, non mirror) — scelta prudente per non cancellare dati nuovi.
  *
+ * Con un'eccezione: i file di un plugin che lo snapshot ha in `plugins/` e il progetto in
+ * `/data/<plugin>/`, o viceversa. Ripristinare li lascerebbe nei due posti, di due momenti
+ * diversi, e il CMS non partirebbe: quelli di adesso vengono messi da parte.
+ *
  * @param {string} projectRoot
  * @param {string} name
- * @returns {{name:string, restored:string[], manifest:(object|null)}}
+ * @returns {Promise<{name:string, restored:string[], setAside:string[], manifest:(object|null)}>}
  */
-function restoreBackup(projectRoot, name) {
+async function restoreBackup(projectRoot, name) {
   const found = findBackup(projectRoot, name);
   const treeDir = path.join(found.dir, TREE_SUBDIR);
   if (!fs.existsSync(treeDir)) throw new Error(`snapshot corrotto (manca tree/): ${name}`);
+
+  // Caricato qui e non in testa: ha bisogno di `node_modules`, e questo script deve
+  // funzionare anche quando è proprio quella cartella a essere rotta.
+  let setAside = [];
+  try {
+    setAside = await require('../../core/relocatePluginData').makeRoomFor(projectRoot, treeDir);
+  } catch (err) {
+    process.stderr.write(`⚠ i file dei plugin non sono stati confrontati con quelli dello snapshot: ${String(err.message).split('\n')[0]}\n`);
+  }
+
+  // `cpSync` riscrive DENTRO il file che trova: su uno di sola lettura — git tiene così i
+  // suoi pack — si fermava con EACCES, e .git è la prima voce. Su un'installazione clonata
+  // il ripristino non è mai riuscito. Si toglie il file prima di copiare il nuovo.
+  const replace = (src, dest) => {
+    const there = fs.lstatSync(dest, { throwIfNoEntry: false });
+    if (there && !there.isDirectory()) fs.rmSync(dest, { force: true });
+    return true;
+  };
 
   const restored = [];
   for (const ent of fs.readdirSync(treeDir, { withFileTypes: true })) {
     const src = path.join(treeDir, ent.name);
     const dest = path.join(projectRoot, ent.name);
-    fs.cpSync(src, dest, { recursive: true, force: true });
+    fs.cpSync(src, dest, { recursive: true, force: true, filter: replace });
     restored.push(ent.name);
   }
-  return { name, restored, manifest: found.manifest };
+  return { name, restored, setAside, manifest: found.manifest };
 }
 
 function humanSize(bytes) {

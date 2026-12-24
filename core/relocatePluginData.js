@@ -40,6 +40,7 @@ const { isDeepStrictEqual } = require('util');
 const loadJson5 = require('./loadJson5');
 const removeJson5Key = require('./removeJson5Key');
 const saveJson5 = require('./saveJson5');
+const setJson5Key = require('./setJson5Key');
 const { assertPossible, isPartial, moveAll, sameContent, sameFile } = require('./safeFileMove');
 const getPluginDataFolder = require('./pluginDataFolder');
 const LEGACY_PATHS = require('./legacyPluginDataPaths');
@@ -104,15 +105,17 @@ const customIn = (folder) => (isFile(path.join(folder, DESCRIPTOR)) && loadJson5
  * The pairs of folders of a plugin: `{ kind, old, now, owns, database }`. `owns` tells
  * which names, at the first level, belong to it; without it everything inside does,
  * subfolders included. The descriptor comes last.
+ *
+ * @param {object} [settings] - `dataPath` and `SQLitePath` to use before those in the files
  */
-function placesOf(root, plugin) {
+function placesOf(root, plugin, settings = {}) {
   const code = codeOf(root, plugin);
   const data = dataFolderOf(code);
   const configs = fs.readdirSync(code).filter((n) => n.endsWith(DEFAULT_SUFFIX)).map((n) => n.replace(DEFAULT_SUFFIX, '.json5'));
   const rules = LEGACY_PATHS[plugin] || [];
   // After going back to an old version both descriptors can exist, each with its own
   // `dataPath`: the one in use first.
-  const customs = rules.some((r) => r.setting) ? [getPluginDataFolder(code), code, data].map(customIn) : [{}];
+  const customs = [settings, ...(rules.some((r) => r.setting) ? [getPluginDataFolder(code), code, data].map(customIn) : [])];
 
   const legacy = rules.flatMap(({ from, setting, to, files, perPlugin }) => {
     const chosen = customs.map((custom) => custom[setting]).filter((value) => typeof value === 'string' && value !== '');
@@ -146,13 +149,15 @@ function placesOf(root, plugin) {
  * The files a plugin has on one side, `'old'` or `'now'`, with their place on both.
  * @returns {Array<{plugin: string, kind: 'data'|'config', old: string, now: string, outside: boolean, database?: string}>}
  */
-function filesOn(side, root, plugin) {
-  return placesOf(root, plugin).flatMap(({ kind, old, now, owns, database }) => {
+function filesOn(side, root, plugin, settings) {
+  const files = placesOf(root, plugin, settings).flatMap(({ kind, old, now, owns, database }) => {
     const folder = { old, now }[side];
     const names = owns ? namesIn(folder).filter((name) => owns(name) && isFile(path.join(folder, name))) : filesUnder(folder);
     const outside = names.length > 0 && isOutside(root, old);
     return names.map((name) => ({ plugin, kind, database, outside, old: path.join(old, name), now: path.join(now, name) }));
   });
+  // With two possible old folders, a file of the new place goes back to the first.
+  return [...new Map(files.map((file) => [file[side], file]).reverse()).values()].reverse();
 }
 
 // ── What to do with each file ────────────────────────────────────────────────
@@ -457,6 +462,105 @@ async function keepCopies(root, plugin, side) {
   return steps.map(({ to }) => relative(to));
 }
 
+// ── The way back ─────────────────────────────────────────────────────────────
+
+/** The last value of the settings that were taken away from a plugin, from the registers. */
+function recordedSettings(root, plugin) {
+  const settings = {};
+  for (const run of namesIn(path.join(root, ARCHIVE)).sort()) {
+    let entries;
+    try { entries = loadJson5(path.join(root, ARCHIVE, run, JOURNAL)).settings || []; } catch (_) { continue; }
+    for (const entry of entries.filter((e) => e.plugin === plugin)) settings[entry.key.replace(/^custom\./, '')] = { value: entry.value, run };
+  }
+  return settings;
+}
+
+/**
+ * Puts back in the descriptor what had been taken away. If nobody has touched the file
+ * since, it becomes again exactly what it was.
+ */
+async function restoreSettings(root, plugin, settings) {
+  const file = path.join(dataFolderOf(codeOf(root, plugin)), DESCRIPTOR);
+  for (const [key, { value, run }] of Object.entries(settings)) {
+    const original = path.join(root, ARCHIVE, run, 'before', path.relative(root, path.join(codeOf(root, plugin), DESCRIPTOR)));
+    if (isFile(original)) {
+      const trial = `${original}.trial`;
+      fs.copyFileSync(original, trial);
+      await removeJson5Key(trial, ['custom', key]);
+      const untouched = sameContent(trial, file);
+      fs.unlinkSync(trial);
+      if (untouched) {
+        fs.copyFileSync(original, `${file}.tmp`);
+        fs.renameSync(`${file}.tmp`, file);
+        continue;
+      }
+    }
+    await setJson5Key(file, ['custom', key], value);
+  }
+}
+
+/**
+ * For whoever returns to a version that does not know `/data` (`npm run update -- --tag
+ * <old>`): the files go back to where that version looks for them, or it would create
+ * empty accounts. The CMS must be stopped.
+ *
+ * It throws if it is not possible, and then everything is where it was. What the old
+ * version has no place for — it did not exist — stays in `/data`.
+ *
+ * @param {string} root
+ * @param {string[]} [plugins] - default: all those that follow the standard
+ * @returns {Promise<{moved: number, plugins: string[], archive: string|null}>}
+ */
+async function goBack(root, plugins = followers(root)) {
+  const archive = newArchive(root);
+  const { relative } = archive;
+  const moving = plugins.filter((plugin) => isFile(path.join(dataFolderOf(codeOf(root, plugin)), DESCRIPTOR)));
+  const settings = new Map(moving.map((plugin) => [plugin, recordedSettings(root, plugin)]));
+  const valuesOf = (plugin) => Object.fromEntries(Object.entries(settings.get(plugin)).map(([key, { value }]) => [key, value]));
+
+  const files = moving.flatMap((plugin) => filesOn('now', root, plugin, valuesOf(plugin))).filter((file) => !file.outside && !(fs.existsSync(file.old) && sameFile(file.old, file.now)))
+    .map((file) => ({ ...file, decision: 'back' }));
+  if (files.length === 0) return { moved: 0, plugins: [], archive: null };
+
+  const steps = files.flatMap(({ old, now }) => [...(fs.existsSync(old) ? [{ from: old, to: archive.setAside(old) }] : []), { from: now, to: old }]);
+  assertPossible(steps);
+  await archive.writeDown(files, [], false);
+  archive.copyConfigs(files);
+  // First the settings: interrupted here, the next boot takes them away again.
+  for (const plugin of moving) await restoreSettings(root, plugin, settings.get(plugin));
+  moveAll(steps);
+  for (const { from } of steps) removeEmptyFolders(root, path.dirname(from));
+  await archive.writeDown(files, [], true);
+  return { moved: files.length, plugins: [...new Set(files.map(({ plugin }) => plugin))], archive: relative(archive.folder) };
+}
+
+/**
+ * Before a snapshot of the project is put back over it. For every plugin the snapshot has
+ * the files on one side; those on the OTHER side, of another moment, would be found next
+ * to them by the following boot: two copies that somebody changed, and a CMS that does
+ * not start. They are set aside.
+ *
+ * @param {string} root
+ * @param {string} snapshot - its folder, with the structure of the project
+ * @returns {Promise<string[]>} what was set aside, relative to the root
+ */
+async function makeRoomFor(root, snapshot) {
+  const archive = newArchive(root);
+  const files = namesIn(path.join(snapshot, 'plugins')).filter((plugin) => isFolder(codeOf(root, plugin))).flatMap((plugin) => {
+    if (isFile(path.join(snapshot, 'data', plugin, DESCRIPTOR))) return filesOn('old', root, plugin).map((file) => ({ ...file, loser: file.old }));
+    if (isFile(path.join(snapshot, 'plugins', plugin, DESCRIPTOR))) return filesOn('now', root, plugin).map((file) => ({ ...file, loser: file.now }));
+    return [];
+  }).filter(({ outside }) => !outside);
+  if (files.length === 0) return [];
+
+  const steps = files.map(({ loser }) => ({ from: loser, to: archive.setAside(loser) }));
+  assertPossible(steps);
+  await archive.writeDown(files.map((file) => ({ ...file, decision: 'restore' })), [], true);
+  moveAll(steps);
+  for (const { from } of steps) removeEmptyFolders(root, path.dirname(from));
+  return steps.map(({ to }) => archive.relative(to));
+}
+
 // ── What it says ─────────────────────────────────────────────────────────────
 
 function box(print, lines) {
@@ -520,3 +624,5 @@ function report({ moved, plugins, discarded, copied, left, settings, archive, bl
 
 module.exports = relocatePluginData;
 module.exports.keepCopies = keepCopies;
+module.exports.goBack = goBack;
+module.exports.makeRoomFor = makeRoomFor;

@@ -318,10 +318,15 @@ della regola 9.
 
 ### Fase 6 — Permessi e ritorno indietro
 
-Permessi 700 (T9). `getWritablePaths()` resta per le sole cartelle fuori da `/data`, che il
-core sonda da sé. Il ritorno a una versione vecchia (D7) usa il registro e la stessa
-funzione di spostamento, al contrario. Il comando N10. Nel `.gitignore` si aggiungono le
-posizioni vecchie che mancano (`mailer` e quattro `backups/`); le altre righe restano (T10).
+Permessi 700 (T9): si toglie l'accesso solo agli **altri** utenti, un gruppo scelto apposta
+resta. Il ritorno a una versione vecchia (D7) usa il registro e la stessa funzione di
+spostamento, al contrario. Il comando N10. Nel `.gitignore` si aggiungono le posizioni
+vecchie che mancano (`mailer`, e `backups/` di ogni plugin); le altre righe restano (T10).
+
+Al boot il core sonda `/data` e le sue sottocartelle e **avvisa**, senza fermare nessuno: un
+sito in sola lettura deve continuare a funzionare (D8). `getWritablePaths()` resta quindi
+utile anche dentro `/data`: è il modo in cui un plugin dice « senza questa cartella non
+parto ».
 
 **Fatta quando:** andata e ritorno riportano l'installazione di riferimento agli stessi
 hash; dopo un boot e l'uso del pannello `git status` è pulito.
@@ -406,7 +411,8 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; gli 8 rilievi della rilettura sono corretti in `salvare il nome del sito poteva riaprire una pagina riservata` |
 | 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 29 mutazioni rosse; gli 8 rilievi della rilettura, 3 dei quali perdevano dati, sono corretti in `lo spostamento poteva cancellare l'unica copia` |
 | 5 | chiusa | un commit per gruppo, l'ultimo è `gli utenti e le navbar tengono i loro file in /data` | tutti i 27 plugin col flag; provati aggiornando l'installazione di riferimento, da zero, e col browser |
-| 6-10 | non iniziata | — | |
+| 6 | chiusa | `tornare a una versione vecchia riporta indietro i file` | andata e ritorno: 77 file, stessi hash; provati `npm run update -- --tag` e `npm run restore`. `getWritablePaths()` resta com'era (vedi §6) |
+| 7-10 | non iniziata | — | |
 
 ---
 

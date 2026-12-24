@@ -113,8 +113,11 @@ async function main() {
 
   // 4) Overlay.
   try {
-    const res = backupEngine.restoreBackup(projectRoot, target.name);
+    const res = await backupEngine.restoreBackup(projectRoot, target.name);
     process.stdout.write(`✓ ripristinate ${res.restored.length} entry top-level da ${target.name}\n`);
+    if (res.setAside.length > 0) {
+      process.stdout.write(`ℹ lo snapshot tiene i file dei plugin in un altro posto (plugins/ o data/): i ${res.setAside.length} di adesso sono conservati in data/_relocation/\n`);
+    }
   } catch (err) {
     process.stderr.write(`✗ ripristino fallito: ${err.message}\n`);
     process.exit(1);
