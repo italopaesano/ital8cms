@@ -31,9 +31,10 @@ const crypto = require('crypto');
 
 const logger = require('../../../../core/logger');
 const loadJson5 = require('../../../../core/loadJson5');
+const getPluginDataFolder = require('../../../../core/pluginDataFolder');
 const { migrate, OLD_WEIGHT, NEW_WEIGHT } = require('../../migrations/from-v1-to-v2');
 
-const CONFIG_VIVO = path.join(__dirname, '../../pluginConfig.json5');
+const CONFIG_VIVO = path.join(getPluginDataFolder(path.join(__dirname, '../..')), 'pluginConfig.json5');
 const digest = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
 let tmpDir;

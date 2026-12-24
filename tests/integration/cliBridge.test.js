@@ -22,6 +22,7 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const json5 = require('json5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 const CONFIG_PATH = path.join(PROJECT_ROOT, 'ital8Config.json5');
@@ -187,7 +188,7 @@ function killProc(proc) {
 // La POLITICA (confini delle soglie, ordine dei veti) è presidiata a livello
 // unitario in tests/unit/idleWatch/; qui si presidia il CABLAGGIO e i codici
 // d'uscita, che è l'unica cosa che systemd legge.
-const IDLE_CONFIG_PATH = path.join(PROJECT_ROOT, 'plugins', 'idleWatch', 'pluginConfig.json5');
+const IDLE_CONFIG_PATH = path.join(getPluginDataFolder(path.join(PROJECT_ROOT, 'plugins', 'idleWatch')), 'pluginConfig.json5');
 const UPDATE_LOCK_PATH = path.join(PROJECT_ROOT, '.update.lock');
 let originalIdleConfigRaw = null;
 

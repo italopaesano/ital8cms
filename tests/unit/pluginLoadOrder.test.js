@@ -249,13 +249,14 @@ describe('resolveLoadOrder() — la configurazione reale del progetto', () => {
   const fs = require('fs');
   const path = require('path');
   const loadJson5 = require('../../core/loadJson5');
+  const getPluginDataFolder = require('../../core/pluginDataFolder');
   const PLUGINS_DIR = path.join(__dirname, '../../plugins');
 
   const installabiliReali = () => {
     const out = [];
     for (const name of fs.readdirSync(PLUGINS_DIR)) {
       let cfg;
-      try { cfg = loadJson5(path.join(PLUGINS_DIR, name, 'pluginConfig.json5')); } catch { continue; }
+      try { cfg = loadJson5(path.join(getPluginDataFolder(path.join(PLUGINS_DIR, name)), 'pluginConfig.json5')); } catch { continue; }
       if (cfg.active !== 1) continue;
       out.push(plugin(name, typeof cfg.weight === 'number' ? cfg.weight : 0,
         Object.keys(cfg.dependency || {})));

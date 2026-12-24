@@ -32,6 +32,7 @@ const path = require('path');
 const ejs = require('ejs');
 
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { validateRoute, VALID_METHODS } = require('../../core/testHelpers');
 
 const PLUGINS_ROOT = path.join(__dirname, '..', '..', 'plugins');
@@ -50,7 +51,7 @@ function collectPluginRoutes() {
     const pluginDir = path.join(PLUGINS_ROOT, entry.name);
     let pluginConfig;
     try {
-      pluginConfig = loadJson5(path.join(pluginDir, 'pluginConfig.json5'));
+      pluginConfig = loadJson5(path.join(getPluginDataFolder(pluginDir), 'pluginConfig.json5'));
     } catch (_) {
       continue; // nessun config vivo → plugin mai preso in carico
     }
