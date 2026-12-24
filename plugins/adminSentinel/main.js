@@ -759,7 +759,7 @@ module.exports = {
           // ricontrolla: fra qui e lì il file può cambiare ancora.
           const result = await store.save('rules', content, { maxBackups: custom.maxBackupsPerFile, knownMtime });
           if (!result.ok) {
-            ctx.status = { conflict: 409, 'write-failed': 500 }[result.status] || 400;
+            ctx.status = { conflict: 409, 'write-failed': 500, 'not-applied': 500 }[result.status] || 400;
             ctx.body = result.status === 'conflict'
               ? { ok: false, saved: false, conflict: true, error: result.error, knownMtime, currentMtime: result.currentMtime }
               : { ok: false, saved: false, error: result.error || result.errors.join('; ') };

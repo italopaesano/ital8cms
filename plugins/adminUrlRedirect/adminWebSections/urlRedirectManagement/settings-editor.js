@@ -46,9 +46,12 @@
       const r = await fetch(base + '/config');
       const d = await r.json();
       el('disabledBanner').classList.toggle('d-none', !!d.enabled);
-      originale = d.content || '{}';
+      originale = d.content || '';
       el('configEditor').value = originale;
       el('validationResult').classList.add('d-none');
+      // Senza testo non si è letto nulla: salvarlo vuoto passerebbe per una scelta.
+      el('btnSave').disabled = d.content === undefined;
+      if (d.error) mostraEsito({ errors: [d.error] });
     } catch (e) {
       alertGlobale(e.message, 'danger');
     }

@@ -164,6 +164,8 @@ function strayCopyOf(pathPluginFolder, fileName) {
  * with `sudo`: it would leave folders of root, that the service could not even enter
  * afterwards. And the group, if `data/` is open to one and closed to everybody else:
  * somebody chose it, for the backups for example, and it must be able to go all the way.
+ * Only root, or who belongs to that group, can give it a folder: if it is not possible the
+ * folder stays closed, and it is said.
  *
  * @param {string} folder
  */
@@ -175,8 +177,13 @@ function createPrivate(folder) {
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (!chosenGroup && !asRoot) return;
   for (let dir = path.resolve(folder); dir.length >= path.resolve(first).length; dir = path.dirname(dir)) {
-    if (chosenGroup) fs.chmodSync(dir, 0o700 | chosenGroup);
-    if (asRoot) fs.chownSync(dir, uid, gid);
+    try {
+      fs.chownSync(dir, asRoot ? uid : fs.statSync(dir).uid, gid);
+      if (chosenGroup) fs.chmodSync(dir, 0o700 | chosenGroup); // after: changing the group may clear the bits
+    } catch (err) {
+      if (asRoot) throw err;
+      console.warn(`[STORAGE] ⚠  ${dir}: il gruppo ${gid}, che può leggere ${path.dirname(first)}, qui non può entrare. L'utente che esegue il CMS non ne fa parte: ${err.message}`);
+    }
   }
 }
 

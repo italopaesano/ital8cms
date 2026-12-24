@@ -287,6 +287,8 @@ async function loadSettings() {
       if (ta) ta.value = body.raw;
     }
     dirtyTabs.clear();
+    // The file is broken: the form cannot know its values, the text editor can fix it.
+    if (body.error) showAlert(body.error);
   } catch (err) {
     showAlert('Errore di rete: ' + err.message);
   }

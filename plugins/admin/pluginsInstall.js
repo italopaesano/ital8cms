@@ -505,8 +505,8 @@ function validateClonedPlugin(pluginDir, expectedPluginName) {
         return { ok: false, error: `pluginConfig.json5 non parsificabile: ${e.message}` };
     }
 
-    // `isInstalled` è stato runtime (scritto qui e a ogni boot da pluginSys): nel
-    // .default non ci va. Non è bloccante — finalizePluginConfig lo sovrascrive.
+    // `isInstalled` è stato runtime (lo scrive pluginSys al boot): nel .default non ci
+    // va. Non è bloccante — finalizePluginConfig lo toglie.
     if (typeof loadJson5(configDefaultPath).isInstalled !== 'undefined') {
         warnings.push('Il pluginConfig.default.json5 dichiara "isInstalled": è uno stato runtime e non appartiene al default (valore ignorato).');
     }
@@ -569,11 +569,14 @@ function validateClonedPlugin(pluginDir, expectedPluginName) {
 // Scrive lo stato finale nel config vivo con setJson5Key (upsert chirurgico che
 // PRESERVA commenti e formattazione), non riserializzando l'intero file: il vivo
 // nasce come copia fedele del .default e deve restare leggibile e commentato
-// per l'admin che poi lo modifica a mano. Stessa utility usata dal boot per
-// persistere `isInstalled`, e stesso posizionamento (subito dopo schemaVersion).
+// per l'admin che poi lo modifica a mano.
+//
+// `isInstalled` NON si scrive, e se c'è si toglie: qui il plugin è solo stato scaricato.
+// È il boot che lo installa davvero — le sue dipendenze npm e la sua installPlugin() — e lo
+// fa quando quel campo non è 1. Scriverlo qui significava saltare entrambe, per sempre.
 async function finalizePluginConfig({ configPath, wantActive, hasNpmDeps }) {
     await setJson5Key(configPath, 'active', (wantActive && !hasNpmDeps) ? 1 : 0, { afterKey: 'schemaVersion' });
-    await setJson5Key(configPath, 'isInstalled', 1, { afterKey: 'schemaVersion' });
+    await removeJson5Key(configPath, 'isInstalled');
     return loadJson5(configPath);
 }
 
@@ -723,7 +726,7 @@ async function runInstall(job, installConfig) {
             wantActive: job.wantActive,
             hasNpmDeps,
         });
-        pushPhase(job, 'finalizeConfig', true, `active=${finalConfig.active}, isInstalled=${finalConfig.isInstalled}`);
+        pushPhase(job, 'finalizeConfig', true, `active=${finalConfig.active}; l'installazione si completa al primo avvio con il plugin attivo`);
 
         // SUCCESS
         job.status = JOB_STATUS.SUCCESS;
@@ -732,7 +735,6 @@ async function runInstall(job, installConfig) {
             pluginName: job.pluginName,
             pluginPath: targetPluginDir(job.pluginName),
             active: finalConfig.active === 1,
-            isInstalled: finalConfig.isInstalled === 1,
             hasNpmDeps,
             nodeModuleDependency: valRes.value.nodeModuleDependency,
             description: {
@@ -901,7 +903,7 @@ function runDryRunInstall(job, installConfig) {
             pushPhase(job, 'validate', true, 'DRY-RUN: struttura plugin simulata');
             await sleep(tailMs / 4);
             pushPhase(job, 'finalizeConfig', true,
-                `DRY-RUN: active=${job.wantActive ? 1 : 0}, isInstalled=1`);
+                `DRY-RUN: active=${job.wantActive ? 1 : 0}`);
             await sleep(tailMs / 4);
 
             job.status = JOB_STATUS.SUCCESS;
@@ -910,7 +912,6 @@ function runDryRunInstall(job, installConfig) {
                 pluginName: job.pluginName,
                 pluginPath: '(dry-run: nessun path reale)',
                 active: !!job.wantActive,
-                isInstalled: true,
                 hasNpmDeps: false,
                 nodeModuleDependency: {},
                 description: {

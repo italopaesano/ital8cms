@@ -139,6 +139,32 @@ test.each([
   expect([dataFolder, path.join(dataFolder, 'logs'), path.join(dataFolder, 'logs/archive')].map(mode)).toEqual([expected, expected, expected]);
 });
 
+// A group of whoever runs the tests that is not the main one: the only kind that a user who
+// is not root can give to a folder.
+const OTHER_GROUP = process.getgroups?.().find((g) => g !== process.getgid());
+
+(OTHER_GROUP === undefined ? test.skip : test)('what is born inside data/ belongs to the group that was chosen, not to that of the CMS', () => {
+  fs.mkdirSync(path.join(root, 'data'));
+  fs.chownSync(path.join(root, 'data'), process.getuid(), OTHER_GROUP);
+  fs.chmodSync(path.join(root, 'data'), 0o750);
+  getPluginDataFolder.createPrivate(path.join(dataFolder, 'logs/archive'));
+  const born = [dataFolder, path.join(dataFolder, 'logs'), path.join(dataFolder, 'logs/archive')];
+  expect(born.map((dir) => [mode(dir), fs.statSync(dir).gid])).toEqual(born.map(() => ['750', OTHER_GROUP]));
+});
+
+test('a group the CMS cannot give: the folder stays closed, and it is said', () => {
+  fs.mkdirSync(path.join(root, 'data'));
+  fs.chmodSync(path.join(root, 'data'), 0o750);
+  jest.spyOn(fs, 'chownSync').mockImplementation(() => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); });
+  jest.spyOn(process, 'getuid').mockReturnValue(1000);
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  getPluginDataFolder.createPrivate(dataFolder);
+  const said = warn.mock.calls.flat().join('\n');
+  jest.restoreAllMocks();
+  expect(mode(dataFolder)).toBe('700');
+  expect(said).toMatch(/\[STORAGE\].*il gruppo \d+.*EPERM/);
+});
+
 test('data/ itself does not take the group of the project', () => {
   fs.chmodSync(root, 0o750);
   getPluginDataFolder.createPrivate(dataFolder);

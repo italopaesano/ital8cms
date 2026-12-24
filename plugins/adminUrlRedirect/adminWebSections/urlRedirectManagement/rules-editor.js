@@ -268,10 +268,15 @@
       rawOriginale = d.content || '';
       el('rawEditor').value = rawOriginale;
       rawSporco = false;
+      // Senza testo non si è letto nulla: salvarlo vuoto passerebbe per una scelta.
+      for (const id of ['btnSaveForm', 'btnSaveRaw']) el(id).disabled = d.content === undefined;
+      if (d.error) alertGlobale(d.error, 'danger'); // sopra le due viste: vale per entrambe
 
       const estratte = estraiRegole(rawOriginale);
       if (estratte === null) {
         regole = [];
+        // Il form non sa che cosa c'è nel file: salvandolo, l'elenco vuoto lo sostituirebbe.
+        el('btnSaveForm').disabled = true;
         el('formTableBody').innerHTML =
           '<tr><td colspan="5" class="text-center text-warning py-4">'
           + escapeHtml('Il file contiene costrutti che il form non sa rappresentare. Usa l\'editor JSON5.')

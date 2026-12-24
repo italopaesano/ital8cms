@@ -129,9 +129,17 @@ module.exports = {
           allowedRoles: [0, 1] // Solo root e admin
         },
         handler: async (ctx) => {
-          // Rileggi configurazione e regole
-          this._reloadConfig();
-          this._reloadPageRules();
+          // Rileggi configurazione e regole: entrambe o nessuna, e se una è rotta si dice
+          // quale. Quelle in vigore restano.
+          try {
+            const [config, seoPages] = [this._readConfig(), loadJson5(this.seoPagesPath)];
+            this.config = config;
+            this.seoPages = seoPages;
+          } catch (err) {
+            ctx.status = 500;
+            ctx.body = { success: false, error: `Non rigenerati: ${err.message}` };
+            return;
+          }
 
           // Rigenera file
           const report = this._generateFiles();
@@ -173,7 +181,11 @@ module.exports = {
   // spegneva tutte le regole per pagina — `noindex` compresi — salvando il nome del sito
   // mentre seoPages.json5 aveva un errore di sintassi, e il pannello diceva « salvato ».
   _reloadConfig() {
-    this.config = loadJson5(path.join(getPluginDataFolder(this.pathPluginFolder), 'pluginConfig.json5')).custom;
+    this.config = this._readConfig();
+  },
+
+  _readConfig() {
+    return loadJson5(path.join(getPluginDataFolder(this.pathPluginFolder), 'pluginConfig.json5')).custom;
   },
 
   _reloadPageRules() {

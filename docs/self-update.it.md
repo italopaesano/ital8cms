@@ -22,7 +22,8 @@ npm run deps-sync         # riconcilia le dipendenze npm di plugin/temi
 > così i comandi di `npm run cli` che lavorano sui file. `/data` è chiusa a tutti gli altri:
 > chi non può leggerla riceve un errore che lo dice. Per darla anche a un gruppo, per esempio
 > a quello che fa le copie: `chgrp -R <gruppo> data && chmod -R g+rX,o= data`. Le cartelle
-> che nasceranno dopo saranno aperte allo stesso gruppo.
+> che nasceranno dopo saranno aperte allo stesso gruppo, purché l'utente che esegue il CMS ne
+> faccia parte (`usermod -aG <gruppo> <utente>`): altrimenti restano chiuse, e il log lo dice.
 
 Tutti accettano `--help`. Gli script di backup/restore usano **solo built-in di
 Node** (niente dipendenze npm): restano usabili anche se `node_modules` è rotto —

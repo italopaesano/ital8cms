@@ -52,9 +52,9 @@ test('every route is valid', () => {
 test('a file that cannot be read is an error that names it, not an empty form', async () => {
   fs.writeFileSync(path.join(seoFolder, 'pluginConfig.json5'), '{ rotto');
   fs.writeFileSync(path.join(seoFolder, 'seoPages.json5'), '{ rotto');
-  for (const [address, file] of [['/load-settings', 'pluginConfig.json5'], ['/load-page-rules', 'seoPages.json5']]) {
-    expect(await get(address)).toMatchObject({ status: 500, body: { success: false, error: expect.stringContaining(file) } });
-  }
+  expect(await get('/load-settings')).toMatchObject({ status: 500, body: { success: false, error: expect.stringContaining('pluginConfig.json5') } });
+  // The rules have a text editor: it opens the broken file, which is where it gets fixed.
+  expect((await get('/load-page-rules')).body).toMatchObject({ success: true, raw: '{ rotto', error: expect.stringContaining('seoPages.json5') });
   fs.rmSync(path.join(seoFolder, 'seoPages.json5'));
   expect((await get('/load-page-rules')).status).toBe(500);
   fs.writeFileSync(path.join(seoFolder, 'pluginConfig.json5'), '{ "active": 1 }'); // no `custom`
@@ -67,6 +67,18 @@ test('POST /api/seo/regenerate reads the files again before writing', async () =
   const ctx = await runRoute(regenerate, createCtxMock({ method: 'POST', path: '/regenerate', body: {} }));
   expect(ctx.body).toHaveProperty('sitemap');
   expect(seo.getObjectToShareToOthersPlugin().getConfig().siteName).toBe('Dal file');
+});
+
+// It answered « Internal Server Error », with the settings already changed and the rules not.
+test('POST /api/seo/regenerate says which file is broken, and keeps everything as it was', async () => {
+  const regenerate = seo.getRouteArray().find((r) => r.path === '/regenerate');
+  const { getConfig, getSeoPages } = seo.getObjectToShareToOthersPlugin();
+  const before = [getConfig(), getSeoPages()];
+  fs.writeFileSync(path.join(seoFolder, 'pluginConfig.json5'), text('pluginConfig.json5').replace(/"siteName": "[^"]*"/, '"siteName": "Dal file"'));
+  fs.appendFileSync(path.join(seoFolder, 'seoPages.json5'), '\n}');
+  const ctx = await runRoute(regenerate, createCtxMock({ method: 'POST', path: '/regenerate', body: {} }));
+  expect(ctx).toMatchObject({ status: 500, body: { success: false, error: expect.stringContaining('seoPages.json5') } });
+  expect([getConfig(), getSeoPages()]).toEqual(before);
 });
 
 test('settings: what is loaded can be saved, applies at once, and the rest of the file stays', async () => {

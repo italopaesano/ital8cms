@@ -36,7 +36,7 @@
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
-const { sendSaveResult } = require('../../core/configStore');
+const { sendReadResult, sendSaveResult } = require('../../core/configStore');
 
 const pluginName = path.basename(__dirname);
 
@@ -195,7 +195,7 @@ module.exports = {
             ctx.body = { enabled: false, error: 'urlRedirect non disponibile' };
             return;
           }
-          ctx.body = { enabled: true, content: config.read('rules').content };
+          sendReadResult(ctx, config.read('rules'), { enabled: true });
         },
       },
 
@@ -273,7 +273,7 @@ module.exports = {
             ctx.body = { enabled: false, error: 'urlRedirect non disponibile' };
             return;
           }
-          ctx.body = { enabled: true, content: config.read('config').content || '{}' };
+          sendReadResult(ctx, config.read('config'), { enabled: true });
         },
       },
 

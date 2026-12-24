@@ -24,7 +24,7 @@ function validateSettings(custom) {
   const errors   = [];
   const warnings = [];
 
-  if (!custom || typeof custom !== 'object') {
+  if (!custom || typeof custom !== 'object' || Array.isArray(custom)) {
     errors.push('Configuration must be an object');
     return { valid: false, errors, warnings };
   }
@@ -104,7 +104,7 @@ function validateSettings(custom) {
  * @returns {{ valid: boolean, errors: string[], warnings: string[] }}
  */
 function validateDescriptor(descriptor) {
-  if (!descriptor || typeof descriptor !== 'object' || !descriptor.custom || typeof descriptor.custom !== 'object') {
+  if (!descriptor || typeof descriptor !== 'object' || !descriptor.custom || typeof descriptor.custom !== 'object' || Array.isArray(descriptor.custom)) {
     return { valid: false, errors: ['the file must keep its "custom" block: send the whole pluginConfig.json5'], warnings: [] };
   }
   return validateSettings(descriptor.custom);

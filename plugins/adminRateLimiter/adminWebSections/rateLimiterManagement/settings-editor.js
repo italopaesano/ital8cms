@@ -47,10 +47,11 @@
     try {
       const res = await fetch(`/${apiPrefix}/adminRateLimiter/config`, { headers: { Accept: 'application/json' } });
       const data = await res.json();
-      el('configEditor').value = data.content || '{}';
+      el('configEditor').value = data.content || '';
       // Spento dalla propria configurazione: da qui si riaccende, quindi si può salvare.
       if (!data.enabled) el('disabledBanner').classList.remove('d-none');
       setDisabled(data.content === undefined);
+      if (data.error) renderMessages({ errors: [data.error] });
     } catch (err) {
       showAlert('Errore caricamento: ' + err.message, 'danger');
     }

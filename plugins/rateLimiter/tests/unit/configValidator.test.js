@@ -76,6 +76,10 @@ describe('configValidator — validate()', () => {
     expect(result.warnings.join(' ')).toMatch(/rules/);
   });
 
+  test.each([[null], [5], ['x'], [[]], [{ rules: null }], [{ rules: {} }]])('un documento che non è { rules: [ … ] } → errore: %j', (rulesData) => {
+    expect(validate(validCustom(), rulesData)).toMatchObject({ valid: false, errors: [expect.stringContaining('protectedRoutes.json5')] });
+  });
+
   test('regola senza name → errore', () => {
     const result = validate(validCustom(), { rules: [{ maxFailures: 3 }] });
     expect(result.valid).toBe(false);

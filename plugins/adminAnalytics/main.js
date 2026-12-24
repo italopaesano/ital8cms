@@ -366,13 +366,14 @@ module.exports = {
         access: adminAccess,
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx)) return;
-          const settings = serviceConfig().read('config');
-          if (!settings.ok) {
+          const file = serviceConfig().read('descriptor');
+          if (!file.ok) {
             ctx.status = 500;
-            ctx.body = { success: false, error: settings.error };
+            ctx.body = { success: false, error: file.error };
             return;
           }
-          ctx.body = { success: true, data: settings.data || {}, raw: serviceConfig().read('descriptor').content };
+          // A file with a syntax error still opens in the editor: it is where it gets fixed.
+          ctx.body = { success: true, data: serviceConfig().read('config').data || {}, raw: file.content, error: file.error };
         },
       },
 
@@ -411,11 +412,8 @@ module.exports = {
             return;
           }
           // Only the fields of the form: the rest of the block stays as it is.
-          const merged = { ...serviceConfig().read('config').data };
-          for (const field of FORM_FIELDS) {
-            if (Object.prototype.hasOwnProperty.call(data, field)) merged[field] = data[field];
-          }
-          sendSaveResult(ctx, await serviceConfig().save('config', merged, { maxBackups }));
+          const changed = Object.fromEntries(FORM_FIELDS.filter((field) => Object.hasOwn(data, field)).map((field) => [field, data[field]]));
+          sendSaveResult(ctx, await serviceConfig().save('config', (current) => ({ ...current, ...changed }), { maxBackups }));
         },
       },
 

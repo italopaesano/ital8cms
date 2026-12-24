@@ -357,6 +357,7 @@ module.exports = {
         access: { requiresAuth: true, allowedRoles: [0, 1] },
         handler: async (ctx) => {
           // With the `mtime` it had read, a page cannot overwrite somebody else's change (409).
+          // The answer carries the new one, for the next save from the same page.
           const { content, knownMtime } = ctx.request.body || {};
           sendSaveResult(ctx, await configStore.save('config', content, { knownMtime }));
         },
@@ -449,7 +450,7 @@ const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
 Omit `addItem()` if the plugin only reads its config, and `this.config` if it only writes data.
 
 - A file of data must not have the name of a configuration, and a subfolder must not have the name of another plugin. When the plugin creates a subfolder, it creates it private: `getPluginDataFolder.createPrivate(folder)`.
-- **The data belong to whoever runs the site, not to the plugin.** They survive an uninstall, and `installPlugin()` runs again after a `reset`: it may create what is missing, never replace what is there. Nothing to clean up in `uninstallPlugin()` either: the CMS does not call it, and deleting the data is a command of its own (`purge`).
+- **The data belong to whoever runs the site, not to the plugin.** They survive an uninstall, and `installPlugin()` runs again after a `reset` or a reinstallation that reuses them: it may create what is missing, never replace what is there. Nothing to clean up in `uninstallPlugin()` either: the CMS does not call it, and deleting the data is a command of its own (`purge`).
 
 **Only if the plugin is pointless without writing**, add `getWritablePaths()` to `main.js` (and export it if the plugin uses the named-export style like `plugins/exampleComplete`):
 

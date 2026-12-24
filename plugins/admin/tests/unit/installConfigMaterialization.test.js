@@ -203,21 +203,23 @@ describe('pluginsInstall — validateClonedPlugin (standard .default)', () => {
 });
 
 describe('pluginsInstall — finalizePluginConfig', () => {
-  test('scrive active/isInstalled preservando commenti e formattazione del vivo', async () => {
+  test('scrive active e toglie isInstalled, preservando commenti e formattazione del vivo', async () => {
     scaffoldPluginRepo({ extraConfigDefault: false });
     await materializePluginConfigFile(workDir, 'pluginConfig');
     const configPath = path.join(workDir, 'pluginConfig.json5');
+    fs.writeFileSync(configPath, fs.readFileSync(configPath, 'utf8').replace('active:', 'isInstalled: 1,\n  active:'));
+    expect(loadJson5(configPath).isInstalled).toBe(1);
 
     const updated = await finalizePluginConfig({ configPath, wantActive: true, hasNpmDeps: false });
 
     expect(updated.active).toBe(1);
-    expect(updated.isInstalled).toBe(1);
+    expect(updated.isInstalled).toBeUndefined(); // lo scrive il boot, dopo installPlugin()
     const raw = fs.readFileSync(configPath, 'utf8');
     expect(raw).toContain('// commento sulla versione di struttura');
     expect(raw).toContain('// commento su una impostazione');
   });
 
-  test('con dipendenze npm il plugin resta disattivato ma installato', async () => {
+  test('con dipendenze npm il plugin resta disattivato', async () => {
     scaffoldPluginRepo({ extraConfigDefault: false });
     await materializePluginConfigFile(workDir, 'pluginConfig');
 
@@ -228,7 +230,7 @@ describe('pluginsInstall — finalizePluginConfig', () => {
     });
 
     expect(updated.active).toBe(0);
-    expect(updated.isInstalled).toBe(1);
+    expect(updated.isInstalled).toBeUndefined();
   });
 });
 

@@ -162,22 +162,16 @@ program
       if (cmdOpts.dryRun) {
         bail('client_error', '--dry-run non è supportato con --online (il reset online agisce sul server in esecuzione)');
       }
+      answerableOrBail(cmdOpts);
       if (!cmdOpts.yes) {
         const onlineEssential = !cmdOpts.theme && loadEssentialPlugins().includes(target);
         if (onlineEssential) {
           process.stdout.write(`\n⚠  "${target}" è ESSENZIALE. Reset ONLINE: rimuove i config vivi e RIAVVIA il server.\n`);
           const typed = await promptLine(`   Per confermare, digita il nome esatto del plugin (${target}): `);
-          if (typed.trim() !== target) {
-            process.stdout.write('Reset annullato (nome non confermato).\n');
-            process.exit(0);
-          }
+          if (typed.trim() !== target) cancelled('Reset annullato (nome non confermato).');
         } else {
           process.stdout.write(`Reset ONLINE di ${cmdOpts.theme ? 'themes' : 'plugins'}/${target}: rimuove i config vivi e RIAVVIA il server.\n`);
-          const ok = await confirm('Procedere? [y/N] ');
-          if (!ok) {
-            process.stdout.write('Reset annullato.\n');
-            process.exit(0);
-          }
+          if (!await confirm('Procedere? [y/N] ')) cancelled('Reset annullato.');
         }
       }
       return sendCommand('reset', { target, theme: !!cmdOpts.theme });
@@ -688,8 +682,9 @@ async function doReset(target, cmdOpts) {
   }
 
   const isEssential = !cmdOpts.theme && loadEssentialPlugins().includes(target);
+  answerableOrBail(cmdOpts);
 
-  if (isEssential) {
+  if (isEssential && !opts.json) {
     // Conferma RAFFORZATA per i plugin essenziali (config-lifecycle §4).
     process.stdout.write(`\n⚠  "${target}" è un plugin ESSENZIALE (essentialPlugins).\n`);
     process.stdout.write(`   Resettarlo può rompere autenticazione/controllo accessi o causare lockout del root.\n`);
@@ -699,10 +694,7 @@ async function doReset(target, cmdOpts) {
       process.stdout.write('   (--yes: confermato senza prompt)\n');
     } else {
       const typed = await promptLine(`   Per confermare, digita il nome esatto del plugin (${target}): `);
-      if (typed.trim() !== target) {
-        process.stdout.write('Reset annullato (nome non confermato).\n');
-        process.exit(0);
-      }
+      if (typed.trim() !== target) cancelled('Reset annullato (nome non confermato).');
     }
   } else if (!cmdOpts.yes) {
     process.stdout.write(`Reset di ${base}/${target}: verranno rimossi ${preview.removed.length} file vivi (rigenerati dai .default al prossimo boot):\n`);
@@ -710,11 +702,7 @@ async function doReset(target, cmdOpts) {
     if (preview.userDataFiles.length) {
       process.stdout.write(`\n⚠  ATTENZIONE: reset di DATI UTENTE (${preview.userDataFiles.join(', ')}). Dovrai ricreare gli account (wizard o a mano) — rischio lockout.\n`);
     }
-    const ok = await confirm('\nProcedere? [y/N] ');
-    if (!ok) {
-      process.stdout.write('Reset annullato.\n');
-      process.exit(0);
-    }
+    if (!await confirm('\nProcedere? [y/N] ')) cancelled('Reset annullato.');
   }
 
   let result;
@@ -743,22 +731,36 @@ async function doReset(target, cmdOpts) {
   process.exit(result.errors.length ? 2 : 0);
 }
 
-function confirm(question) {
+// Prompt che ritorna la riga digitata (per la conferma rafforzata: ridigitare il nome).
+//
+// Se non risponde nessuno — uno script, lo stdin chiuso — è un ERRORE. La domanda restava
+// appesa e il processo finiva da sé con codice 0: chi lo aveva lanciato lo credeva fatto.
+function promptLine(question) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve(/^y(es)?$/i.test(String(answer).trim()));
+    let answered = false;
+    rl.question(question, (answer) => { answered = true; rl.close(); resolve(String(answer)); });
+    rl.on('close', () => {
+      if (answered) return;
+      process.stdout.write('\n');
+      bail('client_error', 'nessuna risposta: non è stato toccato nulla. In uno script aggiungi --yes');
     });
   });
 }
 
-// Prompt che ritorna la riga digitata (per la conferma rafforzata: ridigitare il nome).
-function promptLine(question) {
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    rl.question(question, (answer) => { rl.close(); resolve(String(answer)); });
-  });
+async function confirm(question) {
+  return /^y(es)?$/i.test((await promptLine(question)).trim());
+}
+
+/** Con --json legge un programma, che non può rispondere: prima di qualunque domanda. */
+function answerableOrBail(cmdOpts) {
+  if (!cmdOpts.yes && program.opts().json) bail('client_error', 'con --json serve --yes: la domanda di conferma non può ricevere risposta');
+}
+
+/** Un « no » di chi ha lanciato il comando. Il codice non è 0: ciò che aveva chiesto non è stato fatto. */
+function cancelled(message) {
+  process.stdout.write(`${message}\n`);
+  process.exit(1);
 }
 
 // Lista dei plugin essenziali da ital8Config.json5 (best-effort, [] se non leggibile).
@@ -898,14 +900,12 @@ async function doRemovePlugin(plugin, cmdOpts, { data }) {
     if (opts.json) process.stdout.write(JSON.stringify({ ok: true, ...answer, dryRun: true }) + '\n');
     process.exit(0);
   }
+  answerableOrBail(cmdOpts);
   if (!cmdOpts.yes) {
     const agreed = data
       ? (await promptLine(`\nPer confermare, digita il nome del plugin (${plugin}): `)).trim() === plugin
       : await confirm('\nProcedere? [y/N] ');
-    if (!agreed) {
-      process.stdout.write('Annullato: non è stato toccato nulla.\n');
-      process.exit(0);
-    }
+    if (!agreed) cancelled('Annullato: non è stato toccato nulla.');
   }
 
   const { remains } = await withCmsStopped(projectRoot, () => removePlugin(projectRoot, plugin, { data }));
@@ -975,14 +975,18 @@ async function doMigrate(target, cmdOpts) {
     bail('client_error', `${resolved.label}: nulla da migrare (${plan.status})`);
   }
 
-  // Anteprima: sempre mostrata, anche senza --dry-run, così la conferma è informata.
-  process.stdout.write(`Migrazioni pendenti per ${resolved.label}: v${plan.live === null ? 0 : plan.live} → v${plan.target}\n`);
+  if (!cmdOpts.dryRun) answerableOrBail(cmdOpts);
+
+  // Anteprima: sempre mostrata, anche senza --dry-run, così la conferma è informata. Con
+  // --json va fra gli errori: sullo stdout c'è solo la risposta.
+  const preview = opts.json ? process.stderr : process.stdout;
+  preview.write(`Migrazioni pendenti per ${resolved.label}: v${plan.live === null ? 0 : plan.live} → v${plan.target}\n`);
   for (const step of plan.pending) {
-    process.stdout.write(`  ${step.automatic ? '[auto]  ' : '[manual]'} from-v${step.from}-to-v${step.to} — ${step.title}\n`);
-    process.stdout.write(`            motivo: ${step.reason}\n`);
-    if (step.touches.length) process.stdout.write(`            tocca: ${step.touches.join(', ')}\n`);
+    preview.write(`  ${step.automatic ? '[auto]  ' : '[manual]'} from-v${step.from}-to-v${step.to} — ${step.title}\n`);
+    preview.write(`            motivo: ${step.reason}\n`);
+    if (step.touches.length) preview.write(`            tocca: ${step.touches.join(', ')}\n`);
     if (!step.automatic && step.doc) {
-      process.stdout.write(`            guida: ${path.join('migrations', step.doc)}\n`);
+      preview.write(`            guida: ${path.join('migrations', step.doc)}\n`);
     }
   }
 
@@ -995,11 +999,7 @@ async function doMigrate(target, cmdOpts) {
 
   if (!cmdOpts.yes) {
     process.stdout.write('\nI file toccati vengono salvati in backup prima di ogni step.\n');
-    const ok = await confirm('Procedere con la migrazione? [y/N] ');
-    if (!ok) {
-      process.stdout.write('Migrazione annullata.\n');
-      process.exit(0);
-    }
+    if (!await confirm('Procedere con la migrazione? [y/N] ')) cancelled('Migrazione annullata.');
   }
 
   const res = await migrationRunner.runMigrations(resolved, {

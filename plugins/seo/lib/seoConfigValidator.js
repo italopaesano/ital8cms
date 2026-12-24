@@ -40,7 +40,7 @@ function validateGlobalSettings(custom) {
   const errors = [];
   const warnings = [];
 
-  if (!custom || typeof custom !== 'object') {
+  if (!custom || typeof custom !== 'object' || Array.isArray(custom)) {
     errors.push('Configuration must be an object');
     return { valid: false, errors, warnings };
   }

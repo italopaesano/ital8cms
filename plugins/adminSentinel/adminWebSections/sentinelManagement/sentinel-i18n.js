@@ -15,6 +15,7 @@
  * di chi traduce.
  */
 
+/* global SN_I18N */
 (function (global) {
   'use strict';
 
@@ -24,7 +25,9 @@
    * @returns {string}
    */
   function snT(key, vars) {
-    const labels = global.SN_I18N || {};
+    // Per NOME, non come proprietà di `window`: la pagina le dichiara con `const`, che è
+    // visibile a tutti gli script ma in `window` non finisce. Cercarle lì mostrava le chiavi.
+    const labels = (typeof SN_I18N !== 'undefined' ? SN_I18N : global.SN_I18N) || {};
     const template = Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : key;
     if (!vars) return template;
 

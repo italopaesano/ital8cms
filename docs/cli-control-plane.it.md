@@ -603,6 +603,9 @@ npm run cli -- purge contatti --dry-run      # mostra cosa verrebbe cancellato, 
   **digitato il nome** del plugin, perché dei dati non resta una copia (`--yes` salta la
   domanda): se ne vanno anche quelle conservate in `/data/_relocation/` quando i file sono
   stati spostati. Restano solo gli snapshot fatti da te.
+- **In uno script serve `--yes`.** Se nessuno può rispondere alla domanda — stdin chiuso, o
+  `--json` — il comando esce con **codice 1** senza aver toccato nulla; e così se si risponde
+  di no. Vale anche per `reset` e `migrate`.
 - **`/www` non si tocca mai**, nemmeno per i file che il plugin vi ha creato.
 - **Dopo `uninstall`** i dati si ritrovano reinstallando il plugin: la pagina di
   installazione, trovandoli, chiede se riusarli.

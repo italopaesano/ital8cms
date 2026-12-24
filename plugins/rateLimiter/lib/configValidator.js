@@ -73,9 +73,14 @@ function validate(custom, rulesData) {
   }
 
   // Regole protette
-  const rules = (rulesData && Array.isArray(rulesData.rules)) ? rulesData.rules : null;
-  if (!rules) {
-    warnings.push('protectedRoutes.json5: campo "rules" assente o non è un array — nessuna regola caricata');
+  const isObject = rulesData !== null && typeof rulesData === 'object' && !Array.isArray(rulesData);
+  const rules = isObject && Array.isArray(rulesData.rules) ? rulesData.rules : null;
+  if (rulesData !== undefined && !isObject) {
+    errors.push('protectedRoutes.json5: deve contenere un oggetto { rules: [ … ] }');
+  } else if (isObject && rulesData.rules !== undefined && !rules) {
+    errors.push('protectedRoutes.json5: "rules" deve essere un elenco');
+  } else if (!rules) {
+    warnings.push('protectedRoutes.json5: campo "rules" assente — nessuna regola caricata');
   } else {
     const seen = new Set();
     rules.forEach((rule, idx) => {

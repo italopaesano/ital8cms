@@ -313,6 +313,20 @@ describe('checkDataFolder — /data at boot', () => {
     expect(warn.mock.calls.flat().join('\n')).toMatch(/hash delle password.*EPERM/);
   });
 
+  // One of them used to hide every other one, and the check answered that all was well.
+  (asRoot ? test.skip : test)('a link to a disk that is not mounted → named, together with the others', () => {
+    fs.mkdirSync(path.join(root, 'data/seo'), { recursive: true });
+    fs.chmodSync(path.join(root, 'data/seo'), 0o500);
+    fs.symlinkSync(path.join(root, 'non-montato'), path.join(root, 'data/analytics'));
+    const warn = jest.fn();
+    expect(checkDataFolder(root, { warn })).toBe(false);
+    fs.chmodSync(path.join(root, 'data/seo'), 0o700);
+    const said = warn.mock.calls.flat().join('\n');
+    expect(said).toMatch(/data\/analytics[\s\S]*collegamento a .*non-montato.*il disco è montato/);
+    expect(said).toMatch(/data\/seo[\s\S]*EACCES/);
+    expect(said).not.toContain('config del plugin'); // no setting says where the data are any more
+  });
+
   (asRoot ? test.skip : test)('a folder that cannot be written → named, and the boot goes on', () => {
     fs.mkdirSync(path.join(root, 'data/adminUsers'), { recursive: true });
     fs.chmodSync(path.join(root, 'data/adminUsers'), 0o500);

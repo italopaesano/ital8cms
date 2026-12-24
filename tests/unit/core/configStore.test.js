@@ -2,7 +2,7 @@
  * core/configStore — read and change the configuration of a plugin through its owner.
  *
  * What must hold: a rejected value never reaches the disk, a saved one is always
- * backed up and reloaded, and two saves never interleave.
+ * backed up and in force, and two saves never interleave.
  */
 
 'use strict';
@@ -193,9 +193,66 @@ describe('save — what is accepted', () => {
     expect(store.listBackups('rules')).toEqual([]);
   });
 
-  test('a reload that throws is not reported as saved', async () => {
-    const broken = createConfigStore({ getFolder: () => folder, entries: { rules: { file: 'rules.json5', validate: () => ({ valid: true }), afterSave: () => { throw new Error('boom'); } } } });
-    expect(await broken.save('rules', '{}')).toMatchObject({ ok: false, status: 'write-failed', error: expect.stringContaining('boom') });
+  // The panel said « write failed » while the file had already changed: the site met at the
+  // next start a configuration that nobody believed to have saved.
+  test.each([['rules', '{ "rules": [], "stop": true }'], ['config', { limit: 9, stop: true }]])('what cannot be applied is not saved either: file and behaviour of before (%s)', async (name, wanted) => {
+    let inForce = 'the old one';
+    const apply = () => {
+      inForce = text('rules.json5') + text('pluginConfig.json5');
+      if (inForce.includes('stop')) throw new Error('boom');
+    };
+    const valid = () => ({ valid: true, errors: [], warnings: [] });
+    const strict = createConfigStore({ getFolder: () => folder, entries: {
+      rules: { file: 'rules.json5', validate: valid, afterSave: apply },
+      config: { file: 'pluginConfig.json5', key: 'custom', validate: valid, afterSave: apply },
+    } });
+    expect(await strict.save(name, wanted)).toMatchObject({ ok: false, status: 'not-applied', error: expect.stringContaining('boom') });
+    expect([text('rules.json5'), text('pluginConfig.json5'), inForce]).toEqual([RULES, CONFIG, RULES + CONFIG]);
+  });
+
+  test('a file that was missing, and cannot be applied, is missing again', async () => {
+    fs.unlinkSync(file('rules.json5'));
+    const strict = createConfigStore({ getFolder: () => folder, entries: { rules: { file: 'rules.json5', validate: () => ({ valid: true }), afterSave: () => { throw new Error('boom'); } } } });
+    expect((await strict.save('rules', '{}')).status).toBe('not-applied');
+    expect(fs.existsSync(file('rules.json5'))).toBe(false);
+  });
+
+  test('if the file of before cannot be put back, it says that the new one is there', async () => {
+    const strict = createConfigStore({ getFolder: () => folder, entries: { rules: { file: 'rules.json5', validate: () => ({ valid: true }), afterSave: () => {
+      jest.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('EROFS'); });
+      throw new Error('boom');
+    } } } });
+    const res = await strict.save('rules', '{}');
+    jest.restoreAllMocks();
+    expect(res).toMatchObject({ status: 'write-failed', error: expect.stringMatching(/è stato scritto.*boom.*EROFS/) });
+  });
+
+  test('who changes a part gives a function, and loses nothing of what was saved in between', async () => {
+    const add = (key) => store.save('config', (current) => ({ ...current, [key]: 1 }));
+    await Promise.all([add('a'), add('b'), add('c')]);
+    expect(store.read('config').data).toEqual({ limit: 5, a: 1, b: 1, c: 1 });
+    fs.writeFileSync(file('pluginConfig.json5'), '{ rotto');
+    expect(await add('d')).toMatchObject({ ok: false, error: expect.stringContaining('pluginConfig.json5') });
+  });
+
+  test('a page can save twice: the answer carries the mtime for the next one', async () => {
+    const answer = async (content, knownMtime) => { const ctx = {}; createConfigStore.sendSaveResult(ctx, await store.save('config', content, { knownMtime })); return ctx; };
+    const first = await answer({ limit: 1 }, store.read('config').mtime);
+    await new Promise((r) => { setTimeout(r, 10); });
+    const second = await answer({ limit: 2 }, first.body.mtime);
+    expect(second.body).toMatchObject({ success: true });
+    await new Promise((r) => { setTimeout(r, 10); });
+    fs.writeFileSync(file('pluginConfig.json5'), CONFIG); // somebody else
+    expect((await answer({ limit: 3 }, second.body.mtime)).status).toBe(409);
+  });
+
+  test('what could not be read has no content, and what is broken has both', () => {
+    const answer = (name) => { const ctx = {}; createConfigStore.sendReadResult(ctx, store.read(name), { enabled: true }); return ctx; };
+    expect(answer('rules')).toEqual({ body: { enabled: true, content: RULES, mtime: expect.any(String) } });
+    fs.writeFileSync(file('rules.json5'), '{ rotto');
+    expect(answer('rules').body).toMatchObject({ content: '{ rotto', error: expect.stringContaining('rules.json5') });
+    fs.unlinkSync(file('rules.json5'));
+    expect(answer('rules')).toEqual({ status: 500, body: { enabled: true, error: expect.stringContaining('ENOENT') } });
   });
 
   test('concurrent saves are queued', async () => {

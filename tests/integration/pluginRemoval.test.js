@@ -62,8 +62,16 @@ test('a plugin goes away, its data only when asked, and the site carries on', as
 
   // Nothing happens until somebody says so.
   expect(cli(['uninstall', PLUGIN, '--dry-run', '--yes'])).toEqual({ status: 0, said: expect.stringContaining(`plugins/${PLUGIN}/`) });
-  expect(cli(['uninstall', PLUGIN], 'n\n').said).toContain('non è stato toccato nulla');
-  expect(cli(['purge', PLUGIN], 'y\n').said).toContain('non è stato toccato nulla'); // it wants the name
+  expect(cli(['uninstall', PLUGIN], 'n\n')).toEqual({ status: 1, said: expect.stringContaining('non è stato toccato nulla') });
+  expect(cli(['purge', PLUGIN], 'y\n')).toEqual({ status: 1, said: expect.stringContaining('non è stato toccato nulla') }); // it wants the name
+
+  // Nobody there to answer: a script would have taken the silence, and code 0, for « done ».
+  for (const args of [['uninstall', PLUGIN], ['purge', PLUGIN], ['reset', PLUGIN], ['reset', 'adminUsers']]) {
+    expect({ args, ...cli(args) }).toEqual({ args, status: 1, said: expect.stringContaining('--yes') });
+    const { status, stdout } = spawnSync(process.execPath, ['bin/ital8cms-cli.js', '--json', ...args], { cwd: site.dir, input: '', encoding: 'utf8' });
+    expect({ args, status, answer: JSON.parse(stdout) }).toEqual({ args, status: 1, answer: { ok: false, error: 'client_error', message: expect.stringContaining('--yes') } });
+  }
+  expect(has(`data/${PLUGIN}/pluginConfig.json5`)).toBe(true);
   expect(has(`plugins/${PLUGIN}/main.js`)).toBe(true);
 
   expect(cli(['uninstall', PLUGIN], 'y\n')).toEqual({ status: 0, said: expect.stringContaining('✓ uninstall') });

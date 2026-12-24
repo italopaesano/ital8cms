@@ -107,7 +107,7 @@ function getObjectToShareToOthersPlugin(forPlugin) {
 
     /**
      * Invia un'email tramite template EJS
-     * @param {string}          templateName - Nome template in plugins/mailer/templates/
+     * @param {string}          templateName - Nome template in /data/mailer/templates/ o plugins/mailer/templates/
      * @param {string|string[]} to           - Destinatario/i
      * @param {object}          vars         - Variabili per il template (vars.subject REQUIRED)
      * @returns {Promise<string>} ID entry in coda
