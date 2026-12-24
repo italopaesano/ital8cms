@@ -350,8 +350,10 @@ function adviseWritabilityForPluginsDir(pluginsDir, options = {}) {
  * volume may not allow to change permissions: both are said, and the person decides.
  * A plugin that is useless without its folder says so itself, with getWritablePaths().
  *
- * Only access for OTHERS is taken away: git creates the folder open (755), while a group
- * chosen on purpose, for the backups for example, is left alone.
+ * A folder open to everybody is one that nobody has thought about — git creates it 755 —
+ * and is closed to the group too, because on many systems everybody is in the same one. A
+ * folder already closed to the others stays as it is: its group was chosen on purpose, for
+ * the backups for example.
  *
  * @param {string} projectRoot
  * @param {object} [options]
@@ -372,7 +374,7 @@ function checkDataFolder(projectRoot, options = {}) {
   }
 
   let folders = [];
-  try { folders = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(root, e.name)); } catch (_) { /* the probe below says it */ }
+  try { folders = fs.readdirSync(root).filter(getPluginDataFolder.isPluginName).map((name) => path.join(root, name)).filter((dir) => fs.statSync(dir).isDirectory()); } catch (_) { /* the probe below says it */ }
   const failures = probeFailures([root, ...folders].map((dir) => ({ plugin: path.relative(projectRoot, dir), dir, purpose: '' })));
   if (failures.length > 0) {
     warn(formatFailuresBox(

@@ -24,6 +24,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -65,6 +66,22 @@ describe('ogni backups/.gitkeep committato ha il contenuto ignorato', () => {
     const plugin = fs.readdirSync(path.join(PROJECT_ROOT, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
     expect(plugin.length).toBeGreaterThan(20);
     expect(plugin.filter((nome) => !isIgnorato(`plugins/${nome}/backups/pluginConfig.json5.x.bak`))).toEqual([]);
+  });
+
+  // /data può essere un collegamento a un altro disco. Con un file tracciato al suo interno
+  // git lo vedrebbe mancante, `npm run update` si rifiuterebbe, e `git checkout` metterebbe
+  // al posto del collegamento una cartella vuota: un sito senza utenti.
+  test('di /data non è tracciato nulla, ed è ignorata anche se è un collegamento', () => {
+    expect(execFileSync('git', ['ls-files', 'data'], { cwd: PROJECT_ROOT, encoding: 'utf8' })).toBe('');
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'ital8-dataLink-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: clone });
+      fs.copyFileSync(path.join(PROJECT_ROOT, '.gitignore'), path.join(clone, '.gitignore'));
+      fs.symlinkSync(os.tmpdir(), path.join(clone, 'data'));
+      expect(execFileSync('git', ['status', '--porcelain'], { cwd: clone, encoding: 'utf8' })).toBe('?? .gitignore\n');
+    } finally {
+      fs.rmSync(clone, { recursive: true, force: true });
+    }
   });
 
   test('il guardiano stesso NON è ignorato — altrimenti git non lo avrebbe tracciato', () => {

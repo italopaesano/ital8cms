@@ -18,6 +18,12 @@ npm run restore           # ripristina da uno snapshot (--latest | --name <n>)
 npm run deps-sync         # riconcilia le dipendenze npm di plugin/temi
 ```
 
+> ⚠️ **Si lanciano con l'utente che esegue il CMS** — `sudo -u <utente> npm run backup` — e
+> così i comandi di `npm run cli` che lavorano sui file. `/data` è chiusa a tutti gli altri:
+> chi non può leggerla riceve un errore che lo dice. Per darla anche a un gruppo, per esempio
+> a quello che fa le copie: `chgrp -R <gruppo> data && chmod -R g+rX,o= data`. Le cartelle
+> che nasceranno dopo saranno aperte allo stesso gruppo.
+
 Tutti accettano `--help`. Gli script di backup/restore usano **solo built-in di
 Node** (niente dipendenze npm): restano usabili anche se `node_modules` è rotto —
 esattamente quando serve un restore.
@@ -81,6 +87,8 @@ file spostati.
 - **Una cartella dati configurata fuori dal progetto** (`dataPath` di analytics o sentinel,
   `SQLitePath` di dbApi) viene **copiata**: gli originali restano dov'erano, e si cancellano
   a mano quando si è sicuri. L'impostazione viene tolta, perché non serve più.
+- **In un container `/data` dev'essere un volume**, montato **prima** di aggiornare: se il
+  volume è solo `plugins/`, i file ne escono e spariscono col container.
 
 > **Chi fa le copie di sicurezza da sé** — un `rsync`, uno script — deve aggiungere
 > **`/data`** all'elenco. `npm run backup` la include già.
@@ -90,7 +98,8 @@ file spostati.
 `npm run update -- --tag <versione>` funziona anche all'indietro. Se la versione di arrivo
 non conosce `/data`, lo script riporta prima i file dei plugin in `plugins/<nome>/`: senza,
 quella versione non troverebbe gli account e ne creerebbe di **vuoti**. Se non ci riesce,
-si ferma senza aver cambiato nulla.
+si ferma senza aver cambiato nulla. Un'eccezione, che lo script elenca: i file la cui cartella
+di prima è fuori dal progetto restano in `/data`, perché là fuori non si scrive.
 
 > ⚠️ **Un `git checkout` fatto a mano non lo fa.** Per tornare indietro si usa
 > `npm run update -- --tag`. Se è già successo, gli account non sono persi: sono in
@@ -127,6 +136,10 @@ nello snapshot: sono la parte che conta preservare.
   `/data`** e l'installazione di dopo (o viceversa), i file dei plugin di adesso vengono
   **messi da parte** in `/data/_relocation/`. Restando, ce ne sarebbero due versioni, di due
   momenti diversi, e il CMS non partirebbe.
+- **`/data`, o la cartella di un plugin al suo interno, può essere un collegamento a un
+  altro disco:** lo snapshot copia ciò che contiene, e il ripristino lo rimette lì. Un
+  collegamento più in profondità resta un collegamento: ciò a cui porta non è nella copia.
+- **`restore --latest`** salta gli snapshot interrotti a metà.
 - **`backup-manager`** elimina/pruna (retention). `backup-list` è sola lettura.
 
 ## Modello delle dipendenze npm (ibrido, per-plugin)

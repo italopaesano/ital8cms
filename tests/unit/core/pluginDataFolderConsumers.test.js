@@ -85,6 +85,26 @@ describe('pluginSys', () => {
   });
 });
 
+(process.getuid && process.getuid() === 0 ? test.skip : test)('materializeDirDefaults: where nobody can look there may be the real file, so no empty one is created', async () => {
+  write(path.join(code, 'accounts.default.json5'), { users: {} });
+  fs.renameSync(path.join(data, 'pluginConfig.json5'), path.join(code, 'pluginConfig.json5')); // not moved yet
+  fs.chmodSync(data, 0o000);
+  const { created, errors } = await require(`${CORE}/materializeDirDefaults`)(code);
+  fs.chmodSync(data, 0o700);
+  expect(created).toEqual([]);
+  expect(errors).toEqual([{ file: 'accounts.json5', message: expect.stringContaining('EACCES') }]);
+});
+
+test('exampleComplete, that authors copy from: installed again, it keeps the data it finds', () => {
+  const { installPlugin } = require(`${CORE}/../plugins/exampleComplete/main.js`);
+  const settings = path.join(data, 'settings.json');
+  installPlugin(null, code);
+  expect(JSON.parse(fs.readFileSync(settings, 'utf8')).settings.maxItems).toBe(100);
+  write(settings, '{ "di": "chi lo usa" }');
+  installPlugin(null, code); // after a reset, for example
+  expect(fs.readFileSync(settings, 'utf8')).toBe('{ "di": "chi lo usa" }');
+});
+
 test('storageWritabilityCheck: a relative path is relative to the data folder', () => {
   const { adviseWritabilityForPluginsDir, assertPluginWritableOrThrow } = require(`${CORE}/storageWritabilityCheck`);
   expect(adviseWritabilityForPluginsDir(plugins)).toBe(true);

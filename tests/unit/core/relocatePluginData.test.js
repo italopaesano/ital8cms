@@ -585,15 +585,15 @@ describe('across two disks', () => {
   }, 60000);
 
   test('a copy interrupted half way does not take the room of the next attempt', async () => {
-    const root = oldSite({ 'data/rateLimiter/logs/attempts.jsonl.relocating': 'x'.repeat(1000) });
-    const partial = path.join(root, 'data/rateLimiter/logs/attempts.jsonl.relocating');
+    const partial = 'data/rateLimiter/logs/archive/attempts-1.jsonl.relocating';
+    const root = oldSite({ [partial]: 'x'.repeat(1000) });
     onTwoDisks(root);
     const stat = fs.statSync;
     jest.spyOn(fs, 'statSync').mockImplementation((file, ...rest) => { // two devices, as the check sees them
       const real = stat(file, ...rest);
       return real && String(file).startsWith(path.join(root, 'data')) ? Object.assign(Object.create(real), { dev: 1, isFile: () => real.isFile() }) : real;
     });
-    jest.spyOn(fs, 'statfsSync').mockImplementation(() => ({ bsize: 1, bavail: fs.existsSync(partial) ? 0 : 1e9 }));
+    jest.spyOn(fs, 'statfsSync').mockImplementation(() => ({ bsize: 1, bavail: fs.existsSync(path.join(root, partial)) ? 0 : 1e9 }));
     expect((await relocatePluginData(root)).failure).toBeNull();
   });
 });
@@ -868,4 +868,223 @@ test('a plugin whose description cannot be read is left alone: pluginSys reports
   expect(blocked.size).toBe(0);
   expect(text(root, 'plugins/adminUsers/userAccount.json5')).toBe(USERS);
   expect(text(root, 'data/rateLimiter/pluginConfig.json5')).toBe('{ "active": 1 }');
+});
+
+// ── Second independent reading ───────────────────────────────────────────────
+
+describe('second independent reading', () => {
+  const unlessRoot = asRoot ? test.skip : test;
+  const ACCOUNTS = 'plugins/adminUsers/userAccount.json5';
+  const LOG = 'data/analytics/analytics-2026-12.jsonl';
+  const pluginWith = (name, custom) => ({
+    [`plugins/${name}/pluginDescription.json5`]: description(name, true),
+    [`plugins/${name}/pluginConfig.default.json5`]: '{ "custom": {} }',
+    [`plugins/${name}/pluginConfig.json5`]: JSON.stringify({ custom }),
+  });
+  /** An interrupted boot: this file had already moved. */
+  const interruptedAfter = (root, file) => {
+    fs.mkdirSync(path.join(root, 'data/adminUsers'), { recursive: true });
+    fs.renameSync(path.join(root, 'plugins/adminUsers', file), path.join(root, 'data/adminUsers', file));
+    return root;
+  };
+  const locked = async (root, folder, mode, run = () => relocatePluginData(root)) => {
+    fs.chmodSync(path.join(root, folder), mode);
+    try { return await run(); } finally { fs.chmodSync(path.join(root, folder), 0o700); }
+  };
+  const failedBoot = (root) => locked(root, 'plugins/rateLimiter/logs', 0o500);
+
+  test('a -wal from a second old folder is not put beside the database in use', async () => {
+    const root = newRoot({ ...pluginWith('dbApi', { SQLitePath: './archivi' }), 'archivi/media/media.db': 'in uso', 'data/dbApi/media/media.db': 'di prima', 'data/dbApi/media/media.db-wal': 'righe di prima' });
+    await relocatePluginData(root);
+    expect(fs.readdirSync(path.join(root, 'data/media/dbApi'))).toEqual(['media.db']);
+  });
+
+  test('back to the old version after an interrupted boot: the accounts go back too', async () => {
+    const root = interruptedAfter(oldSite(), 'userAccount.json5');
+    await relocatePluginData.goBack(root);
+    expect(filesOf(root)[ACCOUNTS]).toBe(USERS);
+  });
+
+  unlessRoot('the accounts are in a folder that cannot be read: the plugin does not start without them', async () => {
+    const { blocked } = await locked(interruptedAfter(oldSite(), 'userAccount.json5'), 'data/adminUsers', 0o000);
+    expect(blocked.has('adminUsers')).toBe(true);
+  });
+
+  unlessRoot('dataPath is already /data/<plugin>: a failed boot, or the way back, do not take the data away', async () => {
+    const root = oldSite({ ...pluginWith('analytics', { dataPath: '../../data/analytics' }), [LOG]: '{"v":1}\n' });
+    await failedBoot(root);
+    expect(filesOf(root)[LOG]).toBe('{"v":1}\n');
+    await relocatePluginData(root);
+    await relocatePluginData.goBack(root);
+    expect(filesOf(root)[LOG]).toBe('{"v":1}\n');
+  });
+
+  unlessRoot('data/_relocation cannot be opened: a failure, not an exception', async () => {
+    const root = oldSite();
+    fs.mkdirSync(path.join(root, 'data/_relocation'));
+    const { failure } = await locked(root, 'data/_relocation', 0o000);
+    expect(failure.code).toBe('EACCES');
+  });
+
+  unlessRoot('a copy whose original had not gone yet does not become a second version', async () => {
+    const root = oldSite({ 'data/adminUsers/userAccount.json5': USERS });
+    await failedBoot(root);
+    fs.writeFileSync(path.join(root, ACCOUNTS), '{ "users": { "maria": {} } }');
+    expect((await relocatePluginData(root)).blocked.size).toBe(0);
+    expect(text(root, 'data/adminUsers/userAccount.json5')).toContain('maria');
+  });
+
+  test('from outside the project a file is copied once: what goes away stays away, what changes stays', async () => {
+    const elsewhere = newRoot({ 'analytics-2026-11.jsonl': 'nov', 'analytics-2026-12.jsonl': 'dic' });
+    fs.mkdirSync(path.join(elsewhere, 'vuota'));
+    const root = newRoot(pluginWith('analytics', {}));
+    fs.symlinkSync(elsewhere, path.join(root, 'plugins/analytics/data'));
+    await relocatePluginData(root);
+    fs.rmSync(path.join(root, 'data/analytics/analytics-2026-11.jsonl'));
+    fs.appendFileSync(path.join(root, LOG), ' e oltre');
+    await relocatePluginData(root);
+    expect(filesOf(root)).toMatchObject({ [LOG]: 'dic e oltre' });
+    expect(filesOf(root)['data/analytics/analytics-2026-11.jsonl']).toBeUndefined();
+    expect(fs.readdirSync(elsewhere)).toContain('vuota');
+  });
+
+  test('no room on the other disk: known before copying anything', async () => {
+    const root = oldSite();
+    onTwoDisks(root);
+    const stat = fs.statSync;
+    jest.spyOn(fs, 'statSync').mockImplementation((file, ...rest) => (String(file).startsWith(path.join(root, 'data')) ? Object.assign(Object.create(stat(file, ...rest)), { dev: 1 }) : stat(file, ...rest)));
+    jest.spyOn(fs, 'statfsSync').mockReturnValue({ bsize: 1, bavail: 3 });
+    const copies = jest.spyOn(fs, 'copyFileSync');
+    expect((await relocatePluginData(root)).failure.message).toContain('ENOSPC');
+    expect(copies).not.toHaveBeenCalled();
+  });
+
+  unlessRoot('interrupted, then its plugin is skipped: it does not start without its files', async () => {
+    const root = interruptedAfter(oldSite(), 'userAccount.json5');
+    const { skipped, blocked } = await locked(root, 'plugins/adminUsers/backups', 0o000);
+    expect(skipped).toMatchObject([{ plugin: 'adminUsers' }]);
+    expect(blocked.has('adminUsers') || filesOf(root)[ACCOUNTS] === USERS).toBe(true);
+  });
+
+  unlessRoot('it lives in /data, its accounts are still in plugins/, and the boot fails: it does not start without them', async () => {
+    const { blocked } = await failedBoot(interruptedAfter(oldSite(), 'pluginConfig.json5'));
+    expect(blocked.get('adminUsers').split).toEqual([ACCOUNTS]);
+  });
+
+  unlessRoot('a failed boot never writes outside the project', async () => {
+    const elsewhere = newRoot({ 'analytics-2026-12.jsonl': 'dic' });
+    await failedBoot(oldSite({ ...pluginWith('analytics', { dataPath: elsewhere }), 'data/analytics/analytics-2026-11.jsonl': 'nov' }));
+    expect(fs.readdirSync(elsewhere)).toEqual(['analytics-2026-12.jsonl']);
+  });
+
+  test('with sudo, across two disks, a file keeps its owner', async () => {
+    const root = oldSite();
+    onTwoDisks(root);
+    jest.spyOn(process, 'getuid').mockReturnValue(0);
+    const chown = jest.spyOn(fs, 'chownSync').mockImplementation(() => {});
+    await relocatePluginData(root);
+    expect(chown.mock.calls.map(([file]) => path.relative(root, file))).toContain('data/adminUsers/userAccount.json5.relocating');
+  });
+
+  test('half of a copy is not a file to move', async () => {
+    const root = oldSite({ 'plugins/rateLimiter/logs/attempts.jsonl.relocating': '{"a' });
+    await relocatePluginData(root);
+    expect(Object.keys(filesOf(root)).filter((f) => /^data.*relocating$/.test(f))).toEqual([]);
+  });
+
+  unlessRoot('with sudo, and data/ of another user: nothing goes where its owner could not open it', async () => {
+    const root = oldSite();
+    const data = path.join(root, 'data');
+    const stat = fs.statSync;
+    jest.spyOn(process, 'getuid').mockReturnValue(0);
+    jest.spyOn(fs, 'chownSync').mockImplementation(() => {});
+    jest.spyOn(fs, 'statSync').mockImplementation((file, ...rest) => (String(file) === data ? Object.assign(Object.create(stat(file, ...rest)), { uid: 0 }) : stat(file, ...rest)));
+    const before = filesOf(root);
+    const { failure } = await relocatePluginData(root);
+    expect(failure.message).toContain(`chown -R ${stat(root).uid} ${data}`);
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  test('half a copy, on either side, does not stay around: it may hold the accounts', async () => {
+    const root = oldSite({ 'plugins/adminUsers/userAccount.json5.relocating': USERS, 'data/adminUsers/userRole.json5.relocating': '{' });
+    await relocatePluginData(root);
+    expect(Object.keys(filesOf(root)).filter((f) => f.endsWith('.relocating'))).toEqual([]);
+  });
+
+  test('two plugins whose settings lead to the same folder: the files go with the first, and the boot goes on', async () => {
+    const root = newRoot({
+      ...pluginWith('analytics', { dataPath: '../../comune' }), ...pluginWith('sentinel', { dataPath: '../../comune' }),
+      'comune/analytics-2026-12.jsonl': 'dic', 'comune/sentinel-2026-12-23.jsonl': 's',
+    });
+    expect((await relocatePluginData(root)).failure).toBeNull();
+    expect(filesOf(root)).toMatchObject({ [LOG]: 'dic', 'data/sentinel/sentinel-2026-12-23.jsonl': 's' });
+
+    const shared = newRoot({ ...pluginWith('adminAnalytics', {}), 'plugins/adminAnalytics/backups/analytics-2026-12.jsonl': 'dic', ...pluginWith('analytics', { dataPath: '../adminAnalytics/backups' }) });
+    expect((await relocatePluginData(shared)).failure).toBeNull();
+    expect(Object.values(filesOf(shared)).filter((content) => content === 'dic')).toHaveLength(1);
+  });
+
+  test('back from two copies of a configuration: the one in use goes back, and it says where the other is', async () => {
+    const root = newRoot({ ...pluginWith('seo', { titolo: 'di ieri' }), 'data/seo/pluginConfig.json5': '{ "custom": { "titolo": "in uso" } }' });
+    const { discarded } = await relocatePluginData.goBack(root);
+    expect(text(root, 'plugins/seo/pluginConfig.json5')).toContain('in uso');
+    expect(discarded).toHaveLength(1);
+    expect(text(root, discarded[0])).toContain('di ieri');
+  });
+
+  test('data/ is a link to another disk: the databases in it are moved, not copied, and go back', async () => {
+    const root = newRoot({ ...pluginWith('dbApi', {}), ...pluginWith('media', {}) });
+    const disk = newRoot({ 'dbApi/media/media.db': 'righe' });
+    fs.symlinkSync(disk, path.join(root, 'data'));
+    expect((await relocatePluginData(root)).copied).toEqual([]);
+    expect(filesOf(disk)).toMatchObject({ 'media/dbApi/media.db': 'righe' });
+    expect(filesOf(disk)['dbApi/media/media.db']).toBeUndefined();
+    await relocatePluginData.goBack(root);
+    expect(filesOf(disk)).toMatchObject({ 'dbApi/media/media.db': 'righe' });
+  });
+
+  unlessRoot('data/ is a disk of its own, with its lost+found: nobody looks into it', async () => {
+    const root = newRoot({ ...pluginWith('dbApi', {}), 'data/dbApi/media/media.db': 'righe' });
+    fs.mkdirSync(path.join(root, 'data/lost+found'));
+    const { skipped, failure } = await locked(root, 'data/lost+found', 0o000);
+    expect({ skipped, failure }).toEqual({ skipped: [], failure: null });
+    expect(filesOf(root)).toMatchObject({ 'data/media/dbApi/media.db': 'righe' });
+  });
+
+  test('the way back does not write outside the project, and says which files stay in /data', async () => {
+    const elsewhere = newRoot({ 'analytics-2026-11.jsonl': 'nov' });
+    const root = newRoot(pluginWith('analytics', { dataPath: elsewhere }));
+    await relocatePluginData(root);
+    fs.writeFileSync(path.join(root, LOG), 'dic');
+    expect((await relocatePluginData.goBack(root)).left.sort()).toEqual(['data/analytics/analytics-2026-11.jsonl', LOG]);
+    expect(filesOf(elsewhere)).toEqual({ 'analytics-2026-11.jsonl': 'nov' });
+  });
+
+  test('across two disks it says that /data must be a volume, in a container', async () => {
+    const root = oldSite();
+    onTwoDisks(root);
+    const stat = fs.statSync;
+    jest.spyOn(fs, 'statSync').mockImplementation((file, ...rest) => (String(file) === path.join(root, 'data') ? Object.assign(Object.create(stat(file, ...rest)), { dev: 1 }) : stat(file, ...rest)));
+    await relocatePluginData(root);
+    expect(said.join('\n')).toContain('su un altro disco');
+    said.length = 0;
+    jest.restoreAllMocks();
+    for (const level of ['log', 'warn', 'error']) jest.spyOn(console, level).mockImplementation((line) => { said.push(String(line)); });
+    await relocatePluginData(oldSite());
+    expect(said.join('\n')).not.toContain('su un altro disco');
+  });
+
+  test('a plugin that does not follow the standard has nothing to choose', async () => {
+    const root = newRoot({ ...pluginWith('vecchio', {}), 'plugins/vecchio/pluginDescription.json5': description('vecchio', false), 'data/vecchio/pluginConfig.json5': '{ "active": 1 }' });
+    const before = filesOf(root);
+    await expect(relocatePluginData.keepCopies(root, 'vecchio', 'data')).rejects.toThrow(/usesDataFolder/);
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  test('putting back a snapshot takes nothing away from outside the project', async () => {
+    const elsewhere = newRoot({ 'analytics-2026-12.jsonl': 'dic' });
+    const snapshot = newRoot({ ...pluginWith('analytics', {}), 'data/analytics/pluginConfig.json5': '{}' });
+    await relocatePluginData.makeRoomFor(newRoot(pluginWith('analytics', { dataPath: elsewhere })), snapshot);
+    expect(fs.readdirSync(elsewhere)).toEqual(['analytics-2026-12.jsonl']);
+  });
 });

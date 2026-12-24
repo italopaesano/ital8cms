@@ -78,7 +78,7 @@ function loadPlugin(pluginSys, pathPluginFolder) {
 /**
  * Funzione chiamata quando il plugin viene installato per la prima volta
  *
- * Viene eseguita UNA SOLA VOLTA quando isInstalled = 0.
+ * Viene eseguita quando isInstalled non è 1: la prima volta, e di nuovo dopo un `reset`.
  * Usa questa funzione per:
  * - Creare tabelle nel database
  * - Copiare file di configurazione
@@ -95,7 +95,10 @@ function installPlugin(pluginSys, pathPluginFolder) {
   const dataFolder = resolveDataDir(pathPluginFolder);
   fs.mkdirSync(dataFolder, { recursive: true });
 
-  // Esempio: crea un file di configurazione iniziale
+  // Esempio: crea un file di dati iniziale. Solo se manca: questa funzione può girare di
+  // nuovo, dopo un `reset` o una reinstallazione, e i dati di chi usa il plugin restano
+  const settingsPath = path.join(dataFolder, 'settings.json');
+  if (fs.existsSync(settingsPath)) return;
   const initialData = {
     createdAt: new Date().toISOString(),
     settings: {
@@ -104,10 +107,7 @@ function installPlugin(pluginSys, pathPluginFolder) {
     }
   };
 
-  fs.writeFileSync(
-    path.join(dataFolder, 'settings.json'),
-    JSON.stringify(initialData, null, 2)
-  );
+  fs.writeFileSync(settingsPath, JSON.stringify(initialData, null, 2));
 
   console.log(`[${pluginName}] Installazione completata`);
 }

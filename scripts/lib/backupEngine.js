@@ -28,6 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const assertDataReadable = require('../../core/assertDataReadable');
 
 const BACKUP_DIRNAME = 'backups';
 const TREE_SUBDIR = 'tree';
@@ -67,6 +68,21 @@ function readGitSha(projectRoot) {
 // risultava modificato, e da lì `npm run update` si rifiutava di partire.
 const AS_THEY_ARE = { recursive: true, force: true, verbatimSymlinks: true };
 
+// `data` fa eccezione: lei, o la cartella di un plugin al suo interno, può essere un
+// collegamento a un altro disco, e ci sono gli account. Conta ciò che contengono: si copia
+// quello, e si rimette dove il collegamento porta.
+const whereItLeads = (dir) => { try { return fs.realpathSync(dir); } catch (_) { return dir; } };
+
+function copyEntry(src, dest, filter) {
+  if (path.basename(src) !== 'data') { fs.cpSync(src, dest, { ...AS_THEY_ARE, filter }); return; }
+  const to = whereItLeads(dest);
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+  for (const name of fs.readdirSync(src)) {
+    if (name === 'lost+found') continue; // del sistema, se `data` è un disco a sé: non si può leggere
+    fs.cpSync(whereItLeads(path.join(src, name)), whereItLeads(path.join(to, name)), { ...AS_THEY_ARE, filter });
+  }
+}
+
 /**
  * Filtro profondo per fs.cpSync: esclude node_modules (ovunque), *.sock e .tmp a
  * qualsiasi profondità. (backups/ e .git top-level sono gestiti a monte, saltando
@@ -104,6 +120,7 @@ function isExcludedTopLevel(name, { withNodeModules, includeGit }) {
  * @returns {{name:string, dir:string, treeDir:string, manifest:object}}
  */
 function createBackup(projectRoot, opts = {}) {
+  assertDataReadable(projectRoot);
   const withNodeModules = opts.withNodeModules === true;
   const includeGit = opts.includeGit !== false;
   const reason = opts.reason || 'manual';
@@ -128,9 +145,13 @@ function createBackup(projectRoot, opts = {}) {
   for (const ent of entries) {
     const name2 = ent.name;
     if (isExcludedTopLevel(name2, { withNodeModules, includeGit })) continue;
-    const src = path.join(projectRoot, name2);
-    const dest = path.join(treeDir, name2);
-    fs.cpSync(src, dest, { ...AS_THEY_ARE, filter: deepFilter });
+    try {
+      copyEntry(path.join(projectRoot, name2), path.join(treeDir, name2), deepFilter);
+    } catch (err) {
+      // Uno snapshot a metà è peggio di nessuno: `restore --latest` sceglierebbe quello.
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw new Error(`${name2}: ${err.message}`, { cause: err });
+    }
     fileCount++;
   }
 
@@ -237,6 +258,7 @@ function pruneBackups(projectRoot, keep) {
  * @returns {Promise<{name:string, restored:string[], setAside:string[], manifest:(object|null)}>}
  */
 async function restoreBackup(projectRoot, name) {
+  assertDataReadable(projectRoot);
   const found = findBackup(projectRoot, name);
   const treeDir = path.join(found.dir, TREE_SUBDIR);
   if (!fs.existsSync(treeDir)) throw new Error(`snapshot corrotto (manca tree/): ${name}`);
@@ -256,14 +278,15 @@ async function restoreBackup(projectRoot, name) {
   const replace = (src, dest) => {
     const there = fs.lstatSync(dest, { throwIfNoEntry: false });
     if (there && !there.isDirectory()) fs.rmSync(dest, { force: true });
+    // Le ultime scritture di un database SQLite stanno in file accanto. Quelli di adesso,
+    // applicati al database di allora, lo rovinerebbero.
+    if (dest.endsWith('.db')) for (const beside of ['-wal', '-shm', '-journal']) if (!fs.existsSync(src + beside)) fs.rmSync(dest + beside, { force: true });
     return true;
   };
 
   const restored = [];
   for (const ent of fs.readdirSync(treeDir, { withFileTypes: true })) {
-    const src = path.join(treeDir, ent.name);
-    const dest = path.join(projectRoot, ent.name);
-    fs.cpSync(src, dest, { ...AS_THEY_ARE, filter: replace });
+    copyEntry(path.join(treeDir, ent.name), path.join(projectRoot, ent.name), replace);
     restored.push(ent.name);
   }
   return { name, restored, setAside, manifest: found.manifest };

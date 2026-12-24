@@ -71,6 +71,7 @@ beforeEach(() => {
     'data/delCms/pluginConfig.json5': { active: 1, custom: { nome: 'scelto' } },
     'data/spento/pluginConfig.json5': { active: 1 },
     'data/_relocation/2026/moves.json5': '{}',
+    'data/_relocation/2026/before/plugins/delCms/pluginConfig.json5': '{ "password": "di prima" }',
   });
 });
 
@@ -97,14 +98,27 @@ describe('uninstall and purge', () => {
     await removePlugin(root, 'contatti', PURGE);
     expect(snapshot()).toEqual(left);
     expect(fs.readdirSync(at('data')).sort()).toEqual(['_relocation', 'delCms', 'spento']);
+    expect(fs.existsSync(at('data/_relocation/2026/before/plugins/delCms'))).toBe(true);
   });
 
   test('a plugin that comes with the CMS loses only its data: git sees nothing', async () => {
-    const left = without('data/delCms/');
-    const { code: gone } = await removePlugin(root, 'delCms', PURGE);
+    // The copies made when its files were moved are data of the plugin too.
+    const left = without('data/delCms/', 'data/_relocation/2026/before/plugins/delCms/');
+    const { code: gone, copies } = await removePlugin(root, 'delCms', PURGE);
     expect(gone).toBeNull();
+    expect(copies).toEqual([at('data/_relocation/2026/before/plugins/delCms')]);
     expect(snapshot()).toEqual(left);
     expect(git(root, 'status', '--porcelain', 'plugins')).toBe('');
+  });
+
+  test('a live file published by its repository by mistake, and taken away by the installation, is nothing to lose', async () => {
+    const clone = at('plugins/contatti');
+    write(clone, { 'pluginConfig.json5': '{}' });
+    git(clone, 'add', '-f', 'pluginConfig.json5');
+    git(clone, 'commit', '-qm', 'vivo per errore');
+    git(clone, 'tag', 'pubblicato');
+    fs.rmSync(path.join(clone, 'pluginConfig.json5'));
+    expect((await inspectRemoval(root, 'contatti', UNINSTALL)).obstacles).toEqual([]);
   });
 
   test('a plugin that is a link: the link goes, what it leads to stays', async () => {
@@ -116,6 +130,7 @@ describe('uninstall and purge', () => {
   });
 
   test('data left without their plugin are listed, and only purge deletes them', async () => {
+    fs.mkdirSync(at('data/lost+found')); // of the system, if data/ is a disk of its own
     expect(leftoverData(root)).toEqual([]);
     await removePlugin(root, 'contatti', UNINSTALL);
     expect(leftoverData(root)).toEqual([{ plugin: 'contatti', files: 2, bytes: expect.any(Number) }]);
@@ -139,6 +154,8 @@ describe('what prevents it', () => {
     ['it is essential and only its data are left', 'contatti', PURGE, () => { config({ essentialPlugins: ['contatti'] }); fs.rmSync(clone(), { recursive: true }); }, /essentialPlugins/],
     ['another active plugin needs it', 'contatti', UNINSTALL, () => dependent('delCms', 1, 'contatti'), /altri plugin attivi: delCms/],
     ['a plugin needs one that would start again switched off', 'spento', PURGE, () => dependent('delCms', 1, 'spento'), /altri plugin attivi: delCms/],
+    ['the panel wants a service from it', 'contatti', UNINSTALL, () => write(root, { 'core/admin/adminConfig.json5': { services: { rubrica: { plugin: 'contatti', required: true }, posta: { plugin: 'contatti', required: false } } } }), /pretende il servizio rubrica da/],
+    ['the theme in use needs it', 'contatti', UNINSTALL, () => { config({ activeTheme: 'mio' }); write(root, { 'themes/mio/themeConfig.json5': { pluginDependency: { contatti: '^1.0.0' } } }); }, /necessario al tema in uso: mio/],
     ['the CMS wants a function from it', 'contatti', UNINSTALL, () => config({ globalFunctionsWhitelist: { mappa: { plugin: 'contatti', required: true } } }), /pretende mappa\(\)/],
     ['its data are among its code', 'contatti', UNINSTALL, () => write(clone(), { 'pluginDescription.json5': { name: 'contatti', version: '1.0.0' } }), /non segue lo standard \/data/],
     ['its data have not been moved yet', 'contatti', PURGE, () => fs.renameSync(at('data/contatti/pluginConfig.json5'), path.join(clone(), 'pluginConfig.json5')), /avvia il CMS una volta/],
@@ -231,6 +248,17 @@ describe('interrupted, or half refused', () => {
     stuck.mockRestore();
     expect((await removePlugin(root, 'delCms', PURGE)).remains).toBeNull();
     expect(fs.existsSync(at('data/_removed'))).toBe(false);
+  });
+
+  test('the data are on a disk mounted there: they go, and the place stays', async () => {
+    const rename = fs.renameSync;
+    jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (from === at('data/contatti')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      return rename(from, to);
+    });
+    await removePlugin(root, 'contatti', PURGE);
+    expect(fs.readdirSync(at('data/contatti'))).toEqual([]);
+    expect(fs.existsSync(at('plugins/contatti'))).toBe(false);
   });
 
   test('with /data on another disk the code goes all the same', async () => {

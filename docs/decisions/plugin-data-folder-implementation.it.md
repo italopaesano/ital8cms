@@ -318,8 +318,8 @@ della regola 9.
 
 ### Fase 6 — Permessi e ritorno indietro
 
-Permessi 700 (T9): si toglie l'accesso solo agli **altri** utenti, un gruppo scelto apposta
-resta. Il ritorno a una versione vecchia (D7) usa il registro e la stessa funzione di
+Permessi 700 (T9): si chiude una cartella aperta a tutti; una già chiusa agli **altri**
+resta com'è, col gruppo che qualcuno ha scelto apposta. Il ritorno a una versione vecchia (D7) usa il registro e la stessa funzione di
 spostamento, al contrario. Il comando N10. Nel `.gitignore` si aggiungono le posizioni
 vecchie che mancano (`mailer`, e `backups/` di ogni plugin); le altre righe restano (T10).
 

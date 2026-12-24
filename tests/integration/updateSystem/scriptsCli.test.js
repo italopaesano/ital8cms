@@ -52,6 +52,17 @@ describe('backup → list → restore roundtrip', () => {
     expect(JSON.parse(run('backupList.js', ['--json'], root).out).backups.length).toBe(0);
   });
 
+  test('--latest passes over a snapshot that was interrupted: it has no manifest', () => {
+    expect(run('backup.js', ['--no-git', '--json'], root).code).toBe(0);
+    const half = path.join(root, 'backups', 'backup-31-12-2026_23-59-59');
+    fs.mkdirSync(path.join(half, 'tree'), { recursive: true });
+    fs.writeFileSync(path.join(half, 'tree', 'data.txt'), 'half');
+    fs.utimesSync(half, new Date(), new Date(Date.now() + 60000)); // the newest
+    fs.writeFileSync(path.join(root, 'data.txt'), 'MODIFIED');
+    expect(run('restore.js', ['--latest', '--yes'], root).code).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'data.txt'), 'utf8')).toBe('v1');
+  });
+
   test('restore --name with path traversal is rejected (matched against real backups only)', () => {
     // con almeno un backup reale presente, un nome-traversal non combacia con nessuna cartella
     expect(run('backup.js', ['--no-git', '--json'], root).code).toBe(0);

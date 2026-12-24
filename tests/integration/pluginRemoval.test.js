@@ -75,6 +75,14 @@ test('a plugin goes away, its data only when asked, and the site carries on', as
   expect(has(`data/${PLUGIN}`)).toBe(false);
   expect(cli(['purge', '--list']).said).toContain('nessun dato rimasto');
 
+  // Launched by somebody who cannot look into data/, « nothing to do » would be a lie.
+  if (!process.getuid || process.getuid() !== 0) {
+    fs.chmodSync(path.join(site.dir, 'data/seo'), 0o000);
+    const blind = [['reset', 'seo', '--dry-run'], ['migrate', 'seo', '--dry-run'], ['relocate', 'seo', '--keep', 'data'], ['purge', '--list']].map((args) => cli(args));
+    fs.chmodSync(path.join(site.dir, 'data/seo'), 0o700);
+    for (const answer of blind) expect(answer).toEqual({ status: 1, said: expect.stringContaining('non puoi leggere data/seo/') });
+  }
+
   // A plugin of the CMS starts again from its defaults, and its GUI with it.
   expect(cli(['purge', 'seo', '--yes']).said).toContain('valori di default');
   expect(has('data/seo')).toBe(false);

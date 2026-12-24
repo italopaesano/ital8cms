@@ -104,20 +104,15 @@ themes/*/node_modules/
 /plugins/dbApi/dbFile/*.db
 /plugins/dbApi/dbFile/pluginsDb/*.db
 
-# /data/ — dati e impostazioni VIVI, fuori dalle cartelle dei plugin.
+# /data/<plugin>/ — configurazioni vive, account, log e copie dei plugin: tutto ciò che nasce
+# o cambia sul posto (docs/decisions/plugin-data-folder.it.md). La crea il boot, chiusa agli
+# altri utenti.
 #
-# UNA riga al posto di una ventina. Struttura: /data/<sottosistema>/<plugin>/<file>
-# — il primo livello nomina il sottosistema che possiede quello spazio (così due
-# sottosistemi non si contendono un nome), il secondo il plugin proprietario (così
-# due plugin non si sovrappongono). Oggi esiste /data/dbApi/ (spazi dati dei
-# plugin, SPEC.it.md §4); /data/settings/ è registrato in TODO.md §2 come
-# cantiere separato.
-#
-# .gitkeep versionato come per /www: tiene la cartella nel repo senza versionarne
-# il contenuto. La cartella NON viene creata dal boot se manca — la crea dbApi
-# pigramente, dopo che il gate di scrivibilità l'ha sondata.
-/data/*
-!/data/.gitkeep
+# Senza `/` finale e senza un .gitkeep versionato, di proposito: /data può essere un
+# collegamento a un altro disco. Con un file tracciato al suo interno git lo vedrebbe
+# mancante, `npm run update` si rifiuterebbe, e `git checkout` metterebbe al posto del
+# collegamento una cartella vuota, cioè un sito senza utenti.
+/data
 
 # Public web root (user site content): keep the folder, ignore everything inside.
 # Covers site pages and runtime-generated files (e.g. SEO plugin's sitemap.xml / robots.txt).

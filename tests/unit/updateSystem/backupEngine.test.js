@@ -49,6 +49,72 @@ describe('backupEngine', () => {
     expect(fs.readFileSync(path.join(root, 'file.txt'), 'utf8')).toBe('v1');
   });
 
+  // The accounts are in there: a snapshot with only the link would have none.
+  test('data/ is a link to another disk: the snapshot has what it holds, and the restore puts it back there', async () => {
+    const disk = path.join(root, 'node_modules', 'disk2'); // anywhere the snapshot does not look
+    fs.mkdirSync(disk);
+    fs.writeFileSync(path.join(disk, 'users.json5'), 'v1');
+    fs.symlinkSync(disk, path.join(root, 'data'));
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    fs.writeFileSync(path.join(disk, 'users.json5'), 'lost');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readFileSync(path.join(disk, 'users.json5'), 'utf8')).toBe('v1');
+    expect(fs.lstatSync(path.join(root, 'data')).isSymbolicLink()).toBe(true);
+  });
+
+  test('the same for the folder of one plugin', async () => {
+    const disk = path.join(root, 'node_modules', 'disk2');
+    fs.mkdirSync(disk);
+    fs.writeFileSync(path.join(disk, 'pluginConfig.json5'), 'v1');
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.symlinkSync(disk, path.join(root, 'data', 'analytics'));
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    expect(fs.readFileSync(path.join(b.dir, 'tree/data/analytics/pluginConfig.json5'), 'utf8')).toBe('v1');
+    fs.rmSync(path.join(disk, 'pluginConfig.json5'));
+    await backupEngine.restoreBackup(root, b.name);
+    expect(fs.readFileSync(path.join(disk, 'pluginConfig.json5'), 'utf8')).toBe('v1');
+  });
+
+  const unlessRoot = process.getuid && process.getuid() === 0 ? test.skip : test;
+  const locked = (folder, run) => {
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+    fs.chmodSync(path.join(root, folder), 0o000);
+    try { return run(); } finally { fs.chmodSync(path.join(root, folder), 0o700); }
+  };
+
+  unlessRoot('data/ is a disk of its own: its lost+found does not stop the snapshot', () => {
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.writeFileSync(path.join(root, 'data', 'x.json5'), 'v1');
+    const b = locked('data/lost+found', () => backupEngine.createBackup(root, { includeGit: false }));
+    expect(fs.readdirSync(path.join(b.dir, 'tree/data'))).toEqual(['x.json5']);
+  });
+
+  unlessRoot('launched by who cannot look into data/: it says so, and makes no snapshot without accounts', () => {
+    locked('data/adminUsers', () => {
+      expect(() => backupEngine.createBackup(root, { includeGit: false })).toThrow(/non puoi leggere data\/adminUsers\/.*utente che esegue il CMS/);
+    });
+    expect(backupEngine.listBackups(root)).toEqual([]);
+  });
+
+  unlessRoot('a snapshot that stops half way does not stay: --latest would choose it', () => {
+    locked('zzz', () => {
+      expect(() => backupEngine.createBackup(root, { includeGit: false })).toThrow(/^zzz: /);
+    });
+    expect(backupEngine.listBackups(root)).toEqual([]);
+  });
+
+  test('a database put back is not left beside the last writes of another moment', async () => {
+    const space = path.join(root, 'data/seo/dbApi');
+    fs.mkdirSync(space, { recursive: true });
+    // Some file systems list a folder in the order of creation: the two orders are both here.
+    const then = ['seo.db', 'uno.db', 'uno.db-wal', 'due.db-wal', 'due.db'];
+    for (const name of then) fs.writeFileSync(path.join(space, name), 'allora');
+    const b = backupEngine.createBackup(root, { includeGit: false });
+    for (const name of [...then, 'seo.db-wal', 'seo.db-shm']) fs.writeFileSync(path.join(space, name), 'adesso');
+    await backupEngine.restoreBackup(root, b.name);
+    expect(Object.fromEntries(fs.readdirSync(space).map((f) => [f, fs.readFileSync(path.join(space, f), 'utf8')]))).toEqual(Object.fromEntries(then.map((name) => [name, 'allora'])));
+  });
+
   // One is tracked by git: rewritten, it would look changed and block `npm run update`.
   test('a relative link comes back as it was, not with the path of this folder', async () => {
     fs.symlinkSync('../file.txt', path.join(root, 'sub', 'link.txt'));

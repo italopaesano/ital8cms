@@ -216,6 +216,26 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     expect(fs.readdirSync(DATA_DIR).sort()).toEqual(['fixtureStore.json5', 'messaggi.jsonl', 'pluginConfig.json5']);
   }, 30000);
 
+  test('del descrittore di prima restano le scelte di chi lo usa, non ciò che descriveva il codice di allora', async () => {
+    // Una sezione del pannello che non esiste più fermerebbe il CMS al riavvio.
+    buildSourceRepo({ usesDataFolder: true });
+    const shipped = path.join(sourceRepoDir, 'pluginConfig.default.json5');
+    fs.writeFileSync(shipped, fs.readFileSync(shipped, 'utf8').replace('dependency: {},', 'dependency: { "bootstrap": "^1.0.0" },\n  adminSections: ["nuova"],'));
+    git(['commit', '--quiet', '-am', 'versione nuova'], sourceRepoDir);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), '// mia\n{ schemaVersion: 1, active: 0, isInstalled: 1, weight: 7, adminSections: ["vecchia"], dependency: { "sparito": "^1.0.0" }, dbEngines: ["sqlite"], custom: { greeting: "scelto da me" } }\n');
+    const job = { ...makeJob(), reuseData: true };
+
+    await pluginsInstall._runInstall(job, { cloneTimeoutMs: 30000, maxJobHistory: 50 });
+
+    expect(job.error).toBeNull();
+    const live = loadJson5(path.join(DATA_DIR, 'pluginConfig.json5'));
+    expect(live).toMatchObject({ weight: 7, custom: { greeting: 'scelto da me' }, adminSections: ['nuova'], dependency: { bootstrap: '^1.0.0' }, nodeModuleDependency: {} });
+    expect(live.dependency.sparito).toBeUndefined();
+    expect(live.dbEngines).toBeUndefined();
+    expect(job.warnings).toEqual([]); // « isInstalled » è del vivo di prima, non un errore dell'autore
+  }, 30000);
+
   test('riusandoli, un\'installazione fallita toglie solo i file nati con lei', async () => {
     buildSourceRepo({ usesDataFolder: true });
     writeFile('pluginDescription.json5', '{ name: "altroNome", version: "0.0.1", usesDataFolder: true }\n');

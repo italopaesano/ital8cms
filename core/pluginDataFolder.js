@@ -40,6 +40,7 @@
  *   getPluginDataFolder.ensure(pathPluginFolder)         → same as the first, creating it
  *   getPluginDataFolder.strayCopyOf(pathPluginFolder, file) → the file, if it is ONLY in the other place
  *   getPluginDataFolder.createPrivate(folder)            → creates a folder only its owner can open
+ *   getPluginDataFolder.isPluginName(name)               → is a folder of `/data` one of a plugin?
  *
  * Only a folder inside `plugins/` is a plugin. Themes use the same config modules, and
  * for them every answer is their own folder — also for a theme that ships a
@@ -146,29 +147,47 @@ function otherFolderOf(pathPluginFolder) {
  * @param {string} pathPluginFolder
  * @param {string} fileName - Relative to the data folder, e.g. `userAccount.json5`
  * @returns {string|null} The path of the stray copy, or `null`.
+ * @throws {Error} if nobody can look there: « I cannot tell » is not « there is none ».
  */
 function strayCopyOf(pathPluginFolder, fileName) {
   const other = otherFolderOf(pathPluginFolder);
   if (!other || fs.existsSync(path.join(getPluginDataFolder(pathPluginFolder), fileName))) return null;
   const copy = path.join(other, fileName);
-  return fs.existsSync(copy) ? copy : null;
+  return fs.statSync(copy, { throwIfNoEntry: false }) ? copy : null;
 }
 
 /**
  * Creates a folder, and the missing ones above it, that only its owner can open: password
  * hashes and private settings go there. An existing folder is left as it is.
  *
- * Started once with `sudo`, the CMS would leave folders of root that the service could
- * not even enter afterwards. So they take the owner of the folder that contains them.
+ * Two things come from the folder that contains them. The owner, when the CMS is started
+ * with `sudo`: it would leave folders of root, that the service could not even enter
+ * afterwards. And the group, if `data/` is open to one and closed to everybody else:
+ * somebody chose it, for the backups for example, and it must be able to go all the way.
  *
  * @param {string} folder
  */
 function createPrivate(folder) {
   const first = fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  if (!first || typeof process.getuid !== 'function' || process.getuid() !== 0) return;
-  const { uid, gid } = fs.statSync(path.dirname(first));
-  for (let dir = path.resolve(folder); dir.length >= path.resolve(first).length; dir = path.dirname(dir)) fs.chownSync(dir, uid, gid);
+  if (!first) return;
+  const { mode, uid, gid } = fs.statSync(path.dirname(first));
+  const chosenGroup = path.basename(first) !== DATA_ROOT_NAME && (mode & 0o007) === 0 ? mode & 0o070 : 0;
+  const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  if (!chosenGroup && !asRoot) return;
+  for (let dir = path.resolve(folder); dir.length >= path.resolve(first).length; dir = path.dirname(dir)) {
+    if (chosenGroup) fs.chmodSync(dir, 0o700 | chosenGroup);
+    if (asRoot) fs.chownSync(dir, uid, gid);
+  }
 }
+
+/**
+ * Whether a name in `/data` can be that of a plugin. Those starting with `_` belong to the
+ * CMS, and others may belong to the system: `lost+found`, if `/data` is a disk of its own.
+ *
+ * @param {string} name
+ * @returns {boolean}
+ */
+const isPluginName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(name);
 
 /**
  * Like `getPluginDataFolder`, and the folder exists when it returns.
@@ -189,3 +208,4 @@ module.exports.otherFolderOf = otherFolderOf;
 module.exports.strayCopyOf = strayCopyOf;
 module.exports.ensure = ensure;
 module.exports.createPrivate = createPrivate;
+module.exports.isPluginName = isPluginName;

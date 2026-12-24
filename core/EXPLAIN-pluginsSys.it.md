@@ -40,7 +40,9 @@ Tre cose da sapere:
   per le configurazioni, funzioni del suo oggetto condiviso per il resto.
 
 Un plugin **senza** il flag continua a funzionare nel vecchio modo, con un avviso al boot;
-dalla 1.0 non verrà caricato. Regole complete e motivi:
+dalla 1.0 non verrà caricato. Quando lo adotta, il CMS sposta da sé configurazioni e
+`backups/`; **gli altri suoi dati li sposta lui**, in `upgradePlugin()`: il core non può
+sapere quali sono. Regole complete e motivi:
 [`docs/decisions/plugin-data-folder.it.md`](../docs/decisions/plugin-data-folder.it.md).
 
 ---

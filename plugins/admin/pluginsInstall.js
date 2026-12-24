@@ -43,6 +43,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const loadJson5 = require('../../core/loadJson5');
 const setJson5Key = require('../../core/setJson5Key');
+const removeJson5Key = require('../../core/removeJson5Key');
 const materializeDirDefaults = require('../../core/materializeDirDefaults');
 const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
@@ -247,11 +248,28 @@ function leftoverDataProblem(pluginName, reuseData) {
 }
 
 // Annulla un'installazione fallita: il codice clonato e i file vivi nati con lui. Se si
-// stavano riusando dei dati la cartella c'era già, e il resto non si tocca.
-function rollbackPluginDir(pluginName, { reuseData, createdFiles }) {
+// stavano riusando dei dati la cartella c'era già, e torna com'era.
+function rollbackPluginDir(pluginName, { reuseData, createdFiles, reusedDescriptor }) {
     const code = targetPluginDir(pluginName);
     const born = reuseData ? createdFiles : [getPluginDataFolder.dataFolderOf(code)];
     for (const target of [...born, code]) fs.rmSync(target, { recursive: true, force: true });
+    if (reusedDescriptor) fs.writeFileSync(reusedDescriptor.file, reusedDescriptor.content);
+}
+
+// Con i dati riusati c'è anche il descrittore di prima, scritto per un'altra versione del
+// codice. Queste chiavi non sono scelte di chi usa il plugin: descrivono il codice, e vale
+// quello che si sta installando. Con una sezione che non esiste più il CMS non partirebbe.
+const KEYS_OF_THE_CODE = ['adminSections', 'dependency', 'nodeModuleDependency', 'dbEngines'];
+
+async function alignReusedDescriptor(packageDir) {
+    const file = path.join(getPluginDataFolder(packageDir), 'pluginConfig.json5');
+    const content = fs.readFileSync(file);
+    const shipped = loadJson5(path.join(packageDir, 'pluginConfig.default.json5'));
+    for (const key of KEYS_OF_THE_CODE) {
+        if (key in shipped) await setJson5Key(file, key, shipped[key]);
+        else await removeJson5Key(file, key);
+    }
+    return { file, content };
 }
 
 function writeJson5Atomic(filePath, dataObj, headerComment) {
@@ -489,7 +507,7 @@ function validateClonedPlugin(pluginDir, expectedPluginName) {
 
     // `isInstalled` è stato runtime (scritto qui e a ogni boot da pluginSys): nel
     // .default non ci va. Non è bloccante — finalizePluginConfig lo sovrascrive.
-    if (typeof config.isInstalled !== 'undefined') {
+    if (typeof loadJson5(configDefaultPath).isInstalled !== 'undefined') {
         warnings.push('Il pluginConfig.default.json5 dichiara "isInstalled": è uno stato runtime e non appartiene al default (valore ignorato).');
     }
     try {
@@ -621,6 +639,7 @@ async function runInstall(job, installConfig) {
 
     let createdDir = false;
     let createdFiles = [];
+    let reusedDescriptor = null;
 
     try {
         // FASE 1 - URL parsing già fatto in handler; qui usiamo i valori già validati.
@@ -687,6 +706,7 @@ async function runInstall(job, installConfig) {
         pushPhase(job, 'materializeConfigs', true,
             matRes.value.created.length ? `generati: ${matRes.value.created.join(', ')}` : 'nessun config da generare');
         matRes.value.warnings.forEach(w => job.warnings.push(w));
+        if (job.reuseData) reusedDescriptor = await alignReusedDescriptor(targetPluginDir(job.pluginName));
 
         // FASE 5 - validazione
         const valRes = validateClonedPlugin(targetPluginDir(job.pluginName), job.pluginName);
@@ -738,7 +758,7 @@ async function runInstall(job, installConfig) {
             let rollbackOk = true;
             let rollbackErr = null;
             try {
-                rollbackPluginDir(job.pluginName, { reuseData: job.reuseData, createdFiles });
+                rollbackPluginDir(job.pluginName, { reuseData: job.reuseData, createdFiles, reusedDescriptor });
             } catch (e) {
                 rollbackOk = false;
                 rollbackErr = e.message;

@@ -27,10 +27,12 @@ const { execFileSync } = require('child_process');
 const loadJson5 = require('./loadJson5');
 const getPluginDataFolder = require('./pluginDataFolder');
 
-const { createPrivate, dataFolderOf, usesDataFolder } = getPluginDataFolder;
+const { createPrivate, dataFolderOf, isPluginName, usesDataFolder } = getPluginDataFolder;
 
 // Where a folder waits to be deleted. Names starting with `_` belong to the CMS.
 const BIN = path.join('data', '_removed');
+// Where the relocation keeps the copies it made (core/relocatePluginData.js).
+const ARCHIVE = path.join('data', '_relocation');
 
 const codeOf = (root, plugin) => path.join(root, 'plugins', plugin);
 const isThere = (file) => fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined;
@@ -48,12 +50,16 @@ function comesWithTheCms(root, plugin) {
 // Made by npm: `npm install` brings them back.
 const REBUILT = /^"?(node_modules\/|package-lock\.json$)/;
 
+// Not here any more: nothing to lose. The live files that a repository publishes by mistake
+// are among these, because the installation takes them away.
+const DELETED = /^( D|D ) /;
+
 /** What exists only in this copy of the code: files, commits never pushed, stashes. */
 function onlyHere(code) {
   // Named, or git would climb from a damaged repository to that of the CMS.
   const own = (...args) => git(code, `--git-dir=${path.join(code, '.git')}`, `--work-tree=${code}`, ...args);
   return [
-    ...own('status', '--porcelain', '--ignored', '--untracked-files=all').map((line) => line.slice(3)).filter((file) => !REBUILT.test(file)),
+    ...own('status', '--porcelain', '--ignored', '--untracked-files=all').filter((line) => !DELETED.test(line)).map((line) => line.slice(3)).filter((file) => !REBUILT.test(file)),
     ...own('log', '--branches', 'HEAD', '--not', '--remotes', '--tags', '--format=commit %h %s'),
     ...own('stash', 'list'),
   ];
@@ -79,6 +85,25 @@ function startsActive(code) {
   try { return Number(loadJson5(path.join(code, 'pluginConfig.default.json5')).active) === 1; } catch (_) { return false; }
 }
 
+const configIn = (root, ...parts) => { try { return loadJson5(path.join(root, ...parts)) || {}; } catch (_) { return {}; } };
+
+/** Whoever, outside `plugins/`, cannot do without it: after the removal the CMS would not start, or would lose its theme. */
+function whoElseNeedsIt(root, plugin) {
+  const { essentialPlugins = [], globalFunctionsWhitelist = {}, activeTheme, adminActiveTheme } = loadJson5(path.join(root, 'ital8Config.json5'));
+  const wantedBy = (entries) => Object.entries(entries || {}).filter(([, entry]) => entry && entry.plugin === plugin && entry.required).map(([name]) => name);
+  const functions = wantedBy(globalFunctionsWhitelist);
+  const services = wantedBy(configIn(root, 'core/admin/adminConfig.json5').services);
+  const themes = [...new Set([activeTheme, adminActiveTheme])].filter((theme) => theme && Object.hasOwn(configIn(root, 'themes', theme, 'themeConfig.json5').pluginDependency || {}, plugin));
+  return {
+    essential: essentialPlugins.includes(plugin),
+    reasons: [
+      ...(functions.length > 0 ? [`globalFunctionsWhitelist di ital8Config.json5 pretende ${functions.map((f) => `${f}()`).join(', ')} da questo plugin: senza, il CMS non parte`] : []),
+      ...(services.length > 0 ? [`core/admin/adminConfig.json5 pretende il servizio ${services.join(', ')} da questo plugin: senza, il CMS non parte`] : []),
+      ...(themes.length > 0 ? [`è necessario al tema in uso: ${themes.join(', ')}`] : []),
+    ],
+  };
+}
+
 function obstaclesToCode(root, plugin, code) {
   if (isLink(code)) return []; // only the link goes
   if (!isThere(path.join(code, '.git'))) {
@@ -90,6 +115,13 @@ function obstaclesToCode(root, plugin, code) {
   } catch (err) {
     return [`git non sa dire se in plugins/${plugin}/ c'è qualcosa che il suo repository non ha: ${String(err.stderr || err.message).trim()}`];
   }
+}
+
+/** Older versions of its files: those kept when they were moved to `/data`. */
+function copiesOf(root, plugin) {
+  const archive = path.join(root, ARCHIVE);
+  if (!isThere(archive)) return [];
+  return fs.readdirSync(archive).flatMap((run) => ['before', 'discarded'].flatMap((kind) => ['plugins', 'data'].map((side) => path.join(archive, run, kind, side, plugin)))).filter(isThere);
 }
 
 /** What the plugin has on a database server, which is in no folder. */
@@ -104,8 +136,9 @@ async function onDatabaseServer(root, plugin, options) {
  * @param {string} root - The project root.
  * @param {string} plugin
  * @param {{data: boolean}} options
- * @returns {Promise<{code: string|null, data: string|null, database: object|null, obstacles: string[]}>}
+ * @returns {Promise<{code: string|null, data: string|null, copies: string[], database: object|null, obstacles: string[]}>}
  *   `code` and `data`: the folders that would go, `null` if they stay or are not there.
+ *   `copies`: folders with older versions of its files, kept by the relocation.
  *   `database`: what would go on the server (see `dropPluginSpace` in plugins/dbApi/main.js).
  *   `obstacles`: why it cannot be done; empty means it can.
  */
@@ -113,15 +146,14 @@ async function inspectRemoval(root, plugin, { data }) {
   const code = codeOf(root, plugin);
   const dataFolder = dataFolderOf(code);
   const obstacles = [];
-  const result = { code: null, data: null, database: null, obstacles };
+  const result = { code: null, data: null, copies: [], database: null, obstacles };
 
-  // As for an installation from a repository: it also keeps out `_relocation` and `..`.
-  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(plugin)) obstacles.push(`"${plugin}" non può essere il nome di un plugin`);
+  if (!isPluginName(plugin)) obstacles.push(`"${plugin}" non può essere il nome di un plugin`);
   else if (!isThere(code) && !(data && isThere(dataFolder))) obstacles.push(`non esiste${isThere(dataFolder) ? `: restano solo i suoi dati, in data/${plugin}/. Per cancellarli: npm run cli -- purge ${plugin}` : ''}`);
   if (obstacles.length > 0) return result;
 
-  const { essentialPlugins = [], globalFunctionsWhitelist = {} } = loadJson5(path.join(root, 'ital8Config.json5'));
-  if (essentialPlugins.includes(plugin)) obstacles.push('è fra gli essentialPlugins di ital8Config.json5: il CMS non può farne a meno');
+  const { essential, reasons } = whoElseNeedsIt(root, plugin);
+  if (essential) obstacles.push('è fra gli essentialPlugins di ital8Config.json5: il CMS non può farne a meno');
 
   const bundled = isThere(code) && comesWithTheCms(root, plugin);
   if (isThere(code)) {
@@ -135,11 +167,11 @@ async function inspectRemoval(root, plugin, { data }) {
     if (result.code || !startsActive(code)) {
       const dependents = activeDependents(root, plugin);
       if (dependents.length > 0) obstacles.push(`è necessario ad altri plugin attivi: ${dependents.join(', ')}. Prima vanno disattivati`);
-      const wanted = Object.entries(globalFunctionsWhitelist).filter(([, f]) => f && f.plugin === plugin && f.required).map(([name]) => `${name}()`);
-      if (wanted.length > 0) obstacles.push(`globalFunctionsWhitelist di ital8Config.json5 pretende ${wanted.join(', ')} da questo plugin: senza, il CMS non parte`);
+      obstacles.push(...reasons);
     }
   }
 
+  if (data) result.copies = copiesOf(root, plugin);
   if (data && isThere(dataFolder)) {
     result.data = dataFolder;
     if (isLink(dataFolder)) obstacles.push(`data/${plugin} è un collegamento a ${fs.readlinkSync(dataFolder)}: quei file vanno cancellati a mano`);
@@ -167,8 +199,10 @@ function discard(root, folders) {
     try {
       fs.renameSync(folder, path.join(fs.mkdtempSync(path.join(bin, 'x')), path.basename(folder)));
     } catch (err) {
-      if (err.code !== 'EXDEV') throw err;
-      fs.rmSync(folder, { recursive: true });
+      if (err.code === 'EXDEV') fs.rmSync(folder, { recursive: true });
+      // A disk of its own is mounted there: what it holds goes, the place where it is stays.
+      else if (err.code === 'EBUSY') for (const name of fs.readdirSync(folder)) fs.rmSync(path.join(folder, name), { recursive: true });
+      else throw err;
     }
   }
   try {
@@ -193,7 +227,7 @@ async function removePlugin(root, plugin, options) {
   // The server first: it is the one that can still refuse. Then the code before the data:
   // interrupted in between, what is left is `leftoverData`, and the command can be repeated.
   if (found.database) await onDatabaseServer(root, plugin, {});
-  return { ...found, remains: discard(root, [found.code, found.data].filter(Boolean)) };
+  return { ...found, remains: discard(root, [found.code, found.data, ...found.copies].filter(Boolean)) };
 }
 
 /** The files in a folder, links not followed: `{ files, bytes }`. */
@@ -218,7 +252,7 @@ function leftoverData(root) {
   const data = path.join(root, 'data');
   if (!isThere(data)) return [];
   return fs.readdirSync(data, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_') && !isThere(codeOf(root, entry.name)))
+    .filter((entry) => entry.isDirectory() && isPluginName(entry.name) && !isThere(codeOf(root, entry.name)))
     .map(({ name }) => ({ plugin: name, ...sizeOf(path.join(data, name)) }));
 }
 

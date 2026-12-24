@@ -45,7 +45,7 @@ const { assertPossible, isPartial, moveAll, sameContent, sameFile } = require('.
 const getPluginDataFolder = require('./pluginDataFolder');
 const LEGACY_PATHS = require('./legacyPluginDataPaths');
 
-const { createPrivate, dataFolderOf, usesDataFolder } = getPluginDataFolder;
+const { createPrivate, dataFolderOf, isPluginName, usesDataFolder } = getPluginDataFolder;
 
 const DESCRIPTOR = 'pluginConfig.json5';
 const DEFAULT_SUFFIX = '.default.json5';
@@ -80,11 +80,13 @@ function filesUnder(folder, inside = '') {
   });
 }
 
-/** Whether a folder is really outside the project, links followed. */
+/** Whether a folder is really outside the project, links followed. `data/` can lead to another disk: what is in there is inside. */
 function isOutside(root, folder) {
   const real = (dir) => { try { return fs.realpathSync(dir); } catch (_) { return path.resolve(dir); } };
-  const rel = path.relative(real(root), real(folder));
-  return rel.startsWith('..') || path.isAbsolute(rel);
+  return [root, path.join(root, 'data')].every((dir) => {
+    const rel = path.relative(real(dir), real(folder));
+    return rel.startsWith('..') || path.isAbsolute(rel);
+  });
 }
 
 // ── Where the files of a plugin are, before and after ────────────────────────
@@ -104,7 +106,8 @@ const customIn = (folder) => (isFile(path.join(folder, DESCRIPTOR)) && loadJson5
 /**
  * The pairs of folders of a plugin: `{ kind, old, now, owns, database }`. `owns` tells
  * which names, at the first level, belong to it; without it everything inside does,
- * subfolders included. The descriptor comes last.
+ * subfolders included. The descriptor comes last. `old` and `now` are the same folder for
+ * whoever had already pointed `dataPath` to `/data/<plugin>/`.
  *
  * @param {object} [settings] - `dataPath` and `SQLitePath` to use before those in the files
  */
@@ -130,6 +133,7 @@ function placesOf(root, plugin, settings = {}) {
     return [...folders].flatMap((folder) => {
       const place = (name) => ({ old: path.join(folder, name), now: path.join(root, 'data', name, to) });
       return [...new Set([...namesIn(folder), ...namesIn(path.join(root, 'data'))])]
+        .filter(isPluginName)
         .filter((name) => has(place(name).old, name) || has(place(name).now, name))
         .map((name) => ({ kind: 'data', ...place(name), owns, database: name }));
     });
@@ -142,7 +146,7 @@ function placesOf(root, plugin, settings = {}) {
     { kind: 'data', old: code, now: data, owns: (name) => name.includes('.backup-v') }, // left by core/migrationRunner.js
     { kind: 'config', old: code, now: data, owns: (name) => configs.includes(name) && name !== DESCRIPTOR },
     { kind: 'config', old: code, now: data, owns: (name) => name === DESCRIPTOR },
-  ].filter(({ old, now }) => old !== now);
+  ];
 }
 
 /**
@@ -156,8 +160,9 @@ function filesOn(side, root, plugin, settings) {
     const outside = names.length > 0 && isOutside(root, old);
     return names.map((name) => ({ plugin, kind, database, outside, old: path.join(old, name), now: path.join(now, name) }));
   });
-  // With two possible old folders, a file of the new place goes back to the first.
-  return [...new Map(files.map((file) => [file[side], file]).reverse()).values()].reverse();
+  // With two possible old folders, a file of the new place goes back to the first: the one
+  // in the settings. If that is the new place itself, the file has nowhere to go.
+  return [...new Map(files.map((file) => [file[side], file]).reverse()).values()].reverse().filter(({ old, now }) => old !== now);
 }
 
 // ── What to do with each file ────────────────────────────────────────────────
@@ -220,7 +225,8 @@ function decideDatabase(root, files) {
 /**
  * Every file still in the old place, with its decision:
  *   'nothing'      the two places are the same folder, or it is not ours
- *   'copy'         outside the project: the original stays there
+ *   'copy'         outside the project: the original stays there. Once: nobody writes there
+ *                  any more, and what is deleted from `/data` must not come back
  *   'move'         the normal case
  *   'finish'       the new place already has it: only the original has to go
  *   'keep-data'    another copy is in use: this one is set aside
@@ -236,19 +242,20 @@ function decisionsFor(root, plugin) {
   }
   const decided = new Map([...databases.values()].flatMap((group) => decideDatabase(root, group).map((decision, i) => [group[i], decision])));
 
-  const taken = new Set();
+  // Two old folders can want the same place: the first one has it, that of the settings in
+  // use. A database is one place with all its files.
+  const taken = new Map(); // place → the folder that has it
   return files.map((file) => {
-    const { old, now, outside } = file;
+    const { old, now, outside, database } = file;
+    const [place, from] = [database ? path.dirname(now) : now, path.dirname(old)];
     const exists = fs.existsSync(now);
     let decision;
     if (exists && sameFile(old, now)) decision = 'nothing';
-    // Two old folders with a file of the same name: the first one, that of the settings
-    // in use, has the place.
-    else if (taken.has(now)) decision = 'keep-data';
+    else if (taken.has(place) && taken.get(place) !== from) decision = 'keep-data';
     else if (decided.has(file)) decision = decided.get(file);
     else decision = exists ? choose(root, file) : 'move';
-    if (outside && decision !== 'nothing') decision = decision === 'move' ? 'copy' : 'nothing';
-    if (decision !== 'nothing') taken.add(now);
+    if (outside && decision !== 'nothing') decision = decision === 'move' && livesInTheOldPlace(root, plugin) ? 'copy' : 'nothing';
+    if (decision !== 'nothing' && !taken.has(place)) taken.set(place, from);
     return { ...file, decision };
   });
 }
@@ -295,9 +302,10 @@ function newArchive(root) {
   };
 }
 
-/** Removes what is empty in a folder, then the folder and its parents: never `plugins/<x>`, nor `data`. */
+/** Removes what is empty in a folder, then the folder and its parents: never `plugins/<x>`, nor `data`, nor through a link that leads outside. */
 function removeEmptyFolders(root, folder) {
-  const removable = (dir) => /^(plugins[\\/][^\\/]+[\\/]|data[\\/])./.test(path.relative(root, dir));
+  const removable = (dir) => /^data[\\/]./.test(path.relative(root, dir))
+    || (/^plugins[\\/][^\\/]+[\\/]./.test(path.relative(root, dir)) && !isOutside(root, dir));
   const empty = (dir) => {
     for (const name of namesIn(dir)) if (isFolder(path.join(dir, name))) empty(path.join(dir, name));
     try {
@@ -312,6 +320,16 @@ function removeEmptyFolders(root, folder) {
   } catch (_) { /* tidying up is never a reason to fail */ }
 }
 
+/** Half a copy that an interruption left, on either side: it may hold password hashes. */
+function dropPartials(root, plugin) {
+  try {
+    for (const folder of new Set(placesOf(root, plugin).flatMap(({ old, now }) => (isOutside(root, old) ? [now] : [old, now])))) {
+      if (!isFolder(folder)) continue;
+      for (const name of fs.readdirSync(folder).filter(isPartial)) fs.rmSync(path.join(folder, name), { force: true });
+    }
+  } catch (_) { /* whoever needs these folders right after will say what is wrong with them */ }
+}
+
 /** What remains in the old folders of data, inside `plugins/`: the plugin does not recognise it. */
 function leftBehind(root, plugin) {
   const code = codeOf(root, plugin);
@@ -324,6 +342,12 @@ function leftBehind(root, plugin) {
 
 // ── After a failure ──────────────────────────────────────────────────────────
 
+/** Whether a configuration that the plugin ships with its `.default` is not among its code. */
+function lacksConfigs(root, plugin) {
+  const code = codeOf(root, plugin);
+  return fs.readdirSync(code).some((name) => name.endsWith(DEFAULT_SUFFIX) && !isFile(path.join(code, name.replace(DEFAULT_SUFFIX, '.json5'))));
+}
+
 /**
  * Nothing could be moved, so every plugin that still lives in the old place must find all
  * its files there, also those that an earlier, interrupted boot had already moved.
@@ -333,8 +357,15 @@ function leftBehind(root, plugin) {
 function bringTogether(root, plugins) {
   const split = new Map();
   for (const plugin of plugins) {
+    const old = livesInTheOldPlace(root, plugin);
     try {
-      const old = livesInTheOldPlace(root, plugin);
+      // Interrupted after a copy across disks, before its original was gone: as soon as
+      // the original changes, the two would look like two versions.
+      if (old) {
+        for (const file of filesOn('now', root, plugin)) {
+          if (!file.outside && isFile(file.old) && !sameFile(file.old, file.now) && sameContent(file.old, file.now)) fs.unlinkSync(file.now);
+        }
+      }
       const missing = () => filesOn(old ? 'now' : 'old', root, plugin)
         .filter((file) => !file.outside && !fs.existsSync(old ? file.old : file.now) && (old || file.kind === 'config'));
       if (old) {
@@ -347,9 +378,30 @@ function bringTogether(root, plugins) {
       }
       const left = missing().map((file) => (old ? file.now : file.old));
       if (left.length > 0) split.set(plugin, left);
-    } catch (_) { /* it cannot be read: pluginSys will say what is wrong with it */ }
+    } catch (err) {
+      // Nobody can look into its new folder, and here something is missing: it may be
+      // there. Otherwise its own files are wrong, and pluginSys will say it.
+      if (old && err.code && lacksConfigs(root, plugin)) split.set(plugin, [err.path || dataFolderOf(codeOf(root, plugin))]);
+    }
   }
   return split;
+}
+
+/**
+ * Started with sudo: new folders take the owner of the one that contains them. If it is
+ * not the owner of the files, afterwards the service could not open its own data.
+ */
+function assertSameOwner(root, steps) {
+  if (typeof process.getuid !== 'function' || process.getuid() !== 0) return;
+  for (const { from, to } of steps) {
+    const { uid: owner } = fs.statSync(from);
+    let folder = path.dirname(to);
+    while (!fs.existsSync(folder)) folder = path.dirname(folder);
+    const { uid } = fs.statSync(folder);
+    if (owner === 0 || owner === uid) continue;
+    const top = path.join(root, path.relative(root, folder).split(path.sep)[0]);
+    throw new Error(`${path.relative(root, folder) || root} è dell'utente ${uid}, ma i file da spostare sono dell'utente ${owner}, che poi non potrebbe aprirli. Rimedio: chown -R ${owner} ${top}`);
+  }
 }
 
 // ── The settings that pointed to the old folders ─────────────────────────────
@@ -369,22 +421,25 @@ function retiredSettings(root, plugins) {
 
 /**
  * @param {string} root - The project root.
- * @returns {Promise<{moved: number, plugins: string[], discarded: string[], copied: string[], left: string[], settings: object[], archive: string|null,
+ * @returns {Promise<{moved: number, plugins: string[], discarded: string[], copied: string[], left: string[], settings: object[], archive: string|null, acrossDisks: boolean,
  *   blocked: Map<string, {copies: Array<{plugin: string, data: string}>, split: string[]}>, skipped: Array<{plugin: string, reason: string}>, failure: Error|null}>}
  *   Paths are relative to the root. `blocked`: plugins that must not start, for the two
  *   copies of a configuration or for files divided between the two places. `skipped`:
  *   plugins left where they are. `failure`: why nothing at all was moved. It never throws.
  */
 async function relocatePluginData(root) {
-  const result = { moved: 0, plugins: [], discarded: [], copied: [], left: [], settings: [], archive: null, blocked: new Map(), skipped: [], failure: null };
+  const result = { moved: 0, plugins: [], discarded: [], copied: [], left: [], settings: [], archive: null, acrossDisks: false, blocked: new Map(), skipped: [], failure: null };
   const archive = newArchive(root);
   const { relative } = archive;
   const plugins = followers(root);
 
   const files = [];
+  const claimed = new Set(); // two plugins whose settings lead to the same folder: the first one has it
   for (const plugin of plugins) {
     try {
-      const own = decisionsFor(root, plugin);
+      dropPartials(root, plugin);
+      const own = decisionsFor(root, plugin).filter(({ old }) => !claimed.has(old));
+      for (const { old } of own) claimed.add(old);
       const copies = own.filter(({ decision }) => decision === 'conflict').map(({ old, now }) => ({ plugin: relative(old), data: relative(now) }));
       if (copies.length > 0) result.blocked.set(plugin, { copies, split: [] });
       else files.push(...own.filter(({ decision }) => decision !== 'nothing'));
@@ -400,6 +455,7 @@ async function relocatePluginData(root) {
     // Before, not after: across disks it can take minutes, and a silent boot gets killed.
     console.log(`[RELOCATE] sposto ${steps.length} file dei plugin in /data/<plugin>/: non interrompere l'avvio`);
     try {
+      assertSameOwner(root, steps);
       assertPossible(steps);
       await archive.writeDown(files, [], false);
       archive.copyConfigs(files);
@@ -407,7 +463,9 @@ async function relocatePluginData(root) {
     } catch (err) {
       result.failure = err;
       // With files that could not go back, the copies are the safety net: they stay.
-      if (!err.notUndone || err.notUndone.length === 0) fs.rmSync(archive.folder, { recursive: true, force: true });
+      if (!err.notUndone || err.notUndone.length === 0) {
+        try { fs.rmSync(archive.folder, { recursive: true, force: true }); } catch (_) { /* only notes, of something that did not happen */ }
+      }
       for (const { to } of [...steps, { to: archive.folder }]) removeEmptyFolders(root, path.dirname(to));
     }
   }
@@ -417,6 +475,7 @@ async function relocatePluginData(root) {
     result.plugins = [...new Set(files.map(({ plugin }) => plugin))];
     result.discarded = steps.filter(({ to }) => to.startsWith(archive.folder + path.sep)).map(({ to }) => relative(to));
     result.copied = files.filter(({ decision }) => decision === 'copy').map(({ old }) => old);
+    result.acrossDisks = fs.statSync(path.join(root, 'plugins')).dev !== fs.statSync(path.join(root, 'data')).dev;
     for (const plugin of result.plugins) for (const { old } of placesOf(root, plugin)) removeEmptyFolders(root, old);
     result.left = result.plugins.flatMap((plugin) => leftBehind(root, plugin)).map(relative);
   }
@@ -451,6 +510,7 @@ async function relocatePluginData(root) {
  * @returns {Promise<string[]>} the copies set aside, relative to the root; empty if there was no conflict
  */
 async function keepCopies(root, plugin, side) {
+  if (!usesDataFolder(codeOf(root, plugin))) throw new Error(`${plugin} non segue lo standard /data (usesDataFolder): la sua configurazione è quella in plugins/${plugin}/, e non c'è niente da scegliere`);
   const { relative, setAside, writeDown } = newArchive(root);
   const conflicts = decisionsFor(root, plugin).filter(({ decision }) => decision === 'conflict');
   if (conflicts.length === 0) return [];
@@ -509,29 +569,43 @@ async function restoreSettings(root, plugin, settings) {
  *
  * @param {string} root
  * @param {string[]} [plugins] - default: all those that follow the standard
- * @returns {Promise<{moved: number, plugins: string[], archive: string|null}>}
+ * @returns {Promise<{moved: number, plugins: string[], discarded: string[], left: string[], archive: string|null}>}
+ *   `discarded`: copies that were in the old place, and are not the ones in use.
+ *   `left`: files that stay in `/data`, because their old folder is outside the project
  */
 async function goBack(root, plugins = followers(root)) {
   const archive = newArchive(root);
   const { relative } = archive;
-  const moving = plugins.filter((plugin) => isFile(path.join(dataFolderOf(codeOf(root, plugin)), DESCRIPTOR)));
+  // A boot interrupted half way: these plugins still live in the old place, but some of
+  // their files had already left it.
+  const split = bringTogether(root, plugins.filter((plugin) => livesInTheOldPlace(root, plugin)));
+  if (split.size > 0) throw new Error(`questi file non si possono riunire agli altri del loro plugin: ${[...split.values()].flat().map(relative).join(', ')}`);
+
+  const moving = plugins.filter((plugin) => !livesInTheOldPlace(root, plugin));
   const settings = new Map(moving.map((plugin) => [plugin, recordedSettings(root, plugin)]));
   const valuesOf = (plugin) => Object.fromEntries(Object.entries(settings.get(plugin)).map(([key, { value }]) => [key, value]));
 
-  const files = moving.flatMap((plugin) => filesOn('now', root, plugin, valuesOf(plugin))).filter((file) => !file.outside && !(fs.existsSync(file.old) && sameFile(file.old, file.now)))
-    .map((file) => ({ ...file, decision: 'back' }));
-  if (files.length === 0) return { moved: 0, plugins: [], archive: null };
+  const all = moving.flatMap((plugin) => filesOn('now', root, plugin, valuesOf(plugin))).filter(({ old, now }) => !(fs.existsSync(old) && sameFile(old, now)));
+  const left = all.filter(({ outside }) => outside).map(({ now }) => relative(now));
+  const files = all.filter(({ outside }) => !outside).map((file) => ({ ...file, decision: 'back' }));
+  if (files.length === 0) return { moved: 0, plugins: [], discarded: [], left, archive: null };
 
   const steps = files.flatMap(({ old, now }) => [...(fs.existsSync(old) ? [{ from: old, to: archive.setAside(old) }] : []), { from: now, to: old }]);
   assertPossible(steps);
   await archive.writeDown(files, [], false);
   archive.copyConfigs(files);
   // First the settings: interrupted here, the next boot takes them away again.
-  for (const plugin of moving) await restoreSettings(root, plugin, settings.get(plugin));
+  for (const plugin of moving) if (isFile(path.join(dataFolderOf(codeOf(root, plugin)), DESCRIPTOR))) await restoreSettings(root, plugin, settings.get(plugin));
   moveAll(steps);
   for (const { from } of steps) removeEmptyFolders(root, path.dirname(from));
   await archive.writeDown(files, [], true);
-  return { moved: files.length, plugins: [...new Set(files.map(({ plugin }) => plugin))], archive: relative(archive.folder) };
+  return {
+    moved: files.length,
+    plugins: [...new Set(files.map(({ plugin }) => plugin))],
+    discarded: steps.filter(({ to }) => to.startsWith(archive.folder + path.sep)).map(({ to }) => relative(to)),
+    left,
+    archive: relative(archive.folder),
+  };
 }
 
 /**
@@ -570,7 +644,7 @@ function box(print, lines) {
 
 const list = (title, items) => (items.length > 0 ? [title, ...items.map((item) => `  • ${item}`)] : []);
 
-function report({ moved, plugins, discarded, copied, left, settings, archive, blocked, skipped, failure }) {
+function report({ moved, plugins, discarded, copied, left, settings, archive, acrossDisks, blocked, skipped, failure }) {
   if (failure) {
     const stuck = failure.notUndone || [];
     box(console.warn, [
@@ -588,6 +662,7 @@ function report({ moved, plugins, discarded, copied, left, settings, archive, bl
       `📦  ${moved} file di ${plugins.length} plugin spostati in /data/<plugin>/`,
       '',
       `Registro, e configurazioni com'erano: ${archive}/`,
+      ...(acrossDisks ? ['⚠  data/ è su un altro disco rispetto a plugins/. In un container dev\'essere un', '   volume, o questi file spariscono insieme a lui.'] : []),
       ...list('Copie doppie, non usate e conservate:', discarded),
       ...list('Copiati da cartelle fuori dal progetto, dove gli originali restano:', copied),
       ...list('Rimasti dove erano, perché il plugin non li riconosce:', left),

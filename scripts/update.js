@@ -178,6 +178,12 @@ async function main() {
       try {
         const back = await relocatePluginData.goBack(projectRoot);
         process.stdout.write(`  ✓ ${back.moved} file di ${back.plugins.length} plugin${back.archive ? ` (registro in ${back.archive})` : ''}\n`);
+        if (back.discarded.length > 0) process.stdout.write(`  ℹ in plugins/ c'erano ${back.discarded.length} altre versioni di questi file: sono conservate in ${back.archive}/discarded/\n`);
+        if (back.left.length > 0) {
+          process.stdout.write('  ⚠ la cartella di prima di questi file è fuori dal progetto, dove non si scrive: restano in data/, e la versione vecchia non li vedrà\n');
+          for (const file of back.left.slice(0, 15)) process.stdout.write(`      ${file}\n`);
+          if (back.left.length > 15) process.stdout.write(`      … e altri ${back.left.length - 15}\n`);
+        }
       } catch (err) {
         fs.rmSync(LOCK_FILE, { force: true });
         fail(`i file dei plugin non si possono riportare in plugins/, e senza la versione ${target.tag} partirebbe senza utenti: ${err.message}\n  Nessuna modifica applicata.`);

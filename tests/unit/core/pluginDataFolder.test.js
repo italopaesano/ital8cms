@@ -126,6 +126,25 @@ describe('getPluginDataFolder — the contract', () => {
   });
 });
 
+const mode = (dir) => (fs.statSync(dir).mode & 0o777).toString(8);
+
+test.each([
+  ['closed: only its owner', 0o700, '700'],
+  ['open to a group chosen on purpose: that group goes all the way in', 0o750, '750'],
+  ['still open to everybody, as git or a mount can leave it: nobody has chosen anything', 0o755, '700'],
+])('what is born inside data/ — %s', (_, dataMode, expected) => {
+  fs.mkdirSync(path.join(root, 'data'));
+  fs.chmodSync(path.join(root, 'data'), dataMode);
+  getPluginDataFolder.createPrivate(path.join(dataFolder, 'logs/archive'));
+  expect([dataFolder, path.join(dataFolder, 'logs'), path.join(dataFolder, 'logs/archive')].map(mode)).toEqual([expected, expected, expected]);
+});
+
+test('data/ itself does not take the group of the project', () => {
+  fs.chmodSync(root, 0o750);
+  getPluginDataFolder.createPrivate(dataFolder);
+  expect([path.join(root, 'data'), dataFolder].map(mode)).toEqual(['700', '700']);
+});
+
 describe('the config lifecycle follows the flag', () => {
   beforeEach(() => describePlugin({ usesDataFolder: true }));
 

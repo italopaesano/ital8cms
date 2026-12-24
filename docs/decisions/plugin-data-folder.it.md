@@ -72,7 +72,8 @@ Misurato il 2026-12-23 su un'installazione avviata da zero:
    Spariscono le impostazioni `SQLitePath` (`dbApi`) e `dataPath` (`analytics`,
    `sentinel`, `exampleComplete`).
 8. **`/data` è privata:** mai servita via web, ignorata da git, leggibile solo
-   dall'utente che esegue il CMS. Contiene hash di password.
+   dall'utente che esegue il CMS, e quindi solo da lui si lanciano i comandi che la
+   leggono. Un gruppo ci entra se qualcuno glielo apre apposta. Contiene hash di password.
 
 ### Passaggio allo standard
 
@@ -115,6 +116,9 @@ Misurato il 2026-12-23 su un'installazione avviata da zero:
 16. **I dati rimasti senza plugin vengono segnalati, mai cancellati da soli**
     (`purge --list`). Se si installa un plugin con il nome di uno che ha lasciato dati,
     il CMS chiede se riusarli o ripartire da zero: potrebbe essere di un altro autore.
+    Riusandoli restano le scelte di chi usa il plugin, non ciò che nel descrittore
+    descriveva il codice di prima. Un plugin copiato a mano in `plugins/` li riusa senza
+    domande: nessuno può farle.
 
 ### Eccezioni approvate
 
@@ -157,10 +161,14 @@ progetto e non su quelli di terzi:
    l'originale.
 4. **Se si interrompe a metà**, al boot successivo completa ciò che manca. Se nemmeno
    quello riesce riporta tutto indietro, e se non può ferma il plugin rimasto diviso.
-5. **Ciò che sta fuori dal progetto si copia**, e l'originale resta: chi prova
-   l'aggiornamento su una copia del sito non deve svuotare quello vero.
+5. **Ciò che sta fuori dal progetto si copia**, una volta sola, e l'originale resta: chi
+   prova l'aggiornamento su una copia del sito non deve svuotare quello vero.
 6. **Lascia un registro** in `/data/_relocation/<data>/` (regola 4): cosa è andato dove,
    le configurazioni com'erano, e le copie doppie che non ha usato.
+
+**Cosa resta a chi scrive un plugin di terzi.** Il core sposta ciò che è uguale per tutti:
+configurazioni, `backups/` e copie delle migrazioni. Non conosce gli altri dati di un plugin
+che non è del progetto: chi adotta il flag li sposta da sé, in `upgradePlugin()`.
 
 Deve avvenire **prima** che il boot crei i file mancanti dai `.default`: altrimenti
 `userAccount.json5` rinascerebbe vuoto e nessuno potrebbe più entrare nel pannello.

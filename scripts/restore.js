@@ -45,7 +45,12 @@ const confirm = (q) => ask(q).then((a) => /^y(es)?$/i.test(a) || /^s(i|ì)?$/i.t
 function resolveTarget() {
   const all = backupEngine.listBackups(projectRoot);
   if (all.length === 0) throw new Error('nessun backup presente (usa: npm run backup)');
-  if (flags.latest) return all[0];
+  // Senza manifest la copia si era interrotta: ripristinarla metterebbe mezza installazione.
+  if (flags.latest) {
+    const complete = all.find((backup) => backup.manifest);
+    if (!complete) throw new Error('nessuno snapshot completo in backups/ (vedi: npm run backup-list)');
+    return complete;
+  }
   const name = typeof flags.name === 'string' ? flags.name : positional[0];
   if (!name) throw new Error('specifica --latest oppure --name <nome> (vedi: npm run backup-list)');
   const found = all.find((b) => b.name === name);

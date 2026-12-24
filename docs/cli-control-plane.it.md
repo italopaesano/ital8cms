@@ -73,7 +73,8 @@ attivi che commutano stato a runtime, quindi sono **istantanei e senza riavvio**
 - Il server ital8cms deve essere **in esecuzione** (il socket esiste solo mentre
   il processo è vivo). **Eccezione:** i comandi che operano sul filesystem. `reset` in
   modalità *offline* e `migrate` funzionano anche a server spento; `relocate`,
-  `uninstall` e `purge` **solo** a server spento.
+  `uninstall` e `purge` **solo** a server spento. Questi comandi vanno lanciati con
+  l'**utente che esegue il CMS**: nessun altro può leggere `/data`.
 - Il control plane deve essere **abilitato** in `ital8Config.json5` →
   `cli.enabled: true` (default).
 - Devi avere i **permessi** sul file socket (default mode `0660`): tipicamente
@@ -600,7 +601,8 @@ npm run cli -- purge contatti --dry-run      # mostra cosa verrebbe cancellato, 
 
 - **Prima di cancellare** il comando elenca cosa sparirà e chiede conferma. Per `purge` va
   **digitato il nome** del plugin, perché dei dati non resta una copia (`--yes` salta la
-  domanda).
+  domanda): se ne vanno anche quelle conservate in `/data/_relocation/` quando i file sono
+  stati spostati. Restano solo gli snapshot fatti da te.
 - **`/www` non si tocca mai**, nemmeno per i file che il plugin vi ha creato.
 - **Dopo `uninstall`** i dati si ritrovano reinstallando il plugin: la pagina di
   installazione, trovandoli, chiede se riusarli.
@@ -608,8 +610,9 @@ npm run cli -- purge contatti --dry-run      # mostra cosa verrebbe cancellato, 
   server non risponde si ferma prima di aver toccato qualcosa.
 
 **Quando si rifiuta** lo dice, e non cambia nulla: il CMS è acceso; un altro plugin attivo
-ne ha bisogno; è fra gli `essentialPlugins`; `globalFunctionsWhitelist` ne pretende una
-funzione; il plugin non segue lo standard `/data` o i suoi file non sono ancora stati
+ne ha bisogno, o ne ha bisogno il tema in uso; è fra gli `essentialPlugins`;
+`globalFunctionsWhitelist` ne pretende una funzione, o `adminConfig.json5` un servizio
+(`required: true`); il plugin non segue lo standard `/data` o i suoi file non sono ancora stati
 spostati; nella sua cartella c'è **qualcosa che esiste solo lì** — un file che il suo
 repository non ha, una modifica fatta a mano, un commit mai inviato, o l'intero codice se
 non viene da un repository.

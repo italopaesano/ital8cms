@@ -24,6 +24,10 @@ program
   .option('--timeout <ms>', 'connect/read timeout in milliseconds', String(DEFAULT_TIMEOUT_MS))
   .option('--no-wait', 'do not wait for the server to come back after a restart');
 
+// With --json the output is for a program: what the modules of the core tell while they
+// work (saveJson5 names every file) goes with the errors.
+program.hook('preAction', () => { if (program.opts().json) console.log = console.error; });
+
 program
   .command('status')
   .description('show current ital8cms server status')
@@ -646,13 +650,7 @@ async function doReset(target, cmdOpts) {
     bail('client_error', `nome target non valido: ${JSON.stringify(target)} (ammessi lettere, numeri, _ e -)`);
   }
 
-  // projectRoot = cartella di ital8Config.json5 (NON quella di installazione del
-  // CLI): corretto anche con install globale.
-  const configPath = path.resolve(opts.config || './ital8Config.json5');
-  if (!fs.existsSync(configPath)) {
-    bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
-  }
-  const projectRoot = path.dirname(configPath);
+  const projectRoot = projectRootOrBail({ data: !cmdOpts.theme });
 
   const base = cmdOpts.theme ? 'themes' : 'plugins';
   const dir = path.join(projectRoot, base, target);
@@ -794,13 +792,19 @@ function safeSocketPath() {
 
 // ── relocate, uninstall, purge (offline, filesystem) ────────────────────────
 
-/** The root of the project: the folder of ital8Config.json5. */
-function projectRootOrBail() {
+/**
+ * The root of the project: the folder of ital8Config.json5, not that of this program,
+ * which can be installed elsewhere. Unless the command does not need it (`data: false`),
+ * only for whoever can look into its `/data`.
+ */
+function projectRootOrBail({ data = true } = {}) {
   const configPath = path.resolve(program.opts().config || './ital8Config.json5');
   if (!fs.existsSync(configPath)) {
     bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
   }
-  return path.dirname(configPath);
+  const projectRoot = path.dirname(configPath);
+  if (data) try { require('../core/assertDataReadable')(projectRoot); } catch (err) { bail('client_error', err.message); }
+  return projectRoot;
 }
 
 /** Does something to the files that a running CMS is using: it must be off, and stay off. */
@@ -866,11 +870,11 @@ async function doRemovePlugin(plugin, cmdOpts, { data }) {
 
   let found;
   try { found = await inspectRemoval(projectRoot, plugin, { data }); } catch (err) { bail('client_error', err.message); }
-  const { code, data: dataFolder, database, obstacles } = found;
+  const { code, data: dataFolder, copies, database, obstacles } = found;
   if (obstacles.length > 0) bail('client_error', `${action} ${plugin} non è possibile:\n${obstacles.map((o) => `  • ${o}`).join('\n')}`);
 
-  const answer = { action, plugin, code: code && relative(code), data: dataFolder && relative(dataFolder), database };
-  if (!code && !dataFolder && !database) {
+  const answer = { action, plugin, code: code && relative(code), data: dataFolder && relative(dataFolder), copies: copies.map(relative), database };
+  if (!code && !dataFolder && copies.length === 0 && !database) {
     if (opts.json) process.stdout.write(JSON.stringify({ ok: true, ...answer, noop: true }) + '\n');
     else process.stdout.write(`= ${action} ${plugin}: non ha dati da cancellare\n`);
     process.exit(0);
@@ -885,8 +889,9 @@ async function doRemovePlugin(plugin, cmdOpts, { data }) {
       for (const name of names.slice(0, 15)) process.stdout.write(`              ${name}\n`);
       if (names.length > 15) process.stdout.write(`              … e altri ${names.length - 15}\n`);
     }
+    if (copies.length > 0) process.stdout.write(`  copie     quelle conservate quando i file sono stati spostati in data/\n${answer.copies.map((folder) => `              ${folder}\n`).join('')}`);
     if (database) process.stdout.write(`  database  ${database.name} su ${database.engine}  (${database.tables} tabelle)\n`);
-    if (data) process.stdout.write('Dei dati non resta una copia. Ciò che il plugin ha messo in /www non viene toccato.\n');
+    if (data) process.stdout.write('Non ne resta una copia, se non quelle che hai fatto tu (npm run backup). Ciò che il plugin ha messo in /www non viene toccato.\n');
     else process.stdout.write(`I suoi dati, se ne ha, restano in data/${plugin}/.\n`);
   }
   if (cmdOpts.dryRun) {
@@ -941,11 +946,7 @@ async function doMigrate(target, cmdOpts) {
     bail('client_error', `nome target non valido: ${JSON.stringify(target)} (ammessi lettere, numeri, _ e -)`);
   }
 
-  const configPath = path.resolve(opts.config || './ital8Config.json5');
-  if (!fs.existsSync(configPath)) {
-    bail('client_error', `config non trovato: ${configPath} (esegui dalla root del progetto o usa --config <path>)`);
-  }
-  const projectRoot = path.dirname(configPath);
+  const projectRoot = projectRootOrBail({ data: !cmdOpts.theme });
 
   const migrationRunner = require('../core/migrationRunner');
   const resolved = migrationRunner.resolveTarget(projectRoot, target, { theme: !!cmdOpts.theme });

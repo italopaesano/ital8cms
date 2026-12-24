@@ -123,8 +123,9 @@ describe('the first boot after the update', () => {
     expect(stopped.output()).toMatch(/\[FATAL\].*adminUsers — i suoi file sono in due posti/);
     expect(fs.readFileSync(path.join(site.dir, 'plugins/adminUsers/userAccount.json5'))).toEqual(filesBefore['plugins/adminUsers/userAccount.json5']);
 
-    // The command of the message, as it is.
-    expect(cli(site, 'relocate', 'adminUsers', '--keep', 'plugin')).toContain('discarded/data/adminUsers/userAccount.json5');
+    // The command of the message; for a program its output is JSON and nothing else.
+    const { setAside } = JSON.parse(cli(site, '--json', 'relocate', 'adminUsers', '--keep', 'plugin'));
+    expect(setAside).toEqual([expect.stringContaining('discarded/data/adminUsers/userAccount.json5')]);
     const run = await startTrialSite(site);
     expectStarted(run);
     await usersGetIn(site);

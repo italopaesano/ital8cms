@@ -63,6 +63,7 @@ Guida al rilascio in produzione di ital8cms: checklist pre-produzione, avvio del
 - [ ] Rivedere ruoli e permessi utente
 - [ ] Includere nelle copie di sicurezza **`/data`** (account, ruoli, configurazioni e dati dei plugin, database SQLite), `/www`, `/themes`, `ital8Config.json5` e i due config del core. `npm run backup` copia tutta l'installazione
 - [ ] Lasciare scrivibile `/data` a chi esegue il CMS: con systemd va fra i `ReadWritePaths=`, in un container va su un volume, o gli account spariscono col container
+- [ ] Lanciare `npm run update`, `backup`, `restore` e i comandi `cli` con lo stesso utente del CMS: `/data` è chiusa agli altri ([`self-update.it.md`](./self-update.it.md))
 - [ ] Configurare un logging adeguato
 - [ ] Configurare il reverse proxy (nginx/Apache)
 - [ ] Configurare i certificati SSL se si usa HTTPS
