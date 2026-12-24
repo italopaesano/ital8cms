@@ -1,8 +1,6 @@
-<!DOCTYPE html>
-<html lang="it">
+<%# The theme's partials write <html>, <head> and <body>: here only the content goes %>
 <%# ========== INCLUDE TEMA ADMIN HEAD ========== %>
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
-<title>Gestione Controllo Accessi - Admin</title>
 
 <style>
   .rule-editor {
@@ -53,14 +51,11 @@
     color: #842029;
   }
 </style>
-</head>
 
-<body>
 <%# ========== HEADER ADMIN ========== %>
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
-<%- include(passData.themeSys.getThemePartPath('nav.ejs')) %>
 
-<main class="admin-page admin-access-control">
+<div class="admin-page admin-access-control">
   <div class="container-fluid mt-4">
     <!-- Header -->
     <div class="row mb-4">
@@ -189,10 +184,7 @@
       </div>
     </div>
   </div>
-</main>
-
-<%# ========== FOOTER ADMIN ========== %>
-<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
+</div>
 
 <script>
   // API prefix
@@ -381,5 +373,5 @@
   });
 </script>
 
-</body>
-</html>
+<%# ========== FOOTER ADMIN ========== %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>

@@ -52,14 +52,10 @@ Nessuna configurazione lato plugin: il sistema rileva da sé la directory `webPa
 Basta creare la directory `webPages/` nel plugin e metterci i `.ejs`. Template standard:
 
 ```ejs
-<!DOCTYPE html>
-<html lang="it">
+<% passData.pageTitle = 'My Page'; %>
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 <%- passData.themeSys.injectPluginCss() %>
 <%- passData.themeSys.injectPluginJs() %>
-<title>My Page</title>
-</head>
-<body>
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 <%- passData.themeSys.injectPluginHtmlBefore() %>
 <main class="plugin-page">
@@ -67,11 +63,9 @@ Basta creare la directory `webPages/` nel plugin e metterci i `.ejs`. Template s
 </main>
 <%- passData.themeSys.injectPluginHtmlAfter() %>
 <%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
-</body>
-</html>
 ```
 
-Punti chiave: usa i partial del tema (`head`/`header`/`footer`); chiama i metodi `inject*()` **senza parametri** (auto-detection); i POST restano in `getRouteArray()`.
+Punti chiave: usa i partial del tema (`head`/`header`/`footer`) e **non scrivere** `<html>`, `<head>`, `<body>` o `<title>`, che sono già lì dentro (il titolo si passa con `passData.pageTitle`, prima di `head.ejs`); chiama i metodi `inject*()` **senza parametri** (auto-detection); i POST restano in `getRouteArray()`.
 
 ## API themeSys per le pagine plugin
 

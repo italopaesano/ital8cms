@@ -8,8 +8,8 @@
   Tab "Profilo": visualizzazione dati (username, email mascherata, ruoli con descrizione)
   Tab "Modifica Credenziali": 3 sezioni indipendenti (username, email, password)
 -->
-<!DOCTYPE html>
-<html lang="it">
+<%# The theme's partials write <html>, <head> and <body>: here only the content goes %>
+<% passData.pageTitle = 'Profilo Utente - ital8cms'; %>
 
 <!-- Include theme head partial (contains Bootstrap, meta tags, etc.) -->
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
@@ -20,13 +20,11 @@
 <!-- Inject theme custom JS for this specific plugin page -->
 <%- passData.themeSys.injectPluginJs() %>
 
-<title>Profilo Utente - ital8cms</title>
-</head>
-
-<body class="plugin-page plugin-adminUsers page-userProfile">
-
 <!-- Include theme header partial (navigation, branding, etc.) -->
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
+
+<%# The themes style this page through these classes; w-100 because some make the body a flexbox %>
+<div class="plugin-page plugin-adminUsers page-userProfile w-100">
 
 <!-- Inject custom HTML BEFORE main content (from theme) -->
 <%- passData.themeSys.injectPluginHtmlBefore() %>
@@ -200,8 +198,7 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
 <!-- Inject custom HTML AFTER main content (from theme) -->
 <%- passData.themeSys.injectPluginHtmlAfter() %>
 
-<!-- Include theme footer partial (scripts, closing tags) -->
-<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
+</div>
 
 <% if (isAuthenticated) { %>
 <script>
@@ -429,5 +426,5 @@ const sessionUsername = isAuthenticated ? passData.ctx.session.user.username : n
 </script>
 <% } %>
 
-</body>
-</html>
+<!-- Include theme footer partial (scripts, closing tags) -->
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>

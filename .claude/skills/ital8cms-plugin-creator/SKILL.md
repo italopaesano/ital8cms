@@ -177,14 +177,10 @@ module.exports = {
 `webPages/{{pageName}}.ejs`:
 
 ```ejs
-<!DOCTYPE html>
-<html lang="it">
+<% passData.pageTitle = '{{pluginName}} — {{pageName}}'; %>
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 <%- passData.themeSys.injectPluginCss() %>
 <%- passData.themeSys.injectPluginJs() %>
-<title>{{pluginName}} — {{pageName}}</title>
-</head>
-<body>
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 <%- passData.themeSys.injectPluginHtmlBefore() %>
 
@@ -194,8 +190,6 @@ module.exports = {
 
 <%- passData.themeSys.injectPluginHtmlAfter() %>
 <%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
-</body>
-</html>
 ```
 
 ### `main.js` — admin variant
@@ -257,18 +251,13 @@ module.exports = {
 
 ```ejs
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
-<title>{{sectionId}}</title>
-</head>
-<body>
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 
-<main class="admin-section">
+<div class="container-fluid admin-section">
   <h1>{{sectionId}}</h1>
-</main>
+</div>
 
 <%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
-</body>
-</html>
 ```
 
 After generation, **show** the user the snippet to add manually in `/core/admin/adminConfig.json5`:
@@ -702,6 +691,7 @@ If the current directory does not look like an ital8cms project, still scaffold 
 - Don't `require()` a plugin-local dependency from a `core/*` file, don't bundle the framework (`koa`, `@koa/router`), and don't enable npm `workspaces` — all three break Node's plugin-local resolution.
 - Don't add tests unless the user asks (the project has a `plugins/<name>/tests/` convention, but generating empty test scaffolding is out of scope here).
 - Don't add a `webPages/` directory to the minimal/admin/globalFunctions variants.
+- Don't write `<!DOCTYPE>`, `<html>`, `<head>`, `<body>` or `<title>` in a page, and don't include `nav.ejs`: the theme's partials already do (admin pages are also already inside a `<main>`). A public page gives its title with `passData.pageTitle`, before including `head.ejs`.
 - Don't omit the `access` field from any route — the boot goes on, but that route is not registered: it does not exist, and the only trace is a warning in the boot log.
 - Don't use lowercase HTTP methods or `func` instead of `handler` — same outcome: route not registered, warning in the boot log.
 - Don't scaffold a `migrations/` folder for a brand-new plugin (nothing to migrate from at `schemaVersion: 1`) — but don't stay silent about it either: the summary must tell the user what to do at the first structural change.
