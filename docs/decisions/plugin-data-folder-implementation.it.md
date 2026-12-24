@@ -1,8 +1,8 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Implementazione: la cartella dati dei plugin
 
-> **Stato: IN ESECUZIONE** (via del maintainer il 2026-12-23, ripresa all'1:00 del 24;
-> avanzamento in §9). Realizza lo standard
+> **Stato: ESEGUITA** il 2026-12-24 (v4.0.0; avanzamento in §9). In attesa della revisione e
+> del merge del maintainer. Realizza lo standard
 > [`plugin-data-folder.it.md`](./plugin-data-folder.it.md), citato qui come « regola N ». Le
 > decisioni D1-D8 (§3) e il nome N10 sono confermati con il via.
 
@@ -415,7 +415,7 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 7 | chiusa | `la documentazione indica i file in /data` | un documento che indica il vecchio posto fa fallire il censimento; `CHANGELOG.md` e `TODO.md` si scrivono una volta sola, chiudendo la 8 |
 | 8 | chiusa | `togliere un plugin: uninstall conserva i dati, purge no` | 36 mutazioni rosse; `purge` provato anche su PostgreSQL 14 e MariaDB 11.8 veri |
 | 9 | chiusa | `dopo un ripristino, npm run update non partiva più` | clone mai avviato: jest 6643 superati e 7 saltati, Playwright 118 e 18 (1 saltato ciascuno); aggiornamento vero avanti, indietro e avanti, backup e ripristino: 61 file spostati, tre utenti che entrano a ogni passo; CI verde su Node 24 e 26 |
-| 10 | in corso | — | due revisori: uno sul codice, uno su test e documenti |
+| 10 | chiusa | da `tornare indietro dopo un avvio interrotto` a `ripristinare la copia di una versione vecchia` | tre revisori (secondo attacco allo spostamento, codice, test e documenti): 36 rilievi, corretti dopo averli riprodotti, salvo quelli passati a `TODO.md`; aggiornamento vero ripetuto sul codice finale, con il ripristino della copia fatta dal vecchio aggiornatore |
 
 ---
 

@@ -225,6 +225,13 @@ Fonte: [`docs/decisions/config-lifecycle.it.md`](./docs/decisions/config-lifecyc
       Da risolvere prima che un plugin usi davvero `dbApi`. *(Fonte:
       [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md) → *Punti
       rimandati*.)*
+- [ ] **Una sezione del pannello che non esiste ferma il boot intero, non il suo plugin.** Un
+      plugin admin che dichiara in `adminSections` una cartella che non ha fa uscire il CMS
+      con `[BOOT] Avvio fallito` (`core/admin/lib/symlinkManager.js`), mentre per ogni altro
+      errore di un plugin il boot prosegue senza di lui. *(Trovato dalla revisione della
+      v4.0.0; preesistente.)*
+- [ ] **`reset --online` dice « server non ripartito » ed esce con 1 anche quando è ripartito.**
+      *(Trovato dalla revisione della v4.0.0; preesistente, misurato anche sulla v3.80.1.)*
 - [ ] **`scripts/generateConfigDefaults.js` è una migrazione usa e getta già usata** (fase 0
       del ciclo di vita, giugno 2026). Con `--force` riscriverebbe i `.default` del progetto
       con i valori di chi lo lancia. Proposta: cancellarlo.
