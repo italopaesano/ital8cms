@@ -135,8 +135,8 @@ async function run(answers, context) {
     // Path file
     // Se gli account veri sono nell'altro posto (uno spostamento interrotto), crearne qui
     // un secondo file li nasconderebbe: il nuovo root entrerebbe, tutti gli altri no.
-    for (const fileName of ['userAccount.json5', 'userRole.json5']) {
-      const strayCopy = getPluginDataFolder.strayCopyOf(pathPluginFolder, fileName)
+    for (const liveFile of getFilesToBackup(pathPluginFolder)) {
+      const strayCopy = getPluginDataFolder.strayCopyOf(pathPluginFolder, path.basename(liveFile))
       if (strayCopy) {
         return {
           success: false,

@@ -5,20 +5,25 @@
  * every plugin, every path — so its safeguard is a census, not a test of one case.
  * It turns red when a NEW member appears that nobody has classified, and names it:
  *
- *   1. a live file whose path is built by hand instead of asking
- *      core/pluginDataFolder.js — reads included, because a forgotten read finds
- *      an old copy, or nothing, and says nothing;
+ *   1. a live file named anywhere but beside a folder asked to core/pluginDataFolder.js
+ *      — reads included, because a forgotten read finds an old copy, or nothing, and
+ *      says nothing;
  *   2. a plugin that reaches into the folder of ANOTHER plugin (rule 5);
  *   3. a file that writes to disk and is not declared here with its destination.
  *
- * An exemption is a decision with its reason beside it. Third-party plugins are not
- * covered: this reads the plugins of the repository.
+ * An exemption is a decision with its reason beside it, and one that nobody needs any
+ * more is an error too: it would hide the next case.
+ *
+ * What a reading of the sources cannot tell is whether a variable called `dataFolder`
+ * really holds that folder. tests/integration/pluginDataFolder.test.js answers by
+ * running a site and watching which files it touches.
  */
 
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PLUGINS = path.join(ROOT, 'plugins');
@@ -27,7 +32,9 @@ const PLUGINS = path.join(ROOT, 'plugins');
 // code and the tests do not run in the server.
 const SKIP_DIRS = new Set(['node_modules', 'tests', 'migrations', 'adminWebSections', 'webPages', 'data', 'backups']);
 
-const pluginNames = fs.readdirSync(PLUGINS).filter((n) => fs.existsSync(path.join(PLUGINS, n, 'main.js')));
+// The plugins of the project: a third-party one installed here answers for itself.
+const pluginNames = execFileSync('git', ['ls-files', 'plugins'], { cwd: ROOT, encoding: 'utf8' })
+  .split('\n').map((f) => /^plugins\/([^/]+)\/main\.js$/.exec(f)?.[1]).filter(Boolean);
 
 function sourceFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -37,20 +44,44 @@ function sourceFiles(dir) {
   });
 }
 
-/** Lines of code, without comments, numbered from 1. */
-function codeLines(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-    .split('\n')
-    .map((text, i) => ({ text: text.replace(/(^|\s)\/\/.*$/, ''), line: i + 1 }))
-    .filter(({ text }) => text.trim() !== '');
+// Comments become spaces: positions and line numbers stay those of the file.
+const blank = (text) => text.replace(/[^\n]/g, ' ');
+const withoutComments = (source) => source
+  .replace(/\/\*[\s\S]*?\*\//g, blank)
+  .replace(/(^|\s)\/\/.*$/gm, blank);
+
+const files = pluginNames.flatMap((name) => sourceFiles(path.join(PLUGINS, name)).map((full) => {
+  const code = withoutComments(fs.readFileSync(full, 'utf8'));
+  return { plugin: name, rel: path.relative(PLUGINS, full), code, lines: code.split('\n') };
+}));
+
+/** `{ rel, line, text }` for a position in the code of a file. */
+function locate({ rel, code, lines }, index) {
+  const line = code.slice(0, index).split('\n').length;
+  return { rel, line, text: lines[line - 1].trim() };
 }
 
-const files = pluginNames.flatMap((name) => sourceFiles(path.join(PLUGINS, name)).map((full) => ({
-  plugin: name,
-  rel: path.relative(PLUGINS, full),
-  lines: codeLines(fs.readFileSync(full, 'utf8')),
-})));
+/** The arguments of a call, given the position after its `(`: [{ text, start, end }]. */
+function argumentsOf(code, start) {
+  const args = [];
+  let depth = 0;
+  let quote = null;
+  let from = start;
+  for (let i = start; i < code.length; i += 1) {
+    const c = code[i];
+    if (quote) {
+      if (c === '\\') i += 1;
+      else if (c === quote) quote = null;
+    } else if (`'"\``.includes(c)) quote = c;
+    else if ('([{'.includes(c)) depth += 1;
+    else if (depth === 0 && (c === ',' || c === ')')) {
+      args.push({ text: code.slice(from, i).trim(), start: from, end: i });
+      if (c === ')') return args;
+      from = i + 1;
+    } else if (')]}'.includes(c)) depth -= 1;
+  }
+  return args;
+}
 
 // ── What a live file is ──────────────────────────────────────────────────────
 
@@ -65,45 +96,93 @@ const DATA_NAMES = [
 ];
 
 const LIVE_NAMES = [...new Set([...liveConfigs, ...DATA_NAMES])];
+const NAMES_A_LIVE_FILE = new RegExp(`(^|[/}])(${LIVE_NAMES.map((n) => n.replace('.', '\\.')).join('|')})($|/)`);
 
-// ── 1. Paths built by hand ───────────────────────────────────────────────────
+// ── 1. A live file is named only beside the folder that holds it ─────────────
 
 // The folder comes from the core: called on the spot, or kept in a variable that
 // says what it is.
 const ASKED_TO_THE_CORE = /^(getPluginDataFolder(\.ensure)?\(|(this\._?)?dataFolder$)/;
 
 const PATH_EXEMPTIONS = {
-  'mailer/lib/mailQueue.js': 'the constructor receives the data folder from MailerService, under its old option name',
   'admin/systemSettings.js': '`backups/systemSettings` is in the project root: copies of the core configs, not of a plugin',
 };
+
+function liveFilesNamedElsewhere() {
+  return files.flatMap((file) => {
+    // Where a name is allowed: the arguments after the folder, in a path.join().
+    const allowed = [];
+    for (const m of file.code.matchAll(/path\.(?:join|resolve)\(/g)) {
+      const [folder, ...rest] = argumentsOf(file.code, m.index + m[0].length);
+      if (rest.length && ASKED_TO_THE_CORE.test(folder.text)) allowed.push([rest[0].start, rest[rest.length - 1].end]);
+    }
+    return [...file.code.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)]
+      .filter((m) => NAMES_A_LIVE_FILE.test(m[2]))
+      .filter((m) => m[2].includes('..') || !(
+        allowed.some(([from, to]) => m.index >= from && m.index < to)
+        || /\bfile:\s*$/.test(file.code.slice(0, m.index)) // an entry of a configStore
+      ))
+      .map((m) => locate(file, m.index));
+  });
+}
+
+/** Variables that promise the data folder and are given something else. */
+function falseDataFolders() {
+  return files.flatMap((file) => [...file.code.matchAll(/\b_?dataFolder\s*=\s*(?!=)([^;\n]+)/g)]
+    .filter((m) => !/^(getPluginDataFolder(\.ensure)?\(|resolveDataDir\(|null\b)/.test(m[1]))
+    .map((m) => locate(file, m.index)));
+}
 
 // ── 2. Into the folder of another plugin ─────────────────────────────────────
 
 const ACCESS_EXEMPTIONS = {
   'admin/pluginsManagment.js': 'its job is to activate and configure plugins (approved exception, D4)',
+  'admin/pluginsInstall.js': 'checks the config of the plugin it has just installed (approved exception, D4)',
+  'dbApi/main.js': 'reads `dbEngines` from the config of the plugin that asks it for a database (approved exception)',
 };
 
-/** `file → plugin` for every line that points at the FILES of another plugin. */
+// How a plugin calls its own code folder.
+const OWN_FOLDER = /^(__dirname|path\.join\(__dirname, '\.\.'\)|(this\.|module\.exports\.)?(pathPluginFolder|pluginFolder|pluginFolderRef|folder)|ADMIN_PLUGIN_DIR)$/;
+
 function foreignAccesses() {
-  const found = new Set();
-  for (const { plugin, rel, lines } of files) {
-    const code = lines.map((l) => l.text).join('\n');
-    for (const other of pluginNames) {
-      if (other === plugin) continue;
-      const q = `['"\`]`;
-      // `require('../../other/lib/x')` is code, and stays legitimate.
-      const byPath = new RegExp(`(path\\.(join|resolve)\\([^;\\n]*(${q}\\.\\.${q}\\s*,\\s*${q}${other}${q}|${q}plugins${q}\\s*,\\s*${q}${other}${q}|plugins/${other}/))`);
-      const byObject = new RegExp(`(\\w+)\\s*=\\s*[^;\\n]*getPlugin\\(${q}${other}${q}\\)`).exec(code);
-      const usesItsFolder = byObject && new RegExp(`\\b${byObject[1]}\\b[^;\\n]*\\.pathPluginFolder`).test(code);
-      if (byPath.test(code) || usesItsFolder) found.add(`${rel} → ${other}`);
+  return files.flatMap((file) => {
+    const { code, plugin } = file;
+    const found = [];
+
+    // The folder of whatever getPlugin() returns, taken on the spot or through a variable.
+    for (const m of code.matchAll(/\bgetPlugin\(/g)) {
+      const before = code.slice(code.lastIndexOf('\n', m.index) + 1, m.index);
+      const args = argumentsOf(code, m.index + m[0].length);
+      if (args.length === 0 || args[0].text === `'${plugin}'`) continue;
+      const after = code.slice(args[args.length - 1].end + 1);
+      const variable = /(\w+)\s*=[^=]*$/.exec(before)?.[1];
+      if (/^\s*(\?\.|\.)\s*pathPluginFolder\b/.test(after)
+        || /\{[^}]*\bpathPluginFolder\b[^}]*\}\s*=[^=]*$/.test(before)
+        || (variable && new RegExp(`\\b${variable}\\s*(\\?\\.|\\.)\\s*pathPluginFolder\\b`).test(code))) found.push(m.index);
     }
-  }
-  return [...found].sort();
+
+    // A path that walks out of its own folder. `require('../../other/lib/x')` is code,
+    // and stays legitimate.
+    for (const other of pluginNames.filter((n) => n !== plugin)) {
+      const walks = new RegExp(`(['"\`/]\\.\\./${other}(['"\`/])|['"\`]\\.\\.['"\`]\\s*,\\s*['"\`]${other}['"\`]|plugins/${other}/|['"\`]plugins['"\`]\\s*,\\s*['"\`]${other}['"\`])`, 'g');
+      for (const m of code.matchAll(walks)) {
+        if (!/\brequire\([^)]*$/.test(code.slice(Math.max(0, m.index - 80), m.index + 1))) found.push(m.index);
+      }
+    }
+
+    // Asking the core where the files of SOMEBODY ELSE are.
+    for (const m of code.matchAll(/\bgetPluginDataFolder(\.\w+)?\(/g)) {
+      const [folder] = argumentsOf(code, m.index + m[0].length);
+      if (!folder || !OWN_FOLDER.test(folder.text)) found.push(m.index);
+    }
+
+    return found.map((index) => locate(file, index));
+  });
 }
 
 // ── 3. Who writes, and where ─────────────────────────────────────────────────
 
-const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|mkdir|mkdirSync|unlink|unlinkSync|rm|rmSync|copyFile|copyFileSync|symlink|symlinkSync|cpSync|saveJson5|editJson5|setJson5Key|removeJson5Key|renameJson5Key|updateJson5Serialized|writeAtomic|diskStorage)\s*\(/;
+const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|mkdir|mkdirSync|unlink|unlinkSync|rm|rmSync|copyFile|copyFileSync|symlink|symlinkSync|cpSync|saveJson5|editJson5|setJson5Key|removeJson5Key|renameJson5Key|updateJson5Serialized|writeJson5Serialized|writeAtomic|saveAtomic|backup|diskStorage)\s*\(/;
 
 const DATA = 'its own data folder';
 const WWW = 'approved exception: /www, content of the site';
@@ -137,6 +216,7 @@ const WRITERS = {
   'rateLimiter/lib/attemptLog.js': DATA,
   'rateLimiter/lib/stateStore.js': DATA,
   'sentinel/lib/census.js': DATA,
+  'sentinel/lib/ruleHitCounter.js': DATA,
   'sentinel/lib/rulesFileEditor.js': DATA,
   'sentinel/lib/sentinelLog.js': DATA,
   'sentinel/main.js': DATA,
@@ -147,10 +227,16 @@ const WRITERS = {
 
 // ── The tests ────────────────────────────────────────────────────────────────
 
-/** Throws with the full list: `expect` would show only the first difference. */
-function failWith(title, offenders, advice) {
-  if (offenders.length === 0) return;
-  throw new Error(`${title}\n\n${offenders.map((o) => `  ${o}`).join('\n')}\n\n${advice}`);
+/**
+ * Throws with the full list — `expect` would show only the first difference — of what is
+ * not declared, and of what is declared and no longer needed.
+ */
+function judge(title, found, declared, advice) {
+  const problems = found.filter(({ rel }) => !(rel in declared))
+    .map(({ rel, line, text }) => (line ? `  plugins/${rel}:${line}  ${text}` : `  plugins/${rel}`));
+  const unneeded = Object.keys(declared).filter((rel) => !found.some((f) => f.rel === rel))
+    .map((rel) => `  plugins/${rel}  declared here, but there is nothing to declare: remove it`);
+  if (problems.length + unneeded.length > 0) throw new Error(`${title}\n\n${[...problems, ...unneeded].join('\n')}\n\n${advice}`);
 }
 
 describe('plugin data census', () => {
@@ -160,34 +246,19 @@ describe('plugin data census', () => {
     expect(LIVE_NAMES).toEqual(expect.arrayContaining(['pluginConfig.json5', 'userAccount.json5', 'seoPages.json5']));
   });
 
-  test('no live file is reached with a path built by hand', () => {
-    const offenders = [];
-    for (const { rel, lines } of files) {
-      if (rel in PATH_EXEMPTIONS) continue;
-      for (const { text, line } of lines) {
-        for (const m of text.matchAll(/path\.(?:join|resolve)\((.*)$/g)) {
-          const name = LIVE_NAMES.find((n) => new RegExp(`['"\`]([^'"\`]*/)?${n.replace('.', '\\.')}['"\`]`).test(m[1]));
-          if (!name) continue;
-          // First argument, respecting nested parentheses.
-          let depth = 0;
-          let end = 0;
-          for (; end < m[1].length; end += 1) {
-            if (m[1][end] === '(') depth += 1;
-            else if (m[1][end] === ')') depth -= 1;
-            else if (m[1][end] === ',' && depth === 0) break;
-          }
-          if (!ASKED_TO_THE_CORE.test(m[1].slice(0, end).trim())) offenders.push(`plugins/${rel}:${line}  ${text.trim()}`);
-        }
-      }
-    }
-    failWith('Live files reached with a path built by hand:', offenders,
-      'Ask the core: path.join(getPluginDataFolder(pathPluginFolder), \'file.json5\').\n'
-      + 'See core/pluginDataFolder.js, or declare it in PATH_EXEMPTIONS with its reason.');
+  test('a live file is named only beside the folder given by the core', () => {
+    judge('Live files reached without asking the core where they are:', liveFilesNamedElsewhere(), PATH_EXEMPTIONS,
+      'Write path.join(getPluginDataFolder(pathPluginFolder), \'file.json5\') on the spot.\n'
+      + 'See core/pluginDataFolder.js, or declare the file in PATH_EXEMPTIONS with its reason.');
+  });
+
+  test('a variable called dataFolder holds what the core answered', () => {
+    judge('Variables that promise the data folder and hold something else:', falseDataFolders(), {},
+      'Assign them getPluginDataFolder(pathPluginFolder).');
   });
 
   test('no plugin reaches into the folder of another one', () => {
-    failWith('Plugins that touch the files of another plugin:',
-      foreignAccesses().filter((a) => !(a.split(' → ')[0] in ACCESS_EXEMPTIONS)),
+    judge('Plugins that touch the files of another plugin:', foreignAccesses(), ACCESS_EXEMPTIONS,
       'Use a function offered by the owner (getSharedObject), rule 5 of plugin-data-folder.it.md.');
   });
 
@@ -195,17 +266,14 @@ describe('plugin data census', () => {
     // `save()` returns a promise: without `await` the answer leaves before the write, and
     // a refused value is reported as saved. tests/unit/sharedAsyncCensus.test.js cannot
     // see it, because the function lives inside the store.
-    const offenders = files.flatMap(({ rel, lines }) => lines
-      .filter(({ text }) => /(configStore|serviceConfig\(\)|[cC]onfig)\.save\(/.test(text) && !/\b(await|return)\b/.test(text))
-      .map(({ text, line }) => `plugins/${rel}:${line}  ${text.trim()}`));
-    failWith('Saves that nobody waits for:', offenders, 'Put `await` (or `return`) in front of the call.');
+    const offenders = files.flatMap(({ rel, lines }) => lines.map((text, i) => ({ rel, line: i + 1, text: text.trim() })))
+      .filter(({ text }) => /(configStore|serviceConfig\(\)|[cC]onfig)\.save\(/.test(text) && !/\b(await|return)\b/.test(text));
+    judge('Saves that nobody waits for:', offenders, {}, 'Put `await` (or `return`) in front of the call.');
   });
 
   test('every file that writes to disk is declared with its destination', () => {
-    const writing = files.filter(({ lines }) => lines.some(({ text }) => WRITES.test(text))).map((f) => f.rel);
-    failWith('Files that write to disk and are not declared:', writing.filter((rel) => !(rel in WRITERS)).map((rel) => `plugins/${rel}`),
+    judge('Files that write to disk and are not declared:', files.filter(({ code }) => WRITES.test(code)).map(({ rel }) => ({ rel })), WRITERS,
       'Add them to WRITERS with their destination. If it is not the data folder of the plugin,\n'
       + 'it needs an approved exception (plugin-data-folder.it.md → Eccezioni approvate).');
-    expect(Object.keys(WRITERS).filter((rel) => !writing.includes(rel))).toEqual([]);
   });
 });

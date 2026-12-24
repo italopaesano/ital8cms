@@ -28,6 +28,7 @@
 'use strict';
 
 const path = require('path');
+const { dataFolderOf } = require('../../../core/pluginDataFolder');
 
 /** Motori riconosciuti. Elenco CHIUSO: un valore fuori da qui è un errore. */
 const ENGINES = Object.freeze(['sqlite', 'postgresql', 'mariadb']);
@@ -162,7 +163,7 @@ function resolveSpace({ pluginName, engine, projectRoot, engineConfig }) {
  */
 function resolveSqliteSpaceDir({ pluginName, projectRoot, engineConfig }) {
   const root = projectRoot || process.cwd();
-  if (engineConfig && engineConfig.insidePluginFolder) return path.join(root, 'data', pluginName, 'dbApi');
+  if (engineConfig && engineConfig.insidePluginFolder) return path.join(dataFolderOf(path.join(root, 'plugins', pluginName)), 'dbApi');
   const configured = (engineConfig && engineConfig.SQLitePath) || './data/dbApi';
   const base = path.resolve(root, configured);
   return path.join(base, pluginName);
@@ -180,7 +181,7 @@ function resolveSqliteSpaceDir({ pluginName, projectRoot, engineConfig }) {
  */
 function resolveSqliteRoot({ projectRoot, engineConfig } = {}) {
   const root = projectRoot || process.cwd();
-  if (engineConfig && engineConfig.insidePluginFolder) return path.join(root, 'data');
+  if (engineConfig && engineConfig.insidePluginFolder) return path.dirname(dataFolderOf(path.join(root, 'plugins', 'dbApi')));
   const configured = (engineConfig && engineConfig.SQLitePath) || './data/dbApi';
   return path.resolve(root, configured);
 }

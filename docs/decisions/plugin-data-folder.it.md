@@ -116,14 +116,20 @@ Ogni plugin decide da sé dove scrivere, e nessuno lo controlla. Misurato il
 | `seo`, `media`, `adminMedia`, `adminBootstrapNavbar` | `/www` | contenuti del sito |
 | `admin` | `/www`, `plugins/`, `themes/`, `ital8Config.json5`, `backups/` | pagine, installazioni, impostazioni di sistema |
 | `admin` | il `pluginConfig.json5` di qualsiasi plugin | è il suo mestiere: attivare e configurare plugin |
+| `dbApi` | *legge* `dbEngines` nel `pluginConfig.json5` del plugin che gli chiede un database | prima di aprire lo spazio deve sapere su quali motori quel plugin è provato |
 
 Ogni eccezione nuova va dichiarata con la sua ragione.
 
 ### Come si fa rispettare
 
-Un **censimento** (vedi `CLAUDE.md` → *Metodo dei presidi*) elenca chi scrive e
-dove, e fallisce su ogni caso non dichiarato, nominandolo. Copre i plugin del
-progetto, non quelli di terzi.
+Due presidi (vedi `CLAUDE.md` → *Metodo dei presidi*), entrambi sui plugin del
+progetto e non su quelli di terzi:
+
+- un **censimento** dei sorgenti: un file vivo si nomina solo accanto alla cartella
+  data dal core, chi scrive dichiara dove, e ogni caso non dichiarato fallisce;
+- un **sito di prova** avviato e usato davvero da ogni pagina, che registra chi cerca
+  in `plugins/` qualcosa che non è codice. Vede ciò che i sorgenti non dicono: che cosa
+  contiene davvero una variabile.
 
 > ⚠️ **Lo standard non è una barriera di sicurezza.** I plugin condividono un solo
 > processo, e lì un blocco si aggira: di 6 modi provati per leggere i dati di un

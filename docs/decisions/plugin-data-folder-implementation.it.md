@@ -1,10 +1,10 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Implementazione: la cartella dati dei plugin
 
-> **Stato: IN PAUSA dopo la fase 3**, su richiesta del maintainer (2026-12-23). Si riprende
-> **solo con un suo nuovo via**, da §9. Realizza lo standard
+> **Stato: IN ESECUZIONE** (via del maintainer il 2026-12-23, ripresa all'1:00 del 24;
+> avanzamento in §9). Realizza lo standard
 > [`plugin-data-folder.it.md`](./plugin-data-folder.it.md), citato qui come « regola N ». Le
-> decisioni D1-D8 (§3) e il nome N10 sono confermati con il primo via (2026-12-23).
+> decisioni D1-D8 (§3) e il nome N10 sono confermati con il via.
 
 Il documento è pensato per essere eseguito **senza nessuno presente**, anche da una
 sessione che non ha visto la discussione: tutto ciò che serve è qui o nello standard.
@@ -401,31 +401,9 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 |---|---|---|---|
 | 0 | chiusa | — | partenza: jest 6384 superati e 7 saltati, Playwright 101 e 18 (1 saltato ciascuno) |
 | 1 | chiusa | `il core chiede dove sono i file di un plugin` | nessuna verifica esistente modificata; gli 8 rilievi della rilettura sono corretti in `802321c` |
-| 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea; **7 rilievi della rilettura aperti** (sotto) |
-| 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; **rilettura non ancora fatta** |
+| 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea; i 7 rilievi della rilettura sono corretti in `il censimento guardava i nomi delle variabili` |
+| 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; rilettura in corso |
 | 4-10 | non iniziata | — | |
-
-Ultima suite completa, su `802321c`: jest 6446 superati e 7 saltati, Playwright 101 e 18
-(1 saltato ciascuno). CI verde su Node 24 e 26.
-
-### In sospeso, da chiudere prima della fase 5
-
-**1. Far rileggere la fase 3** a un agente che non l'ha scritta (regola di esecuzione 9):
-commit da `67c4b24` a `e4fec24`.
-
-**2. I rilievi della rilettura della fase 2.** Li ha misurati chi ha riletto, tranne
-l'ultimo che è dedotto: vanno riprodotti prima di correggerli. I primi quattro riguardano
-il censimento N9, che dalla fase 5 in poi è la protezione contro un punto dimenticato.
-
-| Rilievo | Come si riproduce | Correzione proposta |
-|---|---|---|
-| Controlla il nome della variabile, non la cartella che contiene | passare la cartella del codice in `mailer/lib/mailerService.js` o in `rateLimiter/main.js`: resta verde, e a flag acceso i dati nascono in `plugins/` | rendere un test la prova a interruttore acceso della fase 2; per le letture, un `--require` che registri gli accessi di `fs` |
-| Non vede tre modi di aprire i file di un altro plugin | leggere `userAccount.json5` da `seo` con `../adminUsers/`, con `getPluginDataFolder(getPlugin(…).pathPluginFolder)` o con `const { pathPluginFolder } = getPlugin(…)` | segnalare le tre forme; dichiarare `dbApi/main.js`, che legge il `pluginConfig` di chi lo usa; far fallire le esenzioni non usate |
-| L'elenco di chi scrive è incompleto | manca `sentinel/lib/ruleHitCounter.js`, e il test è verde | cercare anche `saveAtomic`, `writeJson5Serialized` e `safeConfigWrite.backup`; non `openSync`, che segnala a torto `adminMedia` |
-| Controlla anche i plugin di terzi, al contrario di quanto dichiara | un `plugins/terzi/main.js` che scrive su disco fa fallire la suite | ricavare i nomi da `git ls-files` |
-| A flag acceso due messaggi indicano il posto vecchio | l'avviso di `sentinel` su un'esca mancante; il percorso mostrato nella pagina di `adminAccessControl` | mostrare il percorso davvero usato |
-| Ogni esca servita rilegge `pluginDescription.json5` | `sentinel/lib/decoyRenderer.js`: da circa 11 a circa 60 microsecondi | passargli la cartella già calcolata in `loadPlugin` |
-| `dbApi` costruisce a mano `/data/<plugin>/dbApi` (regola 7 dello standard) | `dbApi/lib/spaceResolver.js`; oggi nessun effetto | `getPluginDataFolder.dataFolderOf()` |
 
 ---
 

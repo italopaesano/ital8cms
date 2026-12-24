@@ -55,7 +55,7 @@ const { testRequest } = require('./lib/ruleTracer');
 const { validateRules, logValidationResults } = require('./lib/ruleValidator');
 const setJson5Key = require('../../core/setJson5Key');
 const { setRuleAction: editRuleAction, replaceRule } = require('./lib/rulesFileEditor');
-const { renderDecoy, resolveDecoyPath } = require('./lib/decoyRenderer');
+const { renderDecoy, resolveDecoyPath, userDecoysFolder } = require('./lib/decoyRenderer');
 const { CanaryRegistry, findCanary } = require('./lib/canaryRegistry');
 const { SessionCoherence } = require('./lib/sessionCoherence');
 const { Tarpit } = require('./lib/tarpit');
@@ -314,6 +314,13 @@ const configStore = createConfigStore({
 /** Events and aggregates on disk, for adminSentinel. */
 const dataReader = createDataReader(() => dataDir);
 
+/** Where a decoy is looked for, as whoever reads the log must write it. */
+function decoyPlaces() {
+  const projectRoot = path.join(pluginFolder, '..', '..');
+  return `né in ${path.relative(projectRoot, userDecoysFolder(pluginFolder, dataFolder))}/ `
+    + `né in ${path.relative(projectRoot, pluginFolder)}/decoys/default/`;
+}
+
 /**
  * Avvisa se una regola `decoy` punta a un file che non esiste.
  *
@@ -330,10 +337,10 @@ function warnMissingDecoyFiles(rules) {
   if (!pluginFolder) return;
   for (const rule of rules) {
     if (rule.action !== 'decoy' || !rule.decoy) continue;
-    if (resolveDecoyPath(pluginFolder, rule.decoy.file)) continue;
+    if (resolveDecoyPath(pluginFolder, rule.decoy.file, dataFolder)) continue;
     log('warn',
-      `regola "${rule.name}": il decoy "${rule.decoy.file}" non esiste né in ` +
-      'decoys/data/ né in decoys/default/ — l\'azione degraderà al 404 comune');
+      `regola "${rule.name}": il decoy "${rule.decoy.file}" non esiste ${decoyPlaces()}`
+      + ' — l\'azione degraderà al 404 comune');
   }
 }
 
@@ -858,6 +865,7 @@ function recordCanaryTrigger(subject, rule, enforced, escalation) {
 function serveDecoy(ctx, spec, subject) {
   const rendered = renderDecoy({
     pluginFolder,
+    dataFolder,
     spec,
     vars: { path: subject.path, ip: subject.ip },
     useCache: !isDebugMode,
@@ -873,7 +881,7 @@ function serveDecoy(ctx, spec, subject) {
   // File sparito dopo il caricamento (cancellato, permessi cambiati): il gate
   // intercetta l'eccezione, logga una volta sola e ripiega sul 404 comune.
   if (!rendered) {
-    throw new Error(`decoy "${spec.file}" non trovato in decoys/data/ né in decoys/default/`);
+    throw new Error(`decoy "${spec.file}" non trovato ${decoyPlaces()}`);
   }
 
   ctx.status = rendered.status;

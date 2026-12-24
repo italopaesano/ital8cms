@@ -31,8 +31,8 @@ class MailQueue {
    * @param {MailLogger}     options.logger        - Istanza logger
    * @param {MailEventBus}   options.eventBus      - Istanza event bus
    */
-  constructor({ pluginFolder, queueConfig, transport, logger, eventBus }) {
-    this._queuePath  = path.join(pluginFolder, 'mailerQueue.json5');
+  constructor({ pluginFolder: dataFolder, queueConfig, transport, logger, eventBus }) {
+    this._queuePath  = path.join(dataFolder, 'mailerQueue.json5');
     this._config     = queueConfig;
     this._transport  = transport;
     this._logger     = logger;

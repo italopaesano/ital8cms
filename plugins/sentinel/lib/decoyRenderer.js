@@ -152,24 +152,36 @@ function reflectEscaperFor(ext) {
 }
 
 /**
+ * The user's own decoys: `/data/sentinel/decoys/`, or `decoys/data/` until the plugin
+ * has been moved there.
+ *
+ * @param {string} pluginFolder
+ * @param {string} [dataFolder] - the answer of the core, when the caller already has it
+ * @returns {string}
+ */
+function userDecoysFolder(pluginFolder, dataFolder = getPluginDataFolder(pluginFolder)) {
+  return dataFolder === pluginFolder
+    ? path.join(pluginFolder, DECOY_DIR, USER_SUBDIR)
+    : path.join(dataFolder, DECOY_DIR);
+}
+
+/**
  * Risolve il file di decoy, con precedenza alla versione dell'utente.
  *
  * @param {string} pluginFolder
  * @param {string} fileName - nome semplice, già validato al load
+ * @param {string} [dataFolder] - vedi `userDecoysFolder`: chi serve traffico la passa,
+ *   o ogni richiesta ostile rileggerebbe la descrizione del plugin dal disco
  * @returns {string|null} path assoluto, o null se non esiste da nessuna parte
  */
-function resolveDecoyPath(pluginFolder, fileName) {
+function resolveDecoyPath(pluginFolder, fileName, dataFolder) {
   // Seconda linea di difesa contro il path traversal: il validatore rifiuta già
   // i nomi con separatori, ma un decoy che legge fuori dalla propria cartella
   // sarebbe una lettura arbitraria di file guidata da un file di configurazione.
   const safe = path.basename(fileName);
   if (safe !== fileName) return null;
 
-  // `/data/sentinel/decoys/`, o `decoys/data/` finché il plugin non è stato spostato.
-  const dataFolder = getPluginDataFolder(pluginFolder);
-  const userPath = dataFolder === pluginFolder
-    ? path.join(pluginFolder, DECOY_DIR, USER_SUBDIR, safe)
-    : path.join(dataFolder, DECOY_DIR, safe);
+  const userPath = path.join(userDecoysFolder(pluginFolder, dataFolder), safe);
   if (fs.existsSync(userPath)) return userPath;
 
   const shippedPath = path.join(pluginFolder, DECOY_DIR, SHIPPED_SUBDIR, safe);
@@ -261,6 +273,7 @@ function renderTemplate(template, vars, escapeReflected, mintCanary) {
  *
  * @param {object} options
  * @param {string} options.pluginFolder
+ * @param {string} [options.dataFolder] - vedi `resolveDecoyPath`
  * @param {object} options.spec       - blocco `decoy` della regola
  * @param {object} options.vars       - { path, ip }
  * @param {boolean} [options.useCache]
@@ -269,9 +282,9 @@ function renderTemplate(template, vars, escapeReflected, mintCanary) {
  * @returns {{ ok: boolean, body: string, type: string, status: number, headers: object }|null}
  */
 function renderDecoy(options) {
-  const { pluginFolder, spec, vars, useCache, cache, mintCanary } = options;
+  const { pluginFolder, dataFolder, spec, vars, useCache, cache, mintCanary } = options;
 
-  const filePath = resolveDecoyPath(pluginFolder, spec.file);
+  const filePath = resolveDecoyPath(pluginFolder, spec.file, dataFolder);
   if (!filePath) return null;
 
   let template;
@@ -304,6 +317,7 @@ function renderDecoy(options) {
 module.exports = {
   renderDecoy,
   resolveDecoyPath,
+  userDecoysFolder,
   renderTemplate,
   escapeHtml,
   escapeJsonString,

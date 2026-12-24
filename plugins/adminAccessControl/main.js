@@ -136,7 +136,9 @@ module.exports = {
 
             ctx.body = {
               success: true,
-              data: jsonContent
+              data: jsonContent,
+              // For the label of the page: the file is where the core says, not in a fixed place.
+              file: path.relative(path.join(pathPluginFolder, '..', '..'), configPath)
             };
           } catch (err) {
             console.error('[adminAccessControl] Error reading JSON', err);
