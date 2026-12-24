@@ -1,8 +1,8 @@
 <!-- ital8doc v1-1 · tipo: decision · lang: it · ref -->
 # Decisione: la cartella dati dei plugin (`/data/<plugin>/`)
 
-> **Stato: APPROVATO, IN IMPLEMENTAZIONE** — standard discusso e approvato dal
-> maintainer il 2026-12-23. Fasi e avanzamento in
+> **Stato: IMPLEMENTATO (v4.0.0, 2026-12-24)** — standard discusso e approvato dal
+> maintainer il 2026-12-23. Come è stato realizzato:
 > [`plugin-data-folder-implementation.it.md`](./plugin-data-folder-implementation.it.md).
 
 **Il principio in una riga:** in `plugins/<nome>/` c'è solo codice, identico al
@@ -12,8 +12,8 @@ repository; tutto ciò che nasce o cambia sul posto sta in `/data/<nome>/`.
 
 ## Contesto
 
-Ogni plugin decide da sé dove scrivere, e nessuno lo controlla. Misurato il
-2026-12-23 su un'installazione avviata da zero:
+Com'era prima: ogni plugin decideva da sé dove scrivere, e nessuno lo controllava.
+Misurato il 2026-12-23 su un'installazione avviata da zero:
 
 - con `dbApi` spento (il default), **nessuna** scrittura finisce in `/data`: vanno
   tutte in `plugins/`, `themes/`, `core/` e `www/`;
@@ -103,13 +103,18 @@ Ogni plugin decide da sé dove scrivere, e nessuno lo controlla. Misurato il
     | `uninstall` | rimosso | **resta** | non toccato |
     | `purge` | rimosso | rimosso, dopo elenco e conferma | non toccato |
 
-    Entrambi si fermano se un altro plugin attivo dipende da quello, e funzionano
+    Entrambi si fermano se un altro plugin attivo ne resterebbe privo, e funzionano
     solo sui plugin già passati allo standard: prima, i dati stanno ancora nella
     cartella del codice e `uninstall` li cancellerebbe. Con PostgreSQL e MariaDB i
-    dati stanno sul server: `purge` deve chiederne la cancellazione a `dbApi`.
-16. **I dati rimasti senza plugin vengono segnalati, mai cancellati da soli.** Se si
-    installa un plugin con il nome di uno che ha lasciato dati, il CMS chiede se
-    riusarli o ripartire da zero: potrebbe essere di un altro autore.
+    dati stanno sul server: `purge` ne chiede la cancellazione a `dbApi`.
+
+    **Il codice che arriva col CMS non si tocca mai:** è nel repository, e toglierlo
+    bloccherebbe gli aggiornamenti. `uninstall` lo rifiuta; `purge` ne cancella i soli
+    dati, e al boot il plugin riparte dai default. **Il codice che esiste solo qui**, in
+    nessun repository, ferma entrambi: cancellato, non si potrebbe riavere.
+16. **I dati rimasti senza plugin vengono segnalati, mai cancellati da soli**
+    (`purge --list`). Se si installa un plugin con il nome di uno che ha lasciato dati,
+    il CMS chiede se riusarli o ripartire da zero: potrebbe essere di un altro autore.
 
 ### Eccezioni approvate
 
@@ -197,14 +202,12 @@ percorso al core **prima** che il primo gruppo si sposti.
 
 - Backup, spostamento e cancellazione dei dati di un plugin riguardano una cartella
   sola, e il `.gitignore` una riga sola.
-- Quattro moduli del core cercano il file vivo accanto al suo `.default` e vanno
-  adattati: `materializeDirDefaults`, `reconcileSchemaVersions`, `migrationRunner`,
-  `resetConfigsToDefault`. Le fasi sono in
-  [`plugin-data-folder-implementation.it.md`](./plugin-data-folder-implementation.it.md).
-- La specifica di `dbApi` cambia: i database passano da `/data/dbApi/<plugin>/` a
-  `/data/<plugin>/dbApi/`. È spento di default e nessun plugin del progetto lo usa.
-- `exampleComplete` insegna oggi il contrario della regola 15: il suo
-  `uninstallPlugin` cancella i propri dati.
+- Nessun modulo può più supporre che il file vivo stia accanto al suo `.default`: chi
+  scandisce le configurazioni lavora su due cartelle, quella del codice e quella dei dati.
+- I database di `dbApi` passano da `/data/dbApi/<plugin>/` a `/data/<plugin>/dbApi/`.
+- `uninstallPlugin()` del contratto dei plugin non viene chiamata: `uninstall` lavora a
+  CMS fermo, quando non c'è un `pluginSys` da passarle.
+- Chi si fa le copie di sicurezza da sé deve includere `/data`.
 
 ---
 
@@ -230,3 +233,4 @@ percorso al core **prima** che il primo gruppo si sposti.
 - **2026-12-14** — Direzione fissata durante la riscrittura di `dbApi`: i dati vivi
   escono dalle cartelle dei plugin.
 - **2026-12-23** — Standard discusso e approvato in cinque bozze.
+- **2026-12-24** — Realizzato (v4.0.0).

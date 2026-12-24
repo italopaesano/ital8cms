@@ -32,7 +32,7 @@ viva, `settings.json` — sta in `/data/exampleComplete/`, e il percorso lo dà
 - `loadPlugin()` - Inizializzazione ad ogni avvio
 - `installPlugin()` - Prima installazione
 - `upgradePlugin()` - Aggiornamenti versione
-- `uninstallPlugin()` - Pulizia risorse
+- `uninstallPlugin()` - Cosa toglierebbe un plugin che ha lasciato qualcosa fuori dalle sue cartelle (oggi il CMS non la chiama)
 
 ### 2. Route API
 

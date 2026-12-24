@@ -30,6 +30,7 @@
 
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
@@ -319,7 +320,38 @@ function readDeclaredEngines(folder) {
   }
 }
 
+/**
+ * Deletes the space of a plugin on a database SERVER, with everything in it.
+ *
+ * For the command that removes a plugin with its data (core/removePlugin.js), which runs
+ * with the CMS stopped: nothing is loaded, so the configuration is read here. On SQLite
+ * the space is a file in the folder of its plugin and goes away with it: nothing to do.
+ *
+ * @param {string} pluginName - the owner of the data
+ * @param {{dryRun?: boolean}} [options] - `true`: only say what would be deleted
+ * @returns {Promise<{engine: string, name: string, tables: number}|null>} `null` if there
+ *   is nothing on a server
+ * @throws {Error} if the server cannot be reached, or refuses
+ */
+async function dropPluginSpace(pluginName, { dryRun = false } = {}) {
+  const file = path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5');
+  if (!fs.existsSync(file)) return null; // dbApi has never been started
+  const custom = loadJson5(file).custom || {};
+  const engine = custom.selectedEngine || 'sqlite';
+  // A name that no space can have never had one.
+  if (engine === 'sqlite' || !spaceResolver.validatePluginName(pluginName, engine).ok) return null;
+
+  const engineConfig = engineConfigsFrom(custom)[engine] || {};
+  const space = spaceResolver.resolveSpace({ pluginName, engine, engineConfig });
+  const resolved = engineRegistry.getDriver(engine);
+  if (!resolved.ok) throw new Error(resolved.reason);
+  const found = await resolved.driver.dropSpace(space, engineConfig, { dryRun });
+  return found && { engine, ...found };
+}
+
 module.exports = {
+  dropPluginSpace,
+
   /**
    * @param {object} pluginSys
    * @param {string} pathPluginFolder

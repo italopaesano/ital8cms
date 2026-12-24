@@ -189,10 +189,60 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     await pluginsInstall._runInstall(job, { cloneTimeoutMs: 30000, maxJobHistory: 50 });
 
     expect(job.status).toBe('failed');
-    expect(job.error).toContain(DATA_DIR);
+    // Le due scelte, con le parole che si ritrovano nella pagina e nel terminale.
+    expect(job.error).toContain('« Riusa i dati rimasti »');
+    expect(job.error).toContain(`npm run cli -- purge ${PLUGIN_NAME}`);
     expect(fs.readFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), 'utf8')).toBe('{ "di": "un altro autore" }');
     expect(fs.existsSync(PLUGIN_DIR)).toBe(false);
   }, 30000);
+
+  // La cartella di chi aveva disinstallato il plugin: una configurazione sua e dei dati.
+  function leaveData() {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), '// mia\n{ schemaVersion: 1, active: 0, custom: { greeting: "scelto da me" } }\n');
+    fs.writeFileSync(path.join(DATA_DIR, 'messaggi.jsonl'), '{"m":1}\n');
+  }
+
+  test('scegliendo di riusarli, il plugin riparte da dove era: la sua configurazione e i suoi dati', async () => {
+    buildSourceRepo({ usesDataFolder: true });
+    leaveData();
+    const job = { ...makeJob(), reuseData: true };
+
+    await pluginsInstall._runInstall(job, { cloneTimeoutMs: 30000, maxJobHistory: 50 });
+
+    expect(job.error).toBeNull();
+    expect(loadJson5(path.join(DATA_DIR, 'pluginConfig.json5'))).toMatchObject({ active: 1, isInstalled: 1, custom: { greeting: 'scelto da me' } });
+    expect(fs.readFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), 'utf8')).toContain('// mia');
+    expect(fs.readdirSync(DATA_DIR).sort()).toEqual(['fixtureStore.json5', 'messaggi.jsonl', 'pluginConfig.json5']);
+  }, 30000);
+
+  test('riusandoli, un\'installazione fallita toglie solo i file nati con lei', async () => {
+    buildSourceRepo({ usesDataFolder: true });
+    writeFile('pluginDescription.json5', '{ name: "altroNome", version: "0.0.1", usesDataFolder: true }\n');
+    git(['commit', '--quiet', '-am', 'nome incongruente'], sourceRepoDir);
+    leaveData();
+    const before = fs.readFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), 'utf8');
+    const job = { ...makeJob(), reuseData: true };
+
+    await pluginsInstall._runInstall(job, { cloneTimeoutMs: 30000, maxJobHistory: 50 });
+
+    expect(job.status).toBe('failed');
+    expect(job.error).toContain('altroNome');
+    expect(fs.existsSync(PLUGIN_DIR)).toBe(false);
+    expect(fs.readdirSync(DATA_DIR).sort()).toEqual(['messaggi.jsonl', 'pluginConfig.json5']);
+    expect(fs.readFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), 'utf8')).toBe(before);
+  }, 30000);
+
+  test('dalla pagina la risposta è immediata, e dice che ci sono dati da riusare', async () => {
+    leaveData();
+    const route = pluginsInstall.getRoutes().find((r) => r.method === 'POST' && r.path === '/plugins/install');
+    const ctx = { request: { body: { repoUrl: `https://example.com/ital8cms-plugin-${PLUGIN_NAME}.git` } }, session: { user: { roleIds: [0] } } };
+
+    await route.handler(ctx);
+
+    expect(ctx.status).toBe(409);
+    expect(ctx.body).toMatchObject({ success: false, leftoverData: true, error: expect.stringContaining('purge') });
+  });
 
   test('installazione fallita dopo la creazione dei vivi: sparisce anche la cartella in /data', async () => {
     buildSourceRepo({ usesDataFolder: true });

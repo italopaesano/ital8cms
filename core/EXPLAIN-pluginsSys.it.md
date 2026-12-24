@@ -646,15 +646,17 @@ async function upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion
 
 ### uninstallPlugin()
 
-Chiamata quando il plugin viene disinstallato. Pulisce risorse.
+Per ciò che il plugin ha lasciato **fuori** dalle sue due cartelle, per esempio una
+registrazione presso un servizio esterno. I dati di chi lo usa non si cancellano mai da qui.
+
+> ⚠️ **Oggi il CMS non la chiama.** `npm run cli -- uninstall <plugin>` lavora a CMS fermo,
+> quando nessun plugin è caricato: toglie il codice, e i dati restano in `/data/<plugin>/`
+> finché qualcuno non usa `purge`
+> ([`docs/cli-control-plane.it.md`](../docs/cli-control-plane.it.md)).
 
 ```js
 async function uninstallPlugin(pluginSys, pathPluginFolder) {
-  // Elimina ciò che si può rifare, mai i dati di chi usa il plugin
-  const cacheDir = path.join(getPluginDataFolder(pathPluginFolder), 'cache');
-  fs.rmSync(cacheDir, { recursive: true, force: true });
-
-  console.log('MyPlugin uninstalled!');
+  await servizioEsterno.rimuoviWebhook();
 }
 ```
 

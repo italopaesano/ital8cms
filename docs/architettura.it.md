@@ -445,6 +445,7 @@ Un'istanza **in esecuzione** si pilota via socket UNIX (`cliBridge`), con `npm r
 | `sentinel start/monitor/stop` | filtro delle richieste: attivo / solo osservazione / spento (senza restart); `sentinel test <path>` prova una richiesta contro le regole |
 | `reset <target>` | config di plugin/tema ai default (offline o `--online`) |
 | `relocate <plugin>` | sceglie fra due copie diverse di una configurazione, dopo lo spostamento in `/data` (offline) |
+| `uninstall` / `purge <plugin>` | toglie un plugin, senza o con i suoi dati (offline) |
 | `migrate <target>` | applica le migrazioni pendenti (`--dry-run` disponibile) |
 
 I gate (§3.2) sono l'attuatore: la CLI li commuta **a caldo**, lo stato persiste in un file e sopravvive al riavvio. Il reset funziona anche **offline**, a server spento: copre il caso "config corrotta, il server non parte". Guida: [`cli-control-plane.it.md`](./cli-control-plane.it.md).

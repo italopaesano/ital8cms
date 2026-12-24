@@ -28,6 +28,8 @@ npm run cli -- idle                # si può riavviare la macchina adesso? (sola
 npm run cli -- reset <target>      # reset config di un plugin/tema ai default
 npm run cli -- migrate <target>    # applica le migrazioni di config pendenti
 npm run cli -- relocate <plugin> --keep data|plugin   # due copie diverse di un config: quale resta
+npm run cli -- uninstall <plugin>  # toglie un plugin, i suoi dati restano in /data/<plugin>/
+npm run cli -- purge <plugin>      # toglie un plugin E i suoi dati (--list: dati rimasti senza plugin)
 ```
 
 > ⚠️ **Il `--` e i flag — la perdita è silenziosa.** Con `npm run` gli argomenti
@@ -59,6 +61,7 @@ npm run cli -- relocate <plugin> --keep data|plugin   # due copie diverse di un 
 | `publicOnly on` / `publicOnly off` | Macro: compone `reserved` + `admin` nell'assetto vetrina | **Sì** |
 | `reset <target>` | Rimuove i config vivi di un plugin/tema (rigenerati dai `.default` al boot) | Solo con `--online` |
 | `relocate <plugin>` | Sceglie quale di due copie diverse di una configurazione resta (box `[RELOCATE]`) | No: il CMS deve essere spento |
+| `uninstall <plugin>` / `purge <plugin>` | Toglie un plugin, senza o con i suoi dati | No: il CMS deve essere spento |
 
 L'area **admin** richiede un riavvio perché la sua inizializzazione (symlink,
 service discovery, rotte) avviene **al boot**: cambiare `enableAdmin` a caldo non
@@ -68,9 +71,9 @@ attivi che commutano stato a runtime, quindi sono **istantanei e senza riavvio**
 ## Prerequisiti
 
 - Il server ital8cms deve essere **in esecuzione** (il socket esiste solo mentre
-  il processo è vivo). **Eccezione:** `reset` in modalità *offline*, `migrate` e
-  `relocate` operano sul filesystem: i primi due funzionano anche a server spento,
-  `relocate` **solo** a server spento.
+  il processo è vivo). **Eccezione:** i comandi che operano sul filesystem. `reset` in
+  modalità *offline* e `migrate` funzionano anche a server spento; `relocate`,
+  `uninstall` e `purge` **solo** a server spento.
 - Il control plane deve essere **abilitato** in `ital8Config.json5` →
   `cli.enabled: true` (default).
 - Devi avere i **permessi** sul file socket (default mode `0660`): tipicamente
@@ -577,6 +580,42 @@ npm run cli -- relocate seo --keep plugin    # resta quella in plugins/seo/
 > Come e quando i file si spostano: [`self-update.it.md`](./self-update.it.md) → *Il primo
 > avvio dopo il passaggio a `/data`*. Le regole complete:
 > [`decisions/plugin-data-folder.it.md`](./decisions/plugin-data-folder.it.md).
+
+## `uninstall <plugin>` e `purge <plugin>` (togliere un plugin)
+
+Sono due comandi perché sono due cose diverse: `uninstall` toglie il **codice**, e i dati
+restano; `purge` cancella **anche i dati**.
+
+```bash
+npm run cli -- uninstall contatti            # via plugins/contatti/, resta data/contatti/
+npm run cli -- purge contatti                # via tutti e due
+npm run cli -- purge --list                  # dati di plugin che non ci sono più
+npm run cli -- purge contatti --dry-run      # mostra cosa verrebbe cancellato, senza toccare nulla
+```
+
+| | Plugin installato da un repository | Plugin che arriva col CMS |
+|---|---|---|
+| `uninstall` | toglie il codice | rifiutato: basta disattivarlo |
+| `purge` | toglie codice e dati | cancella i soli dati: al riavvio riparte dai default |
+
+- **Prima di cancellare** il comando elenca cosa sparirà e chiede conferma. Per `purge` va
+  **digitato il nome** del plugin, perché dei dati non resta una copia (`--yes` salta la
+  domanda).
+- **`/www` non si tocca mai**, nemmeno per i file che il plugin vi ha creato.
+- **Dopo `uninstall`** i dati si ritrovano reinstallando il plugin: la pagina di
+  installazione, trovandoli, chiede se riusarli.
+- **Con PostgreSQL o MariaDB** `purge` cancella anche lo spazio del plugin sul server. Se il
+  server non risponde si ferma prima di aver toccato qualcosa.
+
+**Quando si rifiuta** lo dice, e non cambia nulla: il CMS è acceso; un altro plugin attivo
+ne ha bisogno; è fra gli `essentialPlugins`; `globalFunctionsWhitelist` ne pretende una
+funzione; il plugin non segue lo standard `/data` o i suoi file non sono ancora stati
+spostati; nella sua cartella c'è **qualcosa che esiste solo lì** — un file che il suo
+repository non ha, una modifica fatta a mano, un commit mai inviato, o l'intero codice se
+non viene da un repository.
+
+> `uninstallPlugin()` del plugin **non viene chiamata**: a CMS fermo nessun plugin è
+> caricato.
 
 ## `idle` (il sito è abbastanza quieto da riavviare?)
 

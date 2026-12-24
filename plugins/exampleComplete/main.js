@@ -145,27 +145,21 @@ function upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion) {
 }
 
 /**
- * Funzione chiamata quando il plugin viene disinstallato
+ * Disinstallazione
  *
- * Usa questa funzione per:
- * - Rimuovere tabelle dal database
- * - Eliminare file temporanei
- * - Pulire risorse
+ * Qui si toglie ciò che il plugin ha lasciato FUORI dalle sue due cartelle, per esempio
+ * una registrazione presso un servizio esterno. I suoi dati, mai: `/data/<plugin>/`
+ * appartiene a chi usa il plugin, e può servirgli a reinstallarlo.
+ *
+ * ⚠ Oggi il CMS non la chiama. `npm run cli -- uninstall` lavora a CMS fermo, quando
+ * nessun plugin è caricato: toglie il codice e lascia i dati, che si cancellano solo con
+ * `npm run cli -- purge`.
  *
  * @param {object} pluginSys - Istanza del sistema plugin
  * @param {string} pathPluginFolder - Percorso assoluto alla cartella del plugin
  */
 function uninstallPlugin(pluginSys, pathPluginFolder) {
-  console.log(`[${pluginName}] Disinstallazione plugin...`);
-
-  // Esempio: rimuovi la cartella data
-  const dataFolder = resolveDataDir(pathPluginFolder);
-  if (fs.existsSync(dataFolder)) {
-    fs.rmSync(dataFolder, { recursive: true });
-    console.log(`[${pluginName}] Cartella data rimossa`);
-  }
-
-  console.log(`[${pluginName}] Disinstallazione completata`);
+  console.log(`[${pluginName}] Disinstallazione: i dati restano in /data/${pluginName}/`);
 }
 
 // ============================================================================

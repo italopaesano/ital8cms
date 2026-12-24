@@ -413,7 +413,8 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 5 | chiusa | un commit per gruppo, l'ultimo è `gli utenti e le navbar tengono i loro file in /data` | tutti i 27 plugin col flag; provati aggiornando l'installazione di riferimento, da zero, e col browser |
 | 6 | chiusa | `tornare a una versione vecchia riporta indietro i file` | andata e ritorno: 77 file, stessi hash; provati `npm run update -- --tag` e `npm run restore`. `getWritablePaths()` resta com'era (vedi §6) |
 | 7 | chiusa | `la documentazione indica i file in /data` | un documento che indica il vecchio posto fa fallire il censimento; `CHANGELOG.md` e `TODO.md` si scrivono una volta sola, chiudendo la 8 |
-| 8-10 | non iniziata | — | |
+| 8 | chiusa | `togliere un plugin: uninstall conserva i dati, purge no` | 36 mutazioni rosse; `purge` provato anche su PostgreSQL 14 e MariaDB 11.8 veri |
+| 9-10 | non iniziata | — | |
 
 ---
 

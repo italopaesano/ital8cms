@@ -119,6 +119,34 @@ async function openSpace(space, engineConfig = {}) {
 }
 
 /**
+ * Deletes the database of a plugin and everything in it.
+ *
+ * @param {{kind: 'database', database: string}} space
+ * @param {object} engineConfig
+ * @param {{dryRun?: boolean}} [options]
+ * @returns {Promise<{name: string, tables: number}|null>} `null` if there is no such database
+ */
+async function dropSpace(space, engineConfig = {}, { dryRun = false } = {}) {
+  const available = isAvailable();
+  if (!available.ok) throw new Error(available.reason);
+  let conn;
+  try {
+    conn = await available.module.createConnection(toConnectionConfig(engineConfig, { withDatabase: false }));
+    const [rows] = await conn.query(
+      'SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = schema_name) AS tables '
+      + 'FROM information_schema.schemata WHERE schema_name = ?', [space.database]
+    );
+    if (rows.length === 0) return null;
+    if (!dryRun) await conn.query(`DROP DATABASE ${quoteIdentifier(space.database)}`);
+    return { name: space.database, tables: Number(rows[0].tables) };
+  } catch (err) {
+    throw new Error(`database "${space.database}" su ${describeTarget(engineConfig)}: ${err.message.split('\n')[0]}`);
+  } finally {
+    if (conn) { try { await conn.end(); } catch (_) { /* already closed */ } }
+  }
+}
+
+/**
  * @param {object} pool
  * @param {object} space
  * @returns {object}
@@ -218,4 +246,4 @@ function describeTarget(c = {}) {
   return `${c.host || 'localhost'}:${c.port || 3306}`;
 }
 
-module.exports = { ENGINE, DRIVER_NAME, isAvailable, probe, openSpace, _internals: { quoteIdentifier, toConnectionConfig, describeTarget } };
+module.exports = { ENGINE, DRIVER_NAME, isAvailable, probe, openSpace, dropSpace, _internals: { quoteIdentifier, toConnectionConfig, describeTarget } };

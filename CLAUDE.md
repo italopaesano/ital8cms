@@ -298,7 +298,7 @@ module.exports = {
   // ciclo di vita
   async loadPlugin(pluginSys, pathPluginFolder) {},
   async installPlugin(pluginSys, pathPluginFolder) {},
-  async uninstallPlugin(pluginSys, pathPluginFolder) {},
+  async uninstallPlugin(pluginSys, pathPluginFolder) {},           // oggi il CMS non la chiama (vedi `uninstall` in docs/cli-control-plane.it.md)
   async upgradePlugin(pluginSys, pathPluginFolder, oldVersion, newVersion) {},
   async shutdownPlugin(pluginSys, pathPluginFolder, { reason }) {}, // chiusura ordinata
   getRouteArray() { return [] },                                   // rotte API
@@ -1380,7 +1380,8 @@ Server su `http://localhost:3000`.
 > `idleWatch`) /
 > `publicOnly on|off` (assetto sito vetrina, con riavvio) /
 > `reset <target>` (offline o `--online`) /
-> `relocate <plugin> --keep data|plugin` (offline). Config: `ital8Config.json5 → cli` e
+> `relocate <plugin> --keep data|plugin` / `uninstall <plugin>` / `purge <plugin>`
+> (offline, a CMS fermo). Config: `ital8Config.json5 → cli` e
 > `maintenance`. Sorgenti: `bin/ital8cms-cli.js` + `core/cliBridge/`.
 > → [`docs/cli-control-plane.it.md`](./docs/cli-control-plane.it.md).
 >
@@ -1819,6 +1820,7 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/core/loadJson5.js` - Utility di caricamento file JSON5 (throw-only: messaggi chiari che distinguono "file non trovato"/"sintassi JSON5 non valida"; `warnConfigError()` per il box `[CONFIG]` al boot)
 - `/core/pluginDataFolder.js` - **Dove stanno i file vivi di un plugin**: `getPluginDataFolder(pathPluginFolder)`, l'unico punto che lo sa. Sincrono, senza cache, richiamabile da solo. Segue la posizione del descrittore vivo, non il solo flag
 - `/core/relocatePluginData.js` - Sposta i file dei plugin in `/data/<plugin>/` al primo avvio (box `[RELOCATE]`), li riporta indietro per una versione vecchia (`goBack`), risolve un conflitto (`keepCopies`, comando `relocate`), fa posto a un ripristino (`makeRoomFor`). Con `safeFileMove.js` (come si sposta un file senza poterlo perdere) e `legacyPluginDataPaths.js` (i vecchi posti). **Temporanei**: spariscono con la 1.0
+- `/core/removePlugin.js` - Toglie un plugin, senza o con i suoi dati (comandi `uninstall` e `purge`): cosa sparisce, cosa lo impedisce, e i dati rimasti senza plugin
 - `/core/configStore.js` - Lettura e salvataggio delle configurazioni offerti dal proprietario: conflitto → sintassi → validazione → copia → scrittura atomica → ricarica
 - `/core/materializeFromDefault.js` - Ciclo di vita config: materializza un `x.json5` vivo da una coppia `x.default.json5`→`x.json5` (atomico; no-op se il vivo esiste)
 - `/core/materializeDirDefaults.js` - Materializza i config vivi mancanti di UNA cartella (plugin/tema)
@@ -1960,6 +1962,8 @@ npm run cli -- publicOnly off  # back to the normal layout (restarts)
 npm run cli -- reset <target>  # plugin/theme configs back to defaults (add --theme for themes)
 npm run cli -- migrate <target> # apply pending config migrations (--dry-run, --theme, --confirm-manual)
 npm run cli -- relocate <plugin> --keep data|plugin  # two different copies of a config: which one stays
+npm run cli -- uninstall <plugin> # remove a plugin, its data stay in /data/<plugin>/ (CMS stopped)
+npm run cli -- purge <plugin>  # remove a plugin AND its data (--list: data left without their plugin)
 
 # Update / backup (terminal-driven; see docs/self-update.it.md)
 npm run update                 # Self-update to the latest GitHub release (git)

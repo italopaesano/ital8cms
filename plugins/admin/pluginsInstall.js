@@ -235,20 +235,23 @@ function pluginDirExists(pluginName) {
 }
 
 // I dati lasciati da un plugin con lo stesso nome, che può essere di un altro
-// autore: installarci sopra glieli consegnerebbe (regola 16 dello standard).
-function leftoverDataDir(pluginName) {
+// autore: installarci sopra glieli consegnerebbe. Quindi lo decide chi installa
+// (regola 16 di docs/decisions/plugin-data-folder.it.md).
+// Ritorna la spiegazione da mostrare, o null se non c'è nulla da decidere.
+function leftoverDataProblem(pluginName, reuseData) {
     const dir = getPluginDataFolder.dataFolderOf(targetPluginDir(pluginName));
-    return fs.existsSync(dir) ? dir : null;
+    if (reuseData || !fs.existsSync(dir) || fs.readdirSync(dir).length === 0) return null;
+    return `In data/${pluginName}/ ci sono i dati di un plugin con lo stesso nome, forse di un altro autore. `
+        + 'Per consegnarli a questo, ripeti l\'installazione scegliendo « Riusa i dati rimasti ». '
+        + `Per ripartire da zero, cancellali prima dal terminale, a CMS fermo: npm run cli -- purge ${pluginName}`;
 }
 
-// Annulla un'installazione fallita: il codice clonato e la cartella dei dati. La
-// seconda è per forza nata qui, perché con dati già presenti non si parte nemmeno.
-function rollbackPluginDir(pluginName) {
-    fs.rmSync(getPluginDataFolder.dataFolderOf(targetPluginDir(pluginName)), { recursive: true, force: true });
-    const dir = targetPluginDir(pluginName);
-    if (fs.existsSync(dir)) {
-        fs.rmSync(dir, { recursive: true, force: true });
-    }
+// Annulla un'installazione fallita: il codice clonato e i file vivi nati con lui. Se si
+// stavano riusando dei dati la cartella c'era già, e il resto non si tocca.
+function rollbackPluginDir(pluginName, { reuseData, createdFiles }) {
+    const code = targetPluginDir(pluginName);
+    const born = reuseData ? createdFiles : [getPluginDataFolder.dataFolderOf(code)];
+    for (const target of [...born, code]) fs.rmSync(target, { recursive: true, force: true });
 }
 
 function writeJson5Atomic(filePath, dataObj, headerComment) {
@@ -430,12 +433,13 @@ async function materializeConfigFile(packageDir, descriptorName) {
     }
 
     const materialized = await materializeDirDefaults(packageDir);
+    const createdFiles = materialized.created.map((name) => path.join(getPluginDataFolder(packageDir), name));
     if (materialized.errors.length > 0) {
         const detail = materialized.errors.map(e => `${e.file}: ${e.message}`).join('; ');
-        return { ok: false, error: `Materializzazione dei config fallita -> ${detail}` };
+        return { ok: false, error: `Materializzazione dei config fallita -> ${detail}`, createdFiles };
     }
 
-    return { ok: true, value: { created: materialized.created, warnings } };
+    return { ok: true, value: { created: materialized.created, warnings }, createdFiles };
 }
 
 // ----- POST-CLONE VALIDATION -------------------------------------------------
@@ -616,6 +620,7 @@ async function runInstall(job, installConfig) {
     };
 
     let createdDir = false;
+    let createdFiles = [];
 
     try {
         // FASE 1 - URL parsing già fatto in handler; qui usiamo i valori già validati.
@@ -625,11 +630,9 @@ async function runInstall(job, installConfig) {
         if (pluginDirExists(job.pluginName)) {
             throw new Error(`La cartella plugins/${job.pluginName} esiste già. Rimuoverla o disinstallare il plugin esistente prima di reinstallare.`);
         }
-        const leftover = leftoverDataDir(job.pluginName);
-        if (leftover) {
-            throw new Error(`Esistono già dati per un plugin di nome "${job.pluginName}" in ${leftover}. Potrebbero essere di un altro autore: spostali o rimuovili prima di installare.`);
-        }
-        pushPhase(job, 'checkDestination', true);
+        const problem = leftoverDataProblem(job.pluginName, job.reuseData);
+        if (problem) throw new Error(problem);
+        pushPhase(job, 'checkDestination', true, job.reuseData ? `con i dati già presenti in data/${job.pluginName}/` : null);
 
         // FASE 3 - clone
         pushPhase(job, 'cloneStart', true, job.branchOrTag ? `branch/tag: ${job.branchOrTag}` : 'default branch');
@@ -677,6 +680,7 @@ async function runInstall(job, installConfig) {
 
         // FASE 4 - materializzazione dei config vivi dai .default del repo
         const matRes = await materializeConfigFile(targetPluginDir(job.pluginName), 'pluginConfig');
+        createdFiles = matRes.createdFiles || [];
         if (!matRes.ok) {
             throw new Error(matRes.error);
         }
@@ -734,7 +738,7 @@ async function runInstall(job, installConfig) {
             let rollbackOk = true;
             let rollbackErr = null;
             try {
-                rollbackPluginDir(job.pluginName);
+                rollbackPluginDir(job.pluginName, { reuseData: job.reuseData, createdFiles });
             } catch (e) {
                 rollbackOk = false;
                 rollbackErr = e.message;
@@ -975,6 +979,13 @@ function getRoutes() {
                 ctx.body = { success: false, error: `La cartella plugins/${nameV.value} esiste già.` };
                 return;
             }
+            const reuseData = body.reuseData === true;
+            const problem = leftoverDataProblem(nameV.value, reuseData);
+            if (problem) {
+                ctx.status = 409;
+                ctx.body = { success: false, error: problem, leftoverData: true };
+                return;
+            }
 
             const wantActive = body.wantActive === true || body.wantActive === 1 || body.wantActive === '1';
 
@@ -986,6 +997,7 @@ function getRoutes() {
                 repoUrl: urlV.value,
                 branchOrTag: branchV.value,
                 wantActive: !!wantActive,
+                reuseData,
                 pluginName: nameV.value,
                 phases: [],
                 currentPhase: null,

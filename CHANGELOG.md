@@ -14,6 +14,24 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.0 (2026-12-24): **Ogni plugin tiene i suoi file in `/data/<plugin>/`: in `plugins/` resta solo codice** - ⚠️ **BREAKING** per chi scrive plugin e per chi si fa le copie di sicurezza da sé (vedi sotto). Chi aggiorna un sito non deve fare nulla. Standard: [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md).
+  - **All'aggiornamento** configurazioni, account, log e copie si spostano **da soli al primo avvio** (box `[RELOCATE]`), e nulla viene cancellato: il registro e le configurazioni com'erano restano in `/data/_relocation/`. Se lo spostamento non è possibile — disco pieno, permessi — il sito parte lo stesso, dal posto vecchio, e avvisa. Provato aggiornando un'installazione usata davvero: 77 file di 27 plugin, contenuti identici, utenti che entrano con la loro password.
+  - **⚠️ Copie di sicurezza fatte da sé:** aggiungi `/data` all'elenco. `npm run backup` la include già. Con systemd, `/data` va fra i `ReadWritePaths=`.
+  - **⚠️ Chi scrive plugin:** `usesDataFolder: true` in `pluginDescription.json5`, e il percorso dei file si chiede a `core/pluginDataFolder.js`. Senza il flag il plugin funziona nel vecchio modo, con un avviso al boot; dalla 1.0 non verrà caricato. Nessun plugin apre più i file di un altro, nemmeno i plugin admin: il proprietario li offre con `core/configStore.js`.
+  - **Tornare a una versione precedente:** `npm run update -- --tag <versione>` riporta prima i file dove quella li cerca. Un `git checkout` a mano no: creerebbe account vuoti. → [`docs/self-update.it.md`](./docs/self-update.it.md)
+  - **Comandi nuovi** (a CMS fermo): `uninstall <plugin>` toglie un plugin e ne conserva i dati; `purge <plugin>` cancella anche quelli, `purge --list` elenca i dati rimasti senza plugin; `relocate <plugin>` sceglie fra due copie diverse di una configurazione. → [`docs/cli-control-plane.it.md`](./docs/cli-control-plane.it.md)
+  - **🔒 `/data` è leggibile solo dall'utente che esegue il CMS.** Prima `userAccount.json5`, con gli hash delle password, era leggibile da ogni utente della macchina.
+  - **Impostazioni sparite:** `dataPath` (`analytics`, `sentinel`, `exampleComplete`) e `SQLitePath` (`dbApi`). Se puntavano fuori dal progetto, i file vengono copiati e gli originali restano.
+  - **🐞 Difetti trovati per strada e corretti:**
+    - `npm run restore` non era **mai** riuscito su un'installazione clonata con git: si fermava sui file di sola lettura di `.git`.
+    - `dbApi` con PostgreSQL metteva le tabelle di tutti i plugin nello schema `public`, invece che ognuna nel suo. Chi lo usava le sposta con `ALTER TABLE public.<tabella> SET SCHEMA "<plugin>"`.
+    - Il form delle impostazioni di `analytics` rifiutava ogni salvataggio; le regole distribuite di `sentinel` non si potevano salvare dal pannello, e il messaggio di conferma del suo editor non si vedeva.
+    - Un file di regole illeggibile azzerava le regole in vigore di `rateLimiter` e `urlRedirect`; ora restano quelle di prima.
+    - `csrfProtection` e `rateLimiter`, spenti dalle loro impostazioni, dal pannello non si potevano riaccendere.
+    - Due salvataggi nello stesso millisecondo perdevano una delle due copie di sicurezza.
+    - `mailer` e i `backups/` di quattro plugin admin non erano esclusi da git.
+  - **Test:** un censimento dei sorgenti e dei documenti; un sito vero, avviato e usato da ogni pagina, che registra chi cerca dati in `plugins/`; lo spostamento interrotto dopo ogni singola operazione, su uno e su due dischi.
+
 - v3.80.1 (2026-12-23): **deps: koa-classic-server 5.3.3, inquirer 16, @koa/router 16, nodemailer 11** - Tutte le dipendenze dirette sono all'ultima versione.
   - **`koa-classic-server` 5.3.1 → 5.3.3** (produzione): aggiornamento di sicurezza del modulo, **consigliato a tutte le installazioni**.
   - **`inquirer` 14.3.2 → 16.0.2** (produzione, solo comandi interattivi): reso possibile da Node 24.15. Le funzioni rimosse non sono usate dal progetto.

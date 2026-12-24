@@ -61,7 +61,11 @@ parseUrl → checkDestination → cloneStart → cloneDone
    (`ital8cms-plugin-` / `ital8cms-theme-`); quel che segue diventa il nome del
    pacchetto e deve combaciare col campo `name` del descrittore.
 2. **`checkDestination`** — la cartella di destinazione non deve esistere (per i
-   temi è ammessa la sovrascrittura previa conferma esplicita).
+   temi è ammessa la sovrascrittura previa conferma esplicita). Se in `/data/<nome>/` ci
+   sono i **dati di un plugin con lo stesso nome**, che può essere di un altro autore, la
+   risposta è `409` con `leftoverData: true`: la pagina mostra allora la casella « Riusa i
+   dati rimasti » (`reuseData: true`); per ripartire da zero si cancellano con
+   `npm run cli -- purge <nome>`.
 3. **`cloneStart` / `cloneDone`** — `git clone --progress --depth 1`; l'output di
    progress su stderr è parsato riga per riga e ritrasmesso al client (throttle
    100 ms, coerente con un polling a 400 ms).
