@@ -47,14 +47,9 @@
 
     // ── SQLite ──────────────────────────────────────────────────────────────
     //
-    // Radice degli spazi dati, relativa alla radice del progetto. Dentro, una
-    // cartella per plugin: <SQLitePath>/<plugin>/<plugin>.db
-    //
-    // Sta sotto /data/ e NON dentro la cartella del plugin, così la cartella di
-    // un plugin torna a contenere solo ciò che è identico al repository. Il primo
-    // livello (`dbApi`) nomina il sottosistema, il secondo il plugin proprietario.
-    // Tutto /data/ è git-ignored con una riga sola.
-    "SQLitePath": "./data/dbApi",
+    // Il posto dei database non è un'impostazione: ogni plugin ha il suo in
+    // /data/<plugin>/dbApi/<plugin>.db. I dati sono di chi li chiede, non di dbApi:
+    // rimuovere dbApi non li cancella.
 
     // Modalità di journal. "WAL" (default) fa sì che lettori e scrittore non si
     // blocchino a vicenda. "off" lascia il default del motore.

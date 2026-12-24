@@ -2,6 +2,7 @@
 {
   "name": "mailer",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "Plugin servizio email: invio SMTP con coda persistente, template EJS e transport astratto. Fornisce il servizio email agli altri plugin via getSharedObject('mailer').",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

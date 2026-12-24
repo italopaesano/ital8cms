@@ -59,7 +59,8 @@ describe('dbApi — getWritablePaths', () => {
     const percorsi = main.getWritablePaths(null, PLUGIN_DIR);
     expect(percorsi).toHaveLength(1);
     expect(path.isAbsolute(percorsi[0].path)).toBe(true);
-    expect(percorsi[0].path.endsWith(path.join('data', 'dbApi'))).toBe(true);
+    // Sotto /data: ogni plugin ha i suoi database in /data/<plugin>/dbApi/.
+    expect(percorsi[0].path).toBe(path.join(PLUGIN_DIR, '..', '..', 'data'));
     expect(percorsi[0].purpose).toMatch(/SQLite/);
   });
 

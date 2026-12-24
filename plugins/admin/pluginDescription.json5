@@ -2,6 +2,7 @@
 {
         "name": "admin",
         "version": "1.0.0",
+        "usesDataFolder": true,
         "description": " Plugin di amministrazione collegato al core/admin",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",

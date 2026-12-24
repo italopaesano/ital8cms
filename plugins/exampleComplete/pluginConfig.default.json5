@@ -27,10 +27,8 @@
   "custom": {
     "showBanner": true,
     "maxItems": 100,
-    "welcomeMessage": "Benvenuto nel plugin di esempio!",
-    // Directory (relativa alla cartella del plugin) dove il plugin scriverebbe i
-    // propri dati a runtime. Dichiarata via getWritablePaths(): al boot viene
-    // sondata e pre-creata; se non scrivibile il plugin è saltato (box [STORAGE]).
-    "dataPath": "./data"
+    "welcomeMessage": "Benvenuto nel plugin di esempio!"
+    // Dove il plugin tiene i propri dati NON è un'impostazione: è /data/exampleComplete/,
+    // e il percorso lo dà il core (vedi resolveDataDir in main.js).
   }
 }

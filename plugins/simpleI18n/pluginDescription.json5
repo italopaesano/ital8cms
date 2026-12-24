@@ -2,6 +2,7 @@
 {
         "name": "simpleI18n",
         "version": "1.0.0",
+        "usesDataFolder": true,
         "description": "Simple internationalization plugin with URL-based language detection and inline translations",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",

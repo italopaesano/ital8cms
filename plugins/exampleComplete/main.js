@@ -598,7 +598,7 @@ function getGlobalFunctionsForTemplates() {
  * prosegue). Vedi core/storageWritabilityCheck.js.
  *
  * DUE REGOLE:
- *  1) Risolvi i path OFFLINE dal config (custom.dataPath): la funzione gira PRIMA
+ *  1) Risolvi i path OFFLINE (resolveDataDir, qui sotto): la funzione gira PRIMA
  *     di loadPlugin() e il wizard introspeziona i plugin senza caricarli, quindi
  *     NON affidarti a stato impostato in loadPlugin().
  *  2) Le scritture a runtime devono essere FAIL-SOFT (scrittura atomica temp +

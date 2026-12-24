@@ -2,6 +2,7 @@
 {
         "name": "ostrukUtility",
         "version": "1.0.0",
+        "usesDataFolder": true,
         "description": " contenitore di utility varie per il sito ",
         "author": "Italo Paesano",
         "email": "italopaesano@protonmail.com",
