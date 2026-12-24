@@ -15,7 +15,7 @@
  *   - Flush garantito su SIGTERM/SIGINT (nessun dato perso a shutdown)
  *
  * STORAGE:
- *   plugins/analytics/data/analytics-YYYY-MM.jsonl (rotazione mensile default)
+ *   /data/analytics/analytics-YYYY-MM.jsonl (rotazione mensile default)
  *
  * WEIGHT: 5 — caricamento precoce per catturare i tempi di risposta completi.
  *   Il middleware si posiziona all'inizio della catena, misura da prima di next()

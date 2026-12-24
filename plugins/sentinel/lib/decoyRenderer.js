@@ -24,8 +24,8 @@
  *
  * ─── DUE CARTELLE, PRECEDENZA A QUELLA DELL'UTENTE ────────────────────────────
  *   decoys/default/  forniti col plugin, VERSIONATI: un aggiornamento li sovrascrive
- *   decoys/data/     i tuoi, MAI toccati, esclusi da git
- * Per personalizzare un decoy fornito basta copiarlo in `data/` con lo stesso
+ *   /data/sentinel/decoys/   i tuoi, MAI toccati (decoys/data/ prima dello spostamento)
+ * Per personalizzare un decoy fornito basta copiarlo fra i tuoi con lo stesso
  * nome. È la stessa simmetria di `x.default.json5` ↔ `x.json5`.
  */
 

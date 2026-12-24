@@ -403,7 +403,7 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 2 | chiusa | `i plugin chiedono al core dove stanno i loro file` | prova a interruttore acceso superata: nessun vivo in `plugins/`; 8 accessi fra plugin in esenzione temporanea; i 7 rilievi della rilettura sono corretti in `il censimento guardava i nomi delle variabili` |
 | 3 | chiusa | un commit per coppia, l'ultimo è `sentinel e adminUsers: nessuno apre più i loro file` | nessuna esenzione temporanea nel censimento; gli 8 rilievi della rilettura sono corretti in `salvare il nome del sito poteva riaprire una pagina riservata` |
 | 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 19 mutazioni rosse; rilettura in corso |
-| 5 | in corso | un commit per gruppo | col flag: `urlRedirect`, `adminUrlRedirect` |
+| 5 | in corso | un commit per gruppo | col flag: `urlRedirect`, `csrfProtection`, `rateLimiter`, `seo`, `analytics`, `sentinel`, ciascuno col suo admin |
 | 6-10 | non iniziata | — | |
 
 ---

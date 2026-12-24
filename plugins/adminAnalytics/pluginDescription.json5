@@ -2,6 +2,7 @@
 {
   "name": "adminAnalytics",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "Admin dashboard for the analytics plugin. Visualizes traffic data with Chart.js charts, configurable period and filter selectors, paginated raw log viewer, and CSV/JSON export.",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

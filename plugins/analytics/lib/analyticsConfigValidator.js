@@ -80,19 +80,6 @@ function validateSettings(custom) {
     }
   }
 
-  // ── dataPath ──────────────────────────────────────────────────────────────
-  if (custom.dataPath !== undefined) {
-    if (typeof custom.dataPath !== 'string') {
-      errors.push('dataPath must be a string');
-    } else if (custom.dataPath.trim() === '') {
-      errors.push('dataPath must not be empty');
-    } else if (custom.dataPath.startsWith('/')) {
-      errors.push('dataPath must be a relative path (must not start with /)');
-    } else if (custom.dataPath.includes('..')) {
-      errors.push('dataPath must not contain ".." path traversal sequences');
-    }
-  }
-
   // ── flushIntervalSeconds ──────────────────────────────────────────────────
   if (custom.flushIntervalSeconds !== undefined) {
     if (typeof custom.flushIntervalSeconds !== 'number' || !Number.isInteger(custom.flushIntervalSeconds)) {

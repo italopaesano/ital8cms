@@ -315,9 +315,9 @@
     // spende minuti a lanciarci contro exploit inutili — e nel suo database di
     // bersagli questo sito finisce catalogato male.
     //
-    // I file stanno in decoys/default/ (forniti, sovrascritti dagli update) e
-    // decoys/data/ (tuoi, mai toccati). Il secondo vince sul primo a parità di
-    // nome. Distribuiti: wp-login.html, phpinfo.html, env.txt, dir-listing.html.
+    // I file stanno in plugins/sentinel/decoys/default/ (forniti, sovrascritti
+    // dagli update) e in /data/sentinel/decoys/ (tuoi, mai toccati). Il secondo
+    // vince sul primo a parità di nome. Distribuiti: wp-login.html, phpinfo.html, env.txt, dir-listing.html.
     //
     // {
     //   name: "wp-probe-decoy",

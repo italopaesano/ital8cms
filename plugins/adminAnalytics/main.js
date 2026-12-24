@@ -153,7 +153,7 @@ async function loadEventsForRange(fromDate, toDate) {
 /** The fields the settings form edits. */
 const FORM_FIELDS = [
   'gdprCompliance', 'sessionSalt', 'useAnalyticsCookie', 'analyticsCookieName',
-  'rotationMode', 'retentionDays', 'dataPath', 'flushIntervalSeconds',
+  'rotationMode', 'retentionDays', 'flushIntervalSeconds',
 ];
 
 /**

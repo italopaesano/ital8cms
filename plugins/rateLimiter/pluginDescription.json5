@@ -2,6 +2,7 @@
 {
   "name": "rateLimiter",
   "version": "1.0.0",
+  "usesDataFolder": true,
   "description": "Brute-force / rate limiting service. Protects sensitive routes (e.g. login) via an escalating block engine (short block then long block). Other plugins request protection through the shared-object mechanism.",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

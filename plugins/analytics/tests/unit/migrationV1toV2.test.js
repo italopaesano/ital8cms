@@ -171,8 +171,8 @@ describe('il contratto con il runner', () => {
     for (const step of indice.steps) {
       for (const relative of step.touches) {
         expect(path.isAbsolute(relative)).toBe(false);
-        // Deve esistere risolto dalla cartella del plugin, non da quella del progetto.
-        expect(fs.existsSync(path.join(__dirname, '../..', relative))).toBe(true);
+        // Deve esistere risolto dalla cartella dei file vivi, non da quella del progetto.
+        expect(fs.existsSync(path.join(path.dirname(CONFIG_VIVO), relative))).toBe(true);
       }
     }
   });

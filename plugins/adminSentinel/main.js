@@ -49,8 +49,8 @@ let myPluginSys = null;
  * Ogni voce: `{ stamp, computedAt, payload, pending }`.
  *
  * La data dir entra nella chiave anche se a runtime è una sola: un riepilogo
- * indicizzato per soli giorni sarebbe corretto per coincidenza, e la coincidenza
- * smette di valere al primo `custom.dataPath` cambiato a caldo.
+ * indicizzato per soli giorni sarebbe corretto per coincidenza: il posto dei dati lo
+ * decide il service, e questo plugin non deve contare sul fatto che non cambi.
  *
  * ─── PERCHE UN TETTO SU UNA MAPPA DI QUATTRO VOCI ─────────────────────────────
  * Le finestre del menu a tendina sono quattro, ma `days` è un parametro di query

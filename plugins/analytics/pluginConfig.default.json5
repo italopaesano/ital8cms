@@ -68,10 +68,6 @@
     // Default: 365 giorni (1 anno).
     "retentionDays": 365,
 
-    // Path della directory dati, relativo alla cartella del plugin.
-    // I file JSONL vengono scritti in: plugins/analytics/data/
-    "dataPath": "./data",
-
     // ────────────────────────────────────────────────────────────────
     // PERFORMANCE & BUFFER
     // ────────────────────────────────────────────────────────────────
