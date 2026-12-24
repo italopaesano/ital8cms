@@ -267,7 +267,8 @@ Sezione `<head>` HTML con hook per i plugin.
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Titolo Sito</title>
+    <!-- Una pagina può dare il proprio titolo: passData.pageTitle -->
+    <title><%= passData.pageTitle || 'Titolo Sito' %></title>
 
     <!-- Hook per plugin (es: Bootstrap CSS) -->
     <%- passData.pluginSys.hookPage("head", passData) %>
@@ -327,8 +328,8 @@ I template sono "stampi" per creare pagine web tramite l'admin.
 #### Esempio: page.template.ejs
 
 ```ejs
-<%- include(getThemePartPath('head', passData)) %>
-<%- include(getThemePartPath('header', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 
 <main class="container">
     <h1>Titolo Pagina</h1>
@@ -337,7 +338,7 @@ I template sono "stampi" per creare pagine web tramite l'admin.
     </div>
 </main>
 
-<%- include(getThemePartPath('footer', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 ```
 
 ---
@@ -354,10 +355,10 @@ Un tema che dichiara `"followsGlobalStandard": "1.0"` DEVE:
 
 Ogni template DEVE includere almeno:
 ```ejs
-<%- include(getThemePartPath('head', passData)) %>
-<%- include(getThemePartPath('header', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 <!-- contenuto pagina -->
-<%- include(getThemePartPath('footer', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 ```
 
 **2. NON duplicare tag HTML nei template**
@@ -367,12 +368,12 @@ Ogni template DEVE includere almeno:
 **✅ CORRETTO:**
 ```ejs
 <!-- template: page.template.ejs -->
-<%- include(getThemePartPath('head', passData)) %>
-<%- include(getThemePartPath('header', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 
 <h1>Hello world</h1>
 
-<%- include(getThemePartPath('footer', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 ```
 
 **❌ SBAGLIATO:**
@@ -380,16 +381,16 @@ Ogni template DEVE includere almeno:
 <!-- template: page.template.ejs -->
 <html>
 <head>
-  <%- include(getThemePartPath('head', passData)) %>
+  <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 </head>
 <body>
   <header>
-    <%- include(getThemePartPath('header', passData)) %>
+    <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
   </header>
 
   <h1>Hello world</h1>
 
-  <%- include(getThemePartPath('footer', passData)) %>
+  <%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 </body>
 </html>
 ```
@@ -399,6 +400,11 @@ Ogni template DEVE includere almeno:
 - `header.ejs` contiene già `<body>...`
 - `footer.ejs` contiene già `...</body></html>`
 - Aggiungere altri tag HTML crea duplicati e HTML invalido!
+- Del doppione il browser tiene **il primo**: con un secondo `<body>` la classe di uno dei due si perde, e un `<title>` scritto dopo `head.ejs` non compare mai
+
+Vale anche per le pagine dei plugin (`webPages/`, `adminWebSections/`). Il titolo si passa al tema **prima** di
+includere `head.ejs`: `<% passData.pageTitle = 'Chi siamo'; %>`. `nav.ejs` lo include già `header.ejs`.
+Presidio: `tests/unit/core/documentTagsCensus.test.js`.
 
 **Regola:** I template devono SOLO includere i partials e aggiungere il contenuto specifico della pagina. La struttura HTML completa è già nei partials.
 
@@ -494,8 +500,8 @@ Se mancano metadati, l'admin mostra solo il nome file.
 
 ```ejs
 <!-- article.template.ejs - Articolo blog -->
-<%- include(getThemePartPath('head', passData)) %>
-<%- include(getThemePartPath('header', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 
 <article class="blog-post">
     <header>
@@ -509,13 +515,13 @@ Se mancano metadati, l'admin mostra solo il nome file.
     </div>
 </article>
 
-<%- include(getThemePartPath('footer', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 ```
 
 ```ejs
 <!-- product.template.ejs - Scheda prodotto -->
-<%- include(getThemePartPath('head', passData)) %>
-<%- include(getThemePartPath('header', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 
 <div class="product-page">
     <div class="product-gallery">
@@ -532,7 +538,7 @@ Se mancano metadati, l'admin mostra solo il nome file.
     </div>
 </div>
 
-<%- include(getThemePartPath('footer', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 ```
 
 ---
@@ -785,7 +791,7 @@ nano views/head.ejs
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Il Mio Sito</title>
+    <title><%= passData.pageTitle || 'Il Mio Sito' %></title>
 
     <!-- CSS del tema -->
     <link rel="stylesheet" href="/theme-assets/css/theme.css">
@@ -843,8 +849,8 @@ nano templates/page.template.ejs
 ```
 
 ```ejs
-<%- include(getThemePartPath('head', passData)) %>
-<%- include(getThemePartPath('header', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
+<%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
 
 <main class="page-content">
     <h1>Titolo Pagina</h1>
@@ -854,7 +860,7 @@ nano templates/page.template.ejs
     </div>
 </main>
 
-<%- include(getThemePartPath('footer', passData)) %>
+<%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 ```
 
 ### Step 6: Crea Asset del Tema (Opzionale)

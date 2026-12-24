@@ -984,8 +984,8 @@ Conferma indipendente dagli alert Dependabot appena accesi, che ne elencano
 **esattamente 5** (2 `glob`, 2 `minimatch`, 1 `zod`). Fatto in questo giro: `nodemon`
 spostato in `devDependencies` (era fra le dipendenze di produzione, vedi la voce
 sotto), alert e security update Dependabot **accesi**, `dependabot.yml` passato ai
-`directories` con wildcard. Non fatto, per decisione: le 12 moderate di sviluppo e le
-2 alte di `zod` — entrambe hanno la loro voce qui sotto, con il trigger per riprenderle.
+`directories` con wildcard. Non fatto allora, per decisione: le 12 moderate di sviluppo
+(chiuse il 2026-12-24) e le 2 alte di `zod`, che restano — vedi le due voci qui sotto.
 
 **Giro di routine precedente: 2026-11-22** (v3.41.0) — `npm outdated` pulito su root e
 `plugins/adminMedia` tranne `ccxt` (allora escluso per policy; dalla v3.58.0 il
@@ -1043,28 +1043,25 @@ sempre il default branch.
         `koa-session` risolve davvero.
       - **Upstream non ha una data.** L'issue [koajs/session#239](https://github.com/koajs/session/issues/239)
         (2026-11-12, aperta) riporta esattamente quell'errore con una patch
-        `patch-package` già scritta; un secondo utente si è aggiunto il 27/11. Nessuna
-        PR, e il repository è fermo: ultimo commit 2025-04-06 (un README), ultimo cambio
+        `patch-package` già scritta; un secondo utente si è aggiunto il 27/11. Il
+        repository è fermo: ultimo commit 2025-04-06 (un README), ultimo cambio
         di codice 2025-01-19, cioè la 7.0.2 stessa.
       - Scartate: `patch-package` (chiude l'audit ma si rompe in silenzio alla prossima
         release), `koa-session@6.4.0` (pubblicata 2023-02-04: toglie `zod` e quindi
         l'advisory, al prezzo di un major indietro su un middleware di sessione).
-      **Da riprendere quando `koa-session` passa a `zod` 4**, non prima.
-- [ ] **`glob`/`minimatch` (12 moderate, SOLO sviluppo): si aspetta che `jest` allarghi
-      il suo range — decisione del maintainer, 2026-12-13.** Le versioni corrette
-      **esistono** (`glob` 14.0.6+, `minimatch` 11.0.8+), e misurato su una copia del
-      manifest i due `overrides` già presenti, portati a `^14.0.6` e `^11.0.8`, fanno
-      scendere l'audit **da 14 a 2** — senza alcun downgrade. Non applicato:
-      `jest@30.5.2` dichiara `glob: ^13.0.6` e `nodemon@3.1.14` dichiara
-      `minimatch: ^10.2.1`, quindi l'override darebbe a entrambi un major che non hanno
-      mai dichiarato — la stessa obiezione che vale per `zod`, su un albero che **non
-      tocca il codice spedito**.
-      **Trigger per riprendere:** una release di `jest` che allarghi il range di `glob`
-      (e una di `nodemon` per `minimatch`). A quel punto la correzione arriva da sé e
-      gli `overrides` si **tolgono**, non si alzano.
-      *Nota storica:* la vecchia conclusione « il fix proposto da npm è un downgrade »
-      non vale più — era vera finché le patch non esistevano, e il presidio che lo ha
-      scoperto è stato rifare la misura invece di rileggere questa voce.
+      **Da riprendere quando `koa-session` passa a `zod` 4**, non prima. *Ricontrollato il
+      2026-12-24: 7.0.2 è ancora l'ultima, e una `zod` 3 corretta non esiste. Le proposte
+      di correzione però ci sono, aperte e non ancora accettate:
+      [#241](https://github.com/koajs/session/pull/241) e
+      [#238](https://github.com/koajs/session/pull/238). Sono quelle da seguire.*
+- [x] ~~**`glob`/`minimatch` (12 moderate, SOLO sviluppo)**~~ — chiuse il 2026-12-24 con
+      due `overrides`: `glob` `^14.0.6` e `minimatch` `^11.0.8`. L'audit scende da 14 a 2,
+      e quello che resta è solo la coppia `zod`/`koa-session` qui sopra. Il 13 si era
+      deciso di aspettare `jest`, perché così `jest@30.5.2` e `nodemon@3.1.14` ricevono un
+      major che non dichiarano: misurato, lo reggono entrambi. Suite intera verde,
+      copertura identica sugli stessi 255 file, `nodemon` riparte e ignora come prima.
+      **Da togliere, non da alzare,** quando `jest` e `nodemon` allargheranno il loro
+      range: `glob` e `minimatch` in `package.json → overrides`.
 - [x] ~~**`nodemon` fra le dipendenze di PRODUZIONE**~~ — spostato in `devDependencies`
       il 2026-12-13. Serve solo a `npm run dev`, ma stando in `dependencies` finiva
       installato da un `npm install --production`, portandosi dietro il `minimatch`

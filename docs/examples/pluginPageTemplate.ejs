@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <%
 /**
  * ============================================================================
@@ -15,6 +14,7 @@
  * 1. Include partial del tema (head.ejs, header.ejs, footer.ejs)
  *    - I partial contengono già CSS/JS globali (es. Bootstrap)
  *    - Hook dei plugin vengono eseguiti automaticamente nei partial
+ *    - Scrivono loro <html>, <head>, <body>, <title> e il menu: qui NON si ripetono
  *
  * 2. Inietta personalizzazioni tema specifiche per questa pagina
  *    - passData.themeSys.injectPluginCss()        → CSS custom
@@ -42,13 +42,12 @@
 
 // ========== CONFIGURAZIONE PAGINA (PERSONALIZZA QUI) ==========
 const PAGE_TITLE = 'My Plugin Page';        // Titolo della pagina
-const PAGE_DESCRIPTION = 'Description';     // Descrizione meta tag
+passData.pageTitle = PAGE_TITLE;            // Lo scrive il tema, in head.ejs
 
 // Estrai dati da passData (forniti automaticamente)
 const { ctx, pluginSys, themeSys, apiPrefix } = passData;
 %>
 
-<html lang="it">
 <%# ========== HEAD ========== %>
 <%# Il tema include già Bootstrap CSS, meta tags, ecc. %>
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
@@ -61,15 +60,9 @@ const { ctx, pluginSys, themeSys, apiPrefix } = passData;
 <%# JS custom dal tema (se necessario nell'head) %>
 <%- passData.themeSys.injectPluginJs() %>
 
-<title><%= PAGE_TITLE %></title>
-<meta name="description" content="<%= PAGE_DESCRIPTION %>">
-</head>
-
-<body>
 <%# ========== HEADER/NAV TEMA ========== %>
 <%# Il tema include già Bootstrap JS, script globali, ecc. %>
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
-<%- include(passData.themeSys.getThemePartPath('nav.ejs')) %>
 
 <%# ========== HTML CUSTOM TEMA - BEFORE ========== %>
 <%# Cerca: themes/{theme}/pluginsEndpointsMarkup/{plugin}/{page}/before-content.html %>
@@ -154,5 +147,4 @@ const { ctx, pluginSys, themeSys, apiPrefix } = passData;
 <%# Include già script globali, plugin hooks, ecc. %>
 <%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
 
-</body>
-</html>
+

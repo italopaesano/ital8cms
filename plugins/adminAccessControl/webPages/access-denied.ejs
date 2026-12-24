@@ -1,17 +1,12 @@
-<!DOCTYPE html>
-<html lang="it">
+<%# The theme's partials write <html>, <head> and <body>: here only the content goes %>
+<% passData.pageTitle = 'Accesso Negato - ital8CMS'; %>
 <%# ========== INCLUDE TEMA HEAD ========== %>
 <%- include(passData.themeSys.getThemePartPath('head.ejs')) %>
 <%- passData.themeSys.injectPluginCss() %>
 <%- passData.themeSys.injectPluginJs() %>
 
-<title>Accesso Negato - ital8CMS</title>
-</head>
-
-<body>
 <%# ========== HEADER/NAV TEMA ========== %>
 <%- include(passData.themeSys.getThemePartPath('header.ejs')) %>
-<%- include(passData.themeSys.getThemePartPath('nav.ejs')) %>
 
 <%# ========== HTML CUSTOM PRIMA ========== %>
 <%- passData.themeSys.injectPluginHtmlBefore() %>
@@ -92,5 +87,3 @@
 
 <%# ========== FOOTER TEMA ========== %>
 <%- include(passData.themeSys.getThemePartPath('footer.ejs')) %>
-</body>
-</html>

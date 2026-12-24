@@ -157,7 +157,7 @@ Drop the `templates` array (admin themes don't expose user-creatable templates).
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{themeName}}</title>
+    <title><%= passData.pageTitle || '{{themeName}}' %></title>
     <link rel="stylesheet" href="<%= passData.themeSys.getThemeResourceUrl('css/theme.css') %>">
     <%- passData.pluginSys.hookPage("head", passData); %>
 </head>

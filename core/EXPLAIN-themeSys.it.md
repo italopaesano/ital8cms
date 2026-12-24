@@ -515,12 +515,9 @@ Se la validazione fallisce, viene eseguito un fallback automatico al tema approp
 <!-- In QUALSIASI pagina (pubblica o admin) -->
 <%- include(passData.themeSys.getThemePartPath('head.ejs', passData)) %>
 <%- include(passData.themeSys.getThemePartPath('header.ejs', passData)) %>
-<%- include(passData.themeSys.getThemePartPath('nav.ejs', passData)) %>
 
-<div class="admin-container">
-    <%- include(passData.themeSys.getThemePartPath('aside.ejs', passData)) %>
-    <%- include(passData.themeSys.getThemePartPath('main.ejs', passData)) %>
-</div>
+<!-- Il contenuto della pagina. nav, aside e main li ha già inclusi header.ejs -->
+<h1>Titolo</h1>
 
 <%- include(passData.themeSys.getThemePartPath('footer.ejs', passData)) %>
 ```
@@ -1100,7 +1097,7 @@ function getRouteArray() {
 <html lang="it">
 <head>
     <meta charset="UTF-8">
-    <title>Il Mio Sito</title>
+    <title><%= passData.pageTitle || 'Il Mio Sito' %></title>
 
     <!-- CSS del tema - API unificata con passData -->
     <link rel="stylesheet" href="<%= passData.themeSys.getThemeResourceUrl('css/theme.css', passData) %>">

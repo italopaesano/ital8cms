@@ -14,6 +14,14 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.1 (2026-12-24): **La scheda del browser dice « Login » e non il titolo del tema** - Login, logout, profilo e « accesso negato » ripetevano `<html>`, `<head>`, `<body>` e `<title>`, che scrive già il tema. Del doppione il browser tiene il primo: il titolo della pagina non compariva mai.
+  - **Il titolo si passa al tema** con `passData.pageTitle`, prima di includere `head.ejs`. Lo leggono i cinque temi pubblici del progetto; ⚠️ in un tema tuo, metti in `views/head.ejs` `<title><%= passData.pageTitle || 'Il tuo titolo' %></title>`, altrimenti resta il titolo del tema, come prima.
+  - **⚠️ Chi ha CSS per quelle pagine:** le classi `plugin-page plugin-adminUsers page-login` stanno ora su un contenitore e non sul `<body>`. `.page-login .card` funziona come prima; `body.page-login` no.
+  - **`adminAccessControl`** includeva il menu due volte: nel pannello si vedeva una seconda barra scura.
+  - **Skill e documentazione** mostravano la stessa forma sbagliata; in `themes/EXPLAIN.md` 21 esempi chiamavano una funzione che non esiste, `getThemePartPath('head', …)`.
+  - **Test:** `documentTagsCensus.test.js` controlla ogni pagina e ogni esempio della documentazione.
+  - **Dipendenze di sviluppo:** `glob` 14 e `minimatch` 11, forzate con `overrides`, chiudono tre avvisi di sicurezza. Resta `zod`, usato da `koa-session`: non è raggiungibile dal traffico, e la versione corretta non funziona con l'ultima `koa-session` (vedi `TODO.md`).
+
 - v4.0.0 (2026-12-24): **Ogni plugin tiene i suoi file in `/data/<plugin>/`: in `plugins/` resta solo codice** - ⚠️ **BREAKING** per chi scrive plugin e per chi si fa le copie di sicurezza da sé (vedi sotto). Chi aggiorna un sito non deve fare nulla. Standard: [`plugin-data-folder.it.md`](./docs/decisions/plugin-data-folder.it.md).
   - **All'aggiornamento** configurazioni, account, log e copie si spostano **da soli al primo avvio** (box `[RELOCATE]`), e nulla viene cancellato: il registro e le configurazioni com'erano restano in `/data/_relocation/`. Se lo spostamento non è possibile — disco pieno, permessi — il sito parte lo stesso, dal posto vecchio, e avvisa. Provato con `npm run update` su un'installazione usata davvero: 61 file di 27 plugin spostati, contenuti identici, utenti che entrano con la loro password; e ritorno alla versione vecchia, con ogni file com'era.
   - **⚠️ Copie di sicurezza fatte da sé:** aggiungi `/data` all'elenco. `npm run backup` la include già. Con systemd, `/data` va fra i `ReadWritePaths=`; in un container dev'essere un volume, montato **prima** di aggiornare.
