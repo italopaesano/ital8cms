@@ -33,7 +33,8 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
     - `csrfProtection` e `rateLimiter`, spenti dalle loro impostazioni, dal pannello non si potevano riaccendere.
     - Due salvataggi nello stesso millisecondo perdevano una delle due copie di sicurezza.
     - `mailer` e i `backups/` di quattro plugin admin non erano esclusi da git.
-  - **Test:** un censimento dei sorgenti e dei documenti; un sito vero, avviato e usato da ogni pagina, che registra chi cerca dati in `plugins/`; lo spostamento interrotto dopo ogni singola operazione, su uno e su due dischi.
+  - **Skill:** `ital8cms-plugin-creator` genera plugin che seguono lo standard, compresa la coppia servizio + gemello admin. `ital8cms-simpleI18n-integrator` e `ital8cms-bootstrapNavbar-creator` non propongono più di modificare file in `plugins/` su un sito: un `.default.json5` modificato blocca `npm run update`.
+  - **Test:** i plugin della skill, generati dai suoi stessi modelli e usati in un sito vero; un censimento dei sorgenti e dei documenti; un sito vero, avviato e usato da ogni pagina, che registra chi cerca dati in `plugins/`; lo spostamento interrotto dopo ogni singola operazione, su uno e su due dischi.
 
 - v3.80.1 (2026-12-23): **deps: koa-classic-server 5.3.3, inquirer 16, @koa/router 16, nodemailer 11** - Tutte le dipendenze dirette sono all'ultima versione.
   - **`koa-classic-server` 5.3.1 → 5.3.3** (produzione): aggiornamento di sicurezza del modulo, **consigliato a tutte le installazioni**.

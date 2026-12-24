@@ -12,12 +12,9 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  TrialClient, createTrialSite, everyAddress, expectStarted, knockEverywhere, listFiles, pluginNamesOf,
+  OPTIONAL_CODE, TrialClient, createTrialSite, everyAddress, expectStarted, knockEverywhere, listFiles, pluginNamesOf,
   recordedAccesses, removeTrialSite, startTrialSite, strangersInPlugins, useEverything,
 } = require('./trialSite');
-
-// Parts of a plugin's code that may not be there: looking for them is legitimate.
-const OPTIONAL_CODE = /^plugins\/[^/]+\/(package\.json|webPages|migrations(\/.*)?)$/;
 
 const KNOWN_500 = {
   '/pluginPages/exampleComplete/demo.ejs': 'a template rendered by its own route, /api/exampleComplete/demo, which passes the variables it needs',

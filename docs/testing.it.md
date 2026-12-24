@@ -669,6 +669,7 @@ nulla, ripiega su un valore di default e tace — solo osservandola la si vede.
 
 | Test | Cosa verifica |
 |---|---|
+| `tests/integration/pluginSkillTemplates.test.js` | i plugin che scrive la skill `ital8cms-plugin-creator`, generati dai suoi modelli, funzionano e tengono i loro file in `/data` |
 | `tests/integration/pluginDataFolder.test.js` | sito nuovo: nessuno scrive, legge o cerca dati in `plugins/`, e nessun plugin apre i file di un altro |
 | `tests/integration/pluginRelocation.test.js` | sito vecchio: i file si spostano, gli utenti entrano, nulla si perde |
 | `tests/integration/updateSystem/wayBack.test.js` | ritorno a una versione che non conosce `/data` |

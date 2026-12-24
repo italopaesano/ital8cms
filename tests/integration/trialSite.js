@@ -246,6 +246,9 @@ function expectStarted(run) {
     + run.output().split('\n').slice(-40).join('\n'));
 }
 
+// Parts of a plugin's code that may not be there: looking for them is legitimate.
+const OPTIONAL_CODE = /^plugins\/[^/]+\/(package\.json|webPages|migrations(\/.*)?)$/;
+
 /** What the recorder wrote, one object per access. */
 function recordedAccesses(site) {
   const log = path.join(site.base, 'accesses.log');
@@ -434,6 +437,7 @@ function removeTrialSite(site) {
 module.exports = {
   GUEST,
   LIMITED_USER,
+  OPTIONAL_CODE,
   ROOT_USER,
   TrialClient,
   copyTrialSite,

@@ -15,7 +15,7 @@ Invoke when the user wants to:
 - Scaffold an admin plugin (name starts with `admin*`, declares `adminSections`)
 - Scaffold a plugin that exposes a global template function via the whitelist
 
-Do **not** invoke for: editing an existing plugin, creating a theme, configuring `ital8Config.json5`, or managing the admin system globally.
+Do **not** invoke for: editing an existing plugin (to make an older one follow the `/data` standard, read [`core/EXPLAIN-pluginsSys.it.md`](../../../core/EXPLAIN-pluginsSys.it.md)), creating a theme, configuring `ital8Config.json5`, or managing the admin system globally.
 
 ## Required information (ask before generating)
 
@@ -70,7 +70,7 @@ Before writing any file, gather these inputs from the user. **Do not guess.** Al
 
 ## File templates
 
-Use these as the base output. Substitute placeholders `{{pluginName}}`, `{{pluginNameLower}}` (the plugin name lowercased, for the npm `name` field), `{{description}}`, `{{author}}`, `{{email}}`, `{{license}}`, `{{sectionId}}`, `{{pageName}}`, `{{functionName}}`, `{{npmPackage}}`, `{{npmRange}}`.
+Use these as the base output. Substitute placeholders `{{pluginName}}`, `{{pluginNameLower}}` (the plugin name lowercased, for the npm `name` field), `{{serviceName}}` and `{{twinName}}` (a service plugin and its `admin<Service>` twin), `{{description}}`, `{{author}}`, `{{email}}`, `{{license}}`, `{{sectionId}}`, `{{pageName}}`, `{{functionName}}`, `{{npmPackage}}`, `{{npmRange}}`.
 
 ### `pluginDescription.json5` (all variants)
 
@@ -292,6 +292,91 @@ menuOrder: [
 ],
 ```
 
+### Service + twin — how the twin reaches the service's configuration
+
+Only for the twin pattern. The service opens, validates, writes and reloads **its own** files; the twin only asks. `main.js` of the service:
+
+```javascript
+const path = require('path');
+const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
+const createConfigStore = require('../../core/configStore');
+
+let dataFolder = null; // /data/{{serviceName}}/, known after loadPlugin()
+let custom = {};
+
+function reloadConfig() {
+  custom = loadJson5(path.join(dataFolder, 'pluginConfig.json5')).custom || {};
+}
+
+// TODO: the real rules. A configuration refused here never reaches the disk.
+function validateConfig(candidate) {
+  const valid = candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate);
+  return { valid, errors: valid ? [] : ['custom deve essere un oggetto'], warnings: [] };
+}
+
+const configStore = createConfigStore({
+  getFolder: () => dataFolder,
+  entries: {
+    // `key`: only that block, the rest of the file is not touched. Without it: the whole file.
+    config: { file: 'pluginConfig.json5', key: 'custom', validate: validateConfig, afterSave: reloadConfig },
+  },
+});
+
+module.exports = {
+  async loadPlugin(pluginSys, pathPluginFolder) {
+    dataFolder = getPluginDataFolder(pathPluginFolder);
+    reloadConfig();
+  },
+
+  getRouteArray() {
+    return [];
+  },
+
+  getObjectToShareToOthersPlugin(forPlugin) {
+    return forPlugin === '{{twinName}}' ? { configStore } : {};
+  },
+};
+```
+
+`main.js` of the twin, which declares `dependency: { "{{serviceName}}": "^x.y.z" }` in its `pluginConfig.default.json5`:
+
+```javascript
+const { sendSaveResult } = require('../../core/configStore');
+
+let configStore = null; // the service's
+
+module.exports = {
+  async loadPlugin(pluginSys) {
+    // Never null: the service is a dependency, without it this plugin is not loaded.
+    ({ configStore } = pluginSys.getSharedObject('{{serviceName}}', '{{twinName}}'));
+  },
+
+  getRouteArray() {
+    return [
+      {
+        method: 'GET',
+        path: '/config',
+        access: { requiresAuth: true, allowedRoles: [0, 1] },
+        handler: async (ctx) => {
+          ctx.body = configStore.read('config'); // { ok, content, data, mtime }
+        },
+      },
+      {
+        method: 'POST',
+        path: '/config',
+        access: { requiresAuth: true, allowedRoles: [0, 1] },
+        handler: async (ctx) => {
+          // With the `mtime` it had read, a page cannot overwrite somebody else's change (409).
+          const { content, knownMtime } = ctx.request.body || {};
+          sendSaveResult(ctx, await configStore.save('config', content, { knownMtime }));
+        },
+      },
+    ];
+  },
+};
+```
+
 ### `main.js` — globalFunctions variant
 
 ```javascript
@@ -339,9 +424,11 @@ globalFunctionsWhitelist: {
 Apply this when the plugin reads its own live config or writes data (input #7). It composes with **any** variant. There is nothing to add to the config: the folder is not a setting.
 
 ```javascript
+const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
 
 // ... inside module.exports (or as a named function that you export):
 
@@ -351,9 +438,29 @@ const getPluginDataFolder = require('../../core/pluginDataFolder');
     this.config = loadJson5(path.join(dataFolder, 'pluginConfig.json5')).custom || {};
     this.itemsPath = path.join(dataFolder, 'items.json5');
   },
+
+  // Fail-soft: a disk that refuses must not stop a request. Queued per file, and atomic.
+  async addItem(item) {
+    try {
+      // The file is born with the first item. One that exists but is broken is left alone:
+      // starting again from an empty list would lose what is in it.
+      const ifMissing = fs.existsSync(this.itemsPath) ? {} : { fallback: { items: [] } };
+      await updateJson5Serialized(this.itemsPath, (data) => {
+        data.items.push(item);
+        return data;
+      }, ifMissing);
+      return true;
+    } catch (error) {
+      console.warn(`[{{pluginName}}] item not saved: ${error.message}`);
+      return false;
+    }
+  },
 ```
 
-A file of data must not have the name of a configuration, and a subfolder must not have the name of another plugin. When the plugin creates a subfolder, it creates it private: `getPluginDataFolder.createPrivate(folder)`.
+Omit `addItem()` if the plugin only reads its config, and `this.config` if it only writes data.
+
+- A file of data must not have the name of a configuration, and a subfolder must not have the name of another plugin. When the plugin creates a subfolder, it creates it private: `getPluginDataFolder.createPrivate(folder)`.
+- **The data belong to whoever runs the site, not to the plugin.** They survive an uninstall, and `installPlugin()` runs again after a `reset`: it may create what is missing, never replace what is there. Nothing to clean up in `uninstallPlugin()` either: the CMS does not call it, and deleting the data is a command of its own (`purge`).
 
 **Only if the plugin is pointless without writing**, add `getWritablePaths()` to `main.js` (and export it if the plugin uses the named-export style like `plugins/exampleComplete`):
 
@@ -370,7 +477,7 @@ A file of data must not have the name of a configuration, and a subfolder must n
   },
 ```
 
-**Runtime writes must be fail-soft.** Whenever the plugin actually writes there, use atomic writes (temp + `rename`) wrapped in `try/catch` that logs and skips — never let a write error propagate (it would 500 a request or crash the process). Reference: the `analytics` plugin (`plugins/analytics/lib/fileManager.js` + `getWritablePaths` in its `main.js`).
+**Runtime writes must be fail-soft.** Files that are not JSON5 follow the same rule as `addItem()`: atomic (temp + `rename`), or append for a log, inside a `try/catch` that logs and skips — never let a write error propagate (it would 500 a request or crash the process). Reference: the `analytics` plugin (`plugins/analytics/lib/fileManager.js` + `getWritablePaths` in its `main.js`).
 
 ### Documentation (ital8doc) — README mandatory, EXPLAIN optional
 
@@ -402,11 +509,14 @@ TODO: rotte (`/api/{{pluginName}}/...`), oggetto condiviso, funzioni template.
 
 ## Configurazione
 
-TODO: tabella dei campi `custom` di `pluginConfig.json5` (riferimento canonico).
+Su un sito si modifica `/data/{{pluginName}}/pluginConfig.json5`, non il `.default` accanto al codice.
+
+TODO: tabella dei campi `custom` (riferimento canonico).
 
 ## File
 
-TODO: mappa sintetica dei file del plugin.
+TODO: mappa sintetica: il codice in `plugins/{{pluginName}}/` e, a parte, ciò che nasce sul sito in
+`/data/{{pluginName}}/` (che cosa contiene ogni file, e se si può cancellare).
 
 ## Dipendenze
 
@@ -570,6 +680,7 @@ For the **legacy** model instead, skip the `package.json` and declare the packag
    - Manual steps the user must take (admin section registration, whitelist entry, moving the folder into `plugins/` if scaffolded standalone, restarting the server; **for the self-contained model: run `npm install` inside the plugin folder** so its `node_modules` is populated, or run root `npm install` / `npm run deps-sync` which reconciles active plugins)
    - Reminder to fill the `README.it.md` TODOs (and EXPLAIN, if generated) — a shipped-but-empty README is out of ital8doc spec
    - Where its live files will be: `/data/{{pluginName}}/`, created at boot. If `getWritablePaths()` was added: on a read-only/sandboxed host the plugin will be skipped with a `[STORAGE]` message until that folder is made writable
+   - If the plugin was generated straight into the `plugins/` of a site: give it a Git repository of its own and push it. `uninstall` and `purge` refuse to remove code that exists only there: once deleted, nobody could bring it back
    - **The config-migration note** (see the "Config migrations" add-on): at the first structural change of any `.default`, bump `schemaVersion` **and** declare the step in `migrations/` — otherwise renames, removals and changed values never reach existing installations
    - URL where the new plugin will be reachable, computed from variant:
      - minimal/admin: `/api/{{pluginName}}/...` (and `/admin/{{sectionId}}/index.ejs` for admin)
