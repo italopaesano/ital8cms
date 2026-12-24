@@ -101,16 +101,18 @@ Le ultime righe del log, filtrabili per soli eventi applicati.
 | Sorgente | Cosa dà | Perché |
 |---|---|---|
 | Oggetto condiviso di `sentinel` | Stato vivo: statistiche in memoria, nomi delle regole | Stesso processo, costo nullo |
-| File in `plugins/sentinel/data/` | Dati storici: eventi, censimenti, contatori | Un anno di eventi non può passare per la memoria del service |
+| `dataReader`, offerto da `sentinel` | Dati storici: eventi, censimenti, contatori | Un anno di eventi non può passare per la memoria del service |
 
 I dati storici si leggono **senza materializzarli**: `forEachEventSince` consegna
 un evento per volta a chi aggrega, e non trattiene niente. La stessa ragione per
 cui non passano dall'oggetto condiviso vale dentro questo plugin — un anno di
 eventi non deve stare in memoria nemmeno qui. Vedi *Il costo della panoramica*.
 
-La data dir è risolta dal `custom.dataPath` del service via
-`pluginSys.getPlugin('sentinel')`, non cablata: un percorso personalizzato
-continua a funzionare.
+I file stanno in `/data/sentinel/` e li apre **solo `sentinel`**: il lettore
+(`plugins/sentinel/lib/dataReader.js`) è suo, come le regole, che si leggono e si
+salvano col suo `configStore`. Così questa GUI non deve sapere né dove sono né come
+sono fatti. Entrambi restano disponibili anche con `custom.enabled: false`: il log su
+disco non smette di esistere quando il filtro si spegne.
 
 ### Fusione degli shard
 

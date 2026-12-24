@@ -4,6 +4,11 @@
 > **Stato: IMPLEMENTATA** (2026-07-30) — prerequisiti in v2.66.0, runner
 > `migrations/` in v2.67.0 (`core/migrationRunner.js`, `npm run cli -- migrate`,
 > box `[MIGRATE]`, `migrations.autoApply`).
+> **Aggiornamento (v4.0.0):** i file vivi di un plugin stanno in `/data/<plugin>/`, quindi
+> `packageDir` — dove uno script legge e scrive — è quella cartella, non la cartella del
+> codice; `stepDir` resta nel pacchetto. Per i temi non cambia nulla.
+> → [`plugin-data-folder.it.md`](./plugin-data-folder.it.md)
+>
 > Estende [`config-lifecycle.it.md`](./config-lifecycle.it.md), che al §6 aveva
 > definito `schemaVersion` come **solo rilevamento** del drift e rimandato la
 > migrazione vera. Questo documento è quella migrazione.
@@ -195,7 +200,7 @@ banale elimina l'ambiguità, ed è la sua *assenza* a diventare un difetto rilev
 module.exports = {
   async migrate(context) {
     // context = {
-    //   packageDir,   path assoluto del plugin/tema
+    //   packageDir,   path assoluto dei file VIVI: /data/<plugin>/, o la cartella del tema
     //   stepDir,      path di from-vN-to-vM/ se esiste, altrimenti null
     //   loadJson5, saveJson5, setJson5Key,   utility core (scritture atomiche)
     //   logger,       logger del progetto, mai console.log

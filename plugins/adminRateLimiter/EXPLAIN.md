@@ -15,17 +15,17 @@ Dati (dashboard), Editor JSON5 Regole, Editor JSON5 Impostazioni.
 `adminRateLimiter` e `rateLimiter` girano nello **stesso processo**, quindi:
 
 - **Dati e azioni live** → oggetto condiviso, tirato on-demand:
-  `myPluginSys.getSharedObject('rateLimiter')`. Se `null` (servizio
-  `custom.enabled=false`), la GUI mostra il banner "disattivato".
-- **File di configurazione** → il path della cartella del servizio è risolto via
-  `myPluginSys.getPlugin('rateLimiter').pathPluginFolder` (metadata aggiunto da
-  pluginSys). Da lì si leggono/scrivono `protectedRoutes.json5` e
-  `pluginConfig.json5`.
+  `myPluginSys.getSharedObject('rateLimiter', 'adminRateLimiter')`. Con il servizio
+  spento (`custom.enabled=false`) contiene il solo `configStore`, e la GUI mostra il
+  banner "disattivato".
+- **File di configurazione** → passano dal `configStore` del servizio
+  (`core/configStore.js`), che li legge, li valida, ne tiene una copia, li scrive e li
+  ricarica. Il gemello non apre file: non sa nemmeno dove sono.
 
 ```
 Browser admin ─→ /api/adminRateLimiter/*  (route, ruoli [0,1])
    ├─ live   → getSharedObject('rateLimiter') → engine in memoria   (immediato)
-   └─ config → getPlugin('rateLimiter').pathPluginFolder → file .json5 + reload*()
+   └─ config → configStore del servizio → file .json5 + reload*()
 ```
 
 > **Dipendenza.** `adminRateLimiter` dipende da `rateLimiter` (`^1.0.0`): se il
@@ -51,20 +51,20 @@ Il riavvio è sicuro: i blocchi attivi vengono persistiti dallo `stateStore` di
   si scrive il **contenuto grezzo** dell'editor (commenti preservati), dopo
   validazione (`rl.validateRules`) e backup.
 - **Impostazioni**: si modifica **solo** il blocco `custom` di
-  `pluginConfig.json5` tramite `core/editJson5` (sostituzione chirurgica della
-  chiave `custom`), così `active`/`isInstalled`/`weight`/`dependency` e i loro
-  commenti **restano intatti**. (I commenti *dentro* il blocco custom vengono
-  normalizzati: editJson5 serializza l'oggetto.)
+  `pluginConfig.json5` (sostituzione chirurgica della chiave `custom`), così
+  `active`/`isInstalled`/`weight`/`dependency` e i loro commenti **restano intatti**.
+  I commenti che non è stato possibile conservare sono dichiarati nella risposta.
 
-Tutte le scritture: **backup a rotazione** (`lib/configFileManager.js`,
-`maxBackupsPerFile`) → scrittura **atomica** (temp+rename) → `reload*()`.
+Tutte le scritture le fa `core/configStore.js`: **copia a rotazione** in
+`/data/rateLimiter/backups/` (`maxBackupsPerFile`) → scrittura **atomica** → `reload*()`.
 
 ## Validazione
 
 La logica di validazione vive nel servizio (`rateLimiter/lib/configValidator`)
 ed è riusata via shared object: `validateRules(parsed)` / `validateConfig(parsed)`.
 Il flusso di salvataggio è sempre: parse JSON5 (errore di sintassi → 400) →
-`validate*` (errori → 400 con lista) → backup → scrittura → `reload*`.
+`validate*` (errori → 400 con lista) → backup → scrittura → `reload*`. Lo esegue il
+servizio, non questo plugin.
 
 ## Sicurezza
 
@@ -79,13 +79,11 @@ Il flusso di salvataggio è sempre: parse JSON5 (errore di sintassi → 400) →
 
 | File | Scopo |
 |------|-------|
-| `main.js` | Route + accesso al servizio (shared object + folder) |
-| `lib/configFileManager.js` | read/writeAtomic/backup (rotazione) |
+| `main.js` | Route + accesso al servizio (shared object) |
 | `adminWebSections/rateLimiterManagement/index.ejs` + `rateLimiter-admin.js` + `.css` | Vista Dati |
 | `…/rules.ejs` + `rules-editor.js` | Editor Regole |
 | `…/settings.ejs` + `settings-editor.js` | Editor Impostazioni |
 | `tests/unit/routes.test.js` | Route (status/attempts/unblock/ban/rules/config/restart) |
-| `tests/unit/configFileManager.test.js` | File manager (read/write/backup/retention) |
 
 ## Test
 

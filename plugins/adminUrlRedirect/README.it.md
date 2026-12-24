@@ -48,10 +48,10 @@ Prefisso: `/api/adminUrlRedirect/`. Tutte con `access: { requiresAuth: true, all
 | `GET` | `/rules` | testo grezzo di `redirectMap.json5` |
 | `POST` | `/validate-rules` | valida senza salvare |
 | `POST` | `/rules` | salva il testo (Vista B) → backup, scrittura atomica, `reloadRules()` |
-| `POST` | `/rules-form` | salva l'array (Vista C) → backup, `editJson5('redirects')`, `reloadRules()` |
+| `POST` | `/rules-form` | salva l'array (Vista C) → backup, sostituzione della sola chiave `redirects`, `reloadRules()` |
 | `GET` | `/config` | blocco `custom` del servizio |
 | `POST` | `/validate-config` | valida senza salvare |
-| `POST` | `/config` | salva → backup, `editJson5('custom')`, `reloadConfig()` |
+| `POST` | `/config` | salva → backup, sostituzione del solo blocco `custom`, `reloadConfig()` |
 | `POST` | `/test` | prova un percorso, catena compresa |
 | `POST` | `/reset-counters` | azzera tutti i contatori |
 | `POST` | `/forget-counter` | dimentica un singolo contatore orfano |
@@ -66,7 +66,7 @@ Prefisso: `/api/adminUrlRedirect/`. Tutte con `access: { requiresAuth: true, all
 | `maxBackupsPerFile` | `10` | backup conservati per file modificato |
 | `maxChainHops` | `10` | salti massimi seguiti dal tester; oltre, l'esito è `truncated` |
 
-Dipende da `urlRedirect`, `bootstrap` e `simpleI18n`. I backup dei file del servizio finiscono in `plugins/adminUrlRedirect/backups/`.
+Dipende da `urlRedirect`, `bootstrap` e `simpleI18n`. I file del servizio li salva il servizio (`configStore`), e le copie di sicurezza finiscono in `/data/urlRedirect/backups/`.
 
 ## Installazione su un'installazione esistente
 

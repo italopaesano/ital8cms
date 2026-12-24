@@ -412,7 +412,8 @@ Si aggiorna a ogni commit. È il punto da cui riparte chi riprende il lavoro.
 | 4 | chiusa | `i file dei plugin si spostano in /data al primo avvio` | nessun plugin ha ancora il flag, quindi non sposta nulla; processo ucciso dopo ogni operazione, su uno e su due dischi; 29 mutazioni rosse; gli 8 rilievi della rilettura, 3 dei quali perdevano dati, sono corretti in `lo spostamento poteva cancellare l'unica copia` |
 | 5 | chiusa | un commit per gruppo, l'ultimo è `gli utenti e le navbar tengono i loro file in /data` | tutti i 27 plugin col flag; provati aggiornando l'installazione di riferimento, da zero, e col browser |
 | 6 | chiusa | `tornare a una versione vecchia riporta indietro i file` | andata e ritorno: 77 file, stessi hash; provati `npm run update -- --tag` e `npm run restore`. `getWritablePaths()` resta com'era (vedi §6) |
-| 7-10 | non iniziata | — | |
+| 7 | chiusa | `la documentazione indica i file in /data` | un documento che indica il vecchio posto fa fallire il censimento; `CHANGELOG.md` e `TODO.md` si scrivono una volta sola, chiudendo la 8 |
+| 8-10 | non iniziata | — | |
 
 ---
 

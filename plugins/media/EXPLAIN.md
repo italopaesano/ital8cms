@@ -116,7 +116,7 @@ Available in templates as `passData.plugin.media.*` and to other plugins via
 - **Media directory** (`mediaDir`): global, in `ital8Config.json5`
   (`{wwwPath}/{mediaDir}/`). Read by both plugins.
 - **Optimization schema** (`imageOptimization`): in
-  `plugins/media/pluginConfig.json5 → custom`:
+  `/data/media/pluginConfig.json5 → custom`:
 
 ```json5
 imageOptimization: {

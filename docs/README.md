@@ -34,8 +34,8 @@ Indice della documentazione. La guida operativa per l'AI e l'architettura in sin
 - [`decisions/`](./decisions/) — registri di decisioni architetturali (admin plugin pages, project review, campi tema `active`/`isInstalled`, ciclo di vita dei config, migrazione dei config, cartella dati dei plugin)
   - [`config-lifecycle.it.md`](./decisions/config-lifecycle.it.md) — sidecar `x.default.json5`, stati dei plugin, boot graceful, gate di init
   - [`config-migrations.it.md`](./decisions/config-migrations.it.md) — cartella `migrations/` di plugin e temi: come si porta un'installazione da una `schemaVersion` alla successiva
-  - [`plugin-data-folder.it.md`](./decisions/plugin-data-folder.it.md) — lo standard `/data/<plugin>/`: dove ogni plugin tiene configurazioni e dati (approvato, non implementato)
-  - [`plugin-data-folder-implementation.it.md`](./decisions/plugin-data-folder-implementation.it.md) — le fasi, le decisioni e i nomi per realizzarlo (pronto, in attesa del via)
+  - [`plugin-data-folder.it.md`](./decisions/plugin-data-folder.it.md) — lo standard `/data/<plugin>/`: dove ogni plugin tiene configurazioni e dati, e come ci arriva un'installazione esistente
+  - [`plugin-data-folder-implementation.it.md`](./decisions/plugin-data-folder-implementation.it.md) — come è stato realizzato: fasi, decisioni, nomi
 
 ## Archivio (storico / spunto)
 

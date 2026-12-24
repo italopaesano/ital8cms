@@ -31,16 +31,16 @@ Il seeding demo è **install-time only** (`scripts/lib/demoSeeder.js`, invocato 
 **(A) File co-locato `*.demo.json5`** — override di un singolo file dati di un plugin/core:
 
 ```
-plugins/<p>/userAccount.demo.json5  →  copiato su  plugins/<p>/userAccount.json5
+plugins/<p>/userAccount.demo.json5  →  copiato su  data/<p>/userAccount.json5
 ```
 
-Regola: ogni `X.demo.json5` trovato sotto `plugins/` (scan ricorsivo, esclusi `node_modules`, `tests`, `scripts`, dir nascoste) viene copiato sul gemello `X.json5`. Esempio di riferimento: `plugins/adminUsers/userAccount.demo.json5` e `userRole.demo.json5`.
+Regola: ogni `X.demo.json5` trovato sotto `plugins/` (scan ricorsivo, esclusi `node_modules`, `tests`, `scripts`, dir nascoste) viene copiato sul gemello vivo `X.json5`, in `/data/<p>/` (con lo stesso percorso relativo). Esempio di riferimento: `plugins/adminUsers/userAccount.demo.json5` e `userRole.demo.json5`.
 
 **(B) Mirror `.demoData/`** — contenuti bulk senza un singolo file-target (pagine, immagini, fixture multi-file):
 
 ```
 .demoData/www/...      →  www/...
-.demoData/plugins/<p>/ →  plugins/<p>/...
+.demoData/plugins/<p>/ →  data/<p>/...
 .demoData/themes/<t>/  →  themes/<t>/...
 ```
 
@@ -69,7 +69,7 @@ Il `demoSeeder` invoca `seedDemo()` su ogni plugin che lo espone. Un errore nell
 ## Buone pratiche per autori di plugin/temi
 
 Per rendere un plugin/tema "demo-ready":
-- **File dati** (un override puntuale) → spedisci `<file>.demo.json5` accanto al file reale (convenzione A).
+- **File dati** (un override puntuale) → spedisci `<file>.demo.json5` nella cartella del plugin, accanto al `.default` (convenzione A).
 - **Contenuti multipli** (pagine, asset) → mettili sotto `.demoData/plugins/<tuoPlugin>/` o `.demoData/themes/<tuoTema>/` (convenzione B).
 - **Logica di seeding** (DB, generazione dinamica) → implementa `seedDemo(context)` in `scripts/init.js`.
 - ⚠️ Il seeding demo **sovrascrive** i file reali (con backup): pensa il contenuto demo come usa-e-getta.

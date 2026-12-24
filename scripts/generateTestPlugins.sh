@@ -90,6 +90,8 @@ write_plugin_description() {
 {
   "name": "$plugin_name",
   "version": "1.0.0",
+  // I file che il plugin scrive stanno in /data/$plugin_name/ (docs/decisions/plugin-data-folder.it.md)
+  "usesDataFolder": true,
   "description": "Plugin di test per la barra di progress (volutamente ciccione).",
   "author": "Italo Paesano",
   "email": "italopaesano@protonmail.com",

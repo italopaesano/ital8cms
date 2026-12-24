@@ -27,6 +27,7 @@ npm run cli -- publicOnly off      # ritorno all'assetto normale (riavvia)
 npm run cli -- idle                # si può riavviare la macchina adesso? (sola lettura)
 npm run cli -- reset <target>      # reset config di un plugin/tema ai default
 npm run cli -- migrate <target>    # applica le migrazioni di config pendenti
+npm run cli -- relocate <plugin> --keep data|plugin   # due copie diverse di un config: quale resta
 ```
 
 > ⚠️ **Il `--` e i flag — la perdita è silenziosa.** Con `npm run` gli argomenti
@@ -57,6 +58,7 @@ npm run cli -- migrate <target>    # applica le migrazioni di config pendenti
 | `public start` / `public stop` | Alza/abbassa il gate di manutenzione del sito pubblico (a runtime) | No |
 | `publicOnly on` / `publicOnly off` | Macro: compone `reserved` + `admin` nell'assetto vetrina | **Sì** |
 | `reset <target>` | Rimuove i config vivi di un plugin/tema (rigenerati dai `.default` al boot) | Solo con `--online` |
+| `relocate <plugin>` | Sceglie quale di due copie diverse di una configurazione resta (box `[RELOCATE]`) | No: il CMS deve essere spento |
 
 L'area **admin** richiede un riavvio perché la sua inizializzazione (symlink,
 service discovery, rotte) avviene **al boot**: cambiare `enableAdmin` a caldo non
@@ -66,8 +68,9 @@ attivi che commutano stato a runtime, quindi sono **istantanei e senza riavvio**
 ## Prerequisiti
 
 - Il server ital8cms deve essere **in esecuzione** (il socket esiste solo mentre
-  il processo è vivo). **Eccezione:** `reset` in modalità *offline* opera sul
-  filesystem e funziona anche a server spento.
+  il processo è vivo). **Eccezione:** `reset` in modalità *offline*, `migrate` e
+  `relocate` operano sul filesystem: i primi due funzionano anche a server spento,
+  `relocate` **solo** a server spento.
 - Il control plane deve essere **abilitato** in `ital8Config.json5` →
   `cli.enabled: true` (default).
 - Devi avere i **permessi** sul file socket (default mode `0660`): tipicamente
@@ -281,7 +284,7 @@ veda una pagina di login; il caso completo è
 [l'assetto `publicOnly`](#assetto-sito-vetrina-publiconly).
 
 > ℹ️ **Da non confondere con `loggedReservedPrefix`** (in
-> `plugins/adminUsers/pluginConfig.json5`): quello è un elenco di prefissi —
+> `data/adminUsers/pluginConfig.json5`): quello è un elenco di prefissi —
 > `/reserved`, `/private`, … — per cui il plugin `adminUsers` **richiede il
 > login**. Nomi simili, concetti opposti: `loggedReservedPrefix` decide *cosa
 > protegge* l'autenticazione, `reserved stop` decide *se l'autenticazione esiste*
@@ -476,7 +479,9 @@ Quindi: **la chiave vale quello che dice il file, sempre.** Nessun comando la to
 ## `reset <target>` (config di plugin/temi)
 
 Riporta i config di un plugin/tema ai default rimuovendo i file **vivi**
-(`x.json5`), che il prossimo boot rigenera dai rispettivi `x.default.json5`.
+(`x.json5`: in `/data/<plugin>/`, o nella cartella del tema), che il prossimo boot
+rigenera dai rispettivi `x.default.json5`. Tutto il resto di `/data/<plugin>/` — log,
+contatori, copie di sicurezza, database — **non viene toccato**.
 
 ```bash
 npm run cli -- reset seo                 # offline (filesystem): agisce anche a server spento
@@ -548,6 +553,30 @@ forniti dal pacchetto.
 
 > Standard completo (struttura della cartella, formato di `migrations.json5`,
 > contratto degli script): [`decisions/config-migrations.it.md`](./decisions/config-migrations.it.md).
+
+## `relocate <plugin>` (due copie della stessa configurazione)
+
+I file dei plugin vivono in `/data/<plugin>/`; un'installazione nata prima li teneva in
+`plugins/<plugin>/`, e il primo avvio li sposta da solo. In un caso si ferma e chiede: la
+stessa configurazione esiste nei **due** posti, con contenuti **diversi**, ed entrambe le
+copie sono state modificate. Quel plugin non parte, e il box `[RELOCATE]` nomina i due file.
+
+```bash
+diff plugins/seo/seoPages.json5 data/seo/seoPages.json5      # cosa cambia fra le due
+npm run cli -- relocate seo --keep data      # resta quella in /data/seo/
+npm run cli -- relocate seo --keep plugin    # resta quella in plugins/seo/
+```
+
+- La copia scartata **non viene cancellata**: finisce in `/data/_relocation/`, e il
+  comando ne stampa il percorso.
+- Lavora sui file con il CMS **spento**: se è in esecuzione si rifiuta, perché ne ha già
+  letta una delle due.
+- Lo spostamento lo completa il prossimo avvio. Se non c'è nulla da scegliere il comando lo
+  dice ed esce con `0`.
+
+> Come e quando i file si spostano: [`self-update.it.md`](./self-update.it.md) → *Il primo
+> avvio dopo il passaggio a `/data`*. Le regole complete:
+> [`decisions/plugin-data-folder.it.md`](./decisions/plugin-data-folder.it.md).
 
 ## `idle` (il sito è abbastanza quieto da riavviare?)
 

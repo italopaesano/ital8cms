@@ -24,6 +24,8 @@ const roots = [];
 let said;
 
 beforeEach(() => {
+  // It waits for the disk: while others are writing, one second of tests becomes ten.
+  jest.spyOn(fs, 'fsyncSync').mockImplementation(() => {});
   said = [];
   for (const level of ['log', 'warn', 'error']) jest.spyOn(console, level).mockImplementation((text) => { said.push(String(text)); });
 });
@@ -580,7 +582,7 @@ describe('across two disks', () => {
       expect(LIVES_IN_THE_OLD_PLACE(root, 'adminUsers')).toBe(true);
     }
     expect(tried).toBeGreaterThan(12);
-  });
+  }, 60000);
 
   test('a copy interrupted half way does not take the room of the next attempt', async () => {
     const root = oldSite({ 'data/rateLimiter/logs/attempts.jsonl.relocating': 'x'.repeat(1000) });

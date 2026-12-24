@@ -1,6 +1,6 @@
 # decoys/ — contenuti fittizi serviti al posto di un errore
 
-Questa cartella ospita i file usati dall'azione `decoy` di `sentinel`.
+Questa cartella ospita i file forniti per l'azione `decoy` di `sentinel`.
 
 > **Stato: predisposizione.** L'azione `decoy` arriva nella v2 del plugin. La
 > struttura di cartelle esiste già perché la distinzione fra file forniti e file
@@ -10,14 +10,13 @@ Questa cartella ospita i file usati dall'azione `decoy` di `sentinel`.
 ## Le due cartelle
 
 ```
-decoys/
-├── default/    ← forniti col plugin. VERSIONATI: un aggiornamento li sovrascrive.
-└── data/       ← i tuoi. MAI toccati dagli aggiornamenti, esclusi da git.
+plugins/sentinel/decoys/default/   ← forniti col plugin. VERSIONATI: un aggiornamento li sovrascrive.
+data/sentinel/decoys/              ← i tuoi. MAI toccati dagli aggiornamenti, esclusi da git.
 ```
 
-Alla risoluzione di un decoy, `data/` ha la **precedenza** su `default/`: per
-personalizzare un file fornito basta copiarlo in `data/` con lo stesso nome e
-modificarlo lì. L'originale resta al suo posto e continua ad aggiornarsi.
+Alla risoluzione di un decoy, la cartella dei tuoi ha la **precedenza**: per
+personalizzare un file fornito basta copiarlo in `data/sentinel/decoys/` con lo stesso
+nome e modificarlo lì. L'originale resta al suo posto e continua ad aggiornarsi.
 
 È la stessa simmetria del ciclo di vita dei config del progetto — `x.default.json5`
 è la fonte di verità versionata, `x.json5` è il vivo dell'utente e non sta in git.

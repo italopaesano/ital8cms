@@ -1,7 +1,7 @@
 /**
  * ANALYTICS CONFIG VALIDATOR
  *
- * Validates the custom block of plugins/analytics/pluginConfig.json5.
+ * Validates the custom block of analytics' pluginConfig.json5.
  * It lives with the plugin that owns the file, which is also the one that writes it
  * (see `configStore` in main.js): adminAnalytics asks.
  *

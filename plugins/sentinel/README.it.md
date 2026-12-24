@@ -53,9 +53,9 @@ Il percorso è quello, ma **non è obbligato**: se sai già cosa vuoi, scrivi
 ## Le tre fasi: osserva → capisci → promuovi
 
 **1. Osserva.** Installi, non succede niente. Sentinel comincia a classificare il
-traffico e a registrarlo in `data/sentinel-YYYY-MM-DD.jsonl`.
+traffico e a registrarlo in `/data/sentinel/sentinel-YYYY-MM-DD.jsonl`.
 
-**2. Capisci.** Dopo una o due settimane guardi `data/ruleHits.json5`:
+**2. Capisci.** Dopo una o due settimane guardi `/data/sentinel/ruleHits.json5`:
 
 ```json5
 "php-probe": {
@@ -344,13 +344,12 @@ prima del corpo smaschera un finto `phpinfo()` che non dice di essere PHP.
 ### Dove stanno i file
 
 ```
-decoys/
-├── default/    forniti col plugin, VERSIONATI: un aggiornamento li sovrascrive
-└── data/       i tuoi, MAI toccati, esclusi da git
+plugins/sentinel/decoys/default/    forniti col plugin, VERSIONATI: un aggiornamento li sovrascrive
+data/sentinel/decoys/               i tuoi, MAI toccati, esclusi da git
 ```
 
-A parità di nome **`data/` vince**: per personalizzare un decoy fornito basta
-copiarlo lì. È la stessa simmetria di `x.default.json5` ↔ `x.json5`.
+A parità di nome **i tuoi vincono**: per personalizzare un decoy fornito basta
+copiarlo in `data/sentinel/decoys/`. È la stessa simmetria di `x.default.json5` ↔ `x.json5`.
 
 Distribuiti: `wp-login.html`, `phpinfo.html`, `env.txt`, `dir-listing.html` —
 documentati in [`decoys/default/README.md`](./decoys/default/README.md).
@@ -788,8 +787,9 @@ Nessun riavvio: sono commutazioni a caldo, come `public` e `reserved`.
 
 ## I dati prodotti
 
-Tutto in `plugins/sentinel/data/` — non raggiungibile dal web (nessuno static
-server serve `plugins/`, e `sentinel` non ha una directory `webPages/`).
+Tutto in `/data/sentinel/` — non raggiungibile dal web (nessuno static server serve
+`/data`), e leggibile dal solo utente che esegue il CMS. Li apre **solo** `sentinel`:
+`adminSentinel` li chiede a lui (`dataReader`).
 
 | File | Contenuto |
 |---|---|

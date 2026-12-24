@@ -14,7 +14,7 @@ Admin plugin for creating and managing bootstrapNavbar navigation menus through 
 - File picker to create items from existing EJS/HTML files
 - Template system with 5 predefined navbar configurations
 - Navbar creation from scratch, from template, or by duplication
-- Soft-delete with backup (files moved to `backups/` directory)
+- Soft-delete with backup (files moved to `/data/adminBootstrapNavbar/backups/`)
 - Automatic backup on save with configurable retention
 - Recursive filesystem scanning for `navbar.*.json5` files in `/www/`
 - Path traversal protection on all file operations
@@ -32,10 +32,8 @@ Admin plugin for creating and managing bootstrapNavbar navigation menus through 
 ```
 plugins/adminBootstrapNavbar/
 ├── main.js                    # Plugin entry point, routes, preview renderer
-├── pluginConfig.json5         # Plugin configuration
+├── pluginConfig.default.json5 # Plugin configuration (the live one is in /data/adminBootstrapNavbar/)
 ├── pluginDescription.json5    # Plugin metadata
-├── backups/                   # Backup storage (soft-deletes + save backups)
-│   └── .gitkeep
 ├── lib/
 │   ├── navbarFileManager.js   # Filesystem operations (scan, read, write, backup, delete)
 │   ├── navbarTemplates.js     # Predefined navbar templates (5 templates)

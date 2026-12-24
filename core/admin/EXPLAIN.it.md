@@ -633,7 +633,7 @@ koaClassicServer(app, {
 - `/core/admin/lib/configManager.js` - Loader config
 - `/core/admin/lib/adminServicesManager.js` - Service discovery
 - `/core/admin/lib/symlinkManager.js` - Gestore symlink
-- `/plugins/{pluginName}/pluginConfig.json5` - Dichiarazione sezioni admin (adminSections array)
+- `/data/{pluginName}/pluginConfig.json5` - Dichiarazione sezioni admin (adminSections array); il `.default` sta in `/plugins/{pluginName}/`
 
 ### Convenzioni Naming
 

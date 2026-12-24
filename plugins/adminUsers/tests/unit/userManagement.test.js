@@ -13,7 +13,7 @@
  *
  * ISOLAMENTO — LEGGERE PRIMA DI AGGIUNGERE CASI
  * --------------------------------------------
- * Il modulo scrive su `plugins/adminUsers/userAccount.json5`, cioè il file VERO
+ * Il modulo scrive su `/data/adminUsers/userAccount.json5`, cioè il file VERO
  * degli account: `usersFilePath` è cablato su `__dirname`. Questi test esercitano
  * quindi **soltanto** i rami che ritornano PRIMA di qualunque scrittura.
  *

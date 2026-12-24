@@ -91,22 +91,25 @@ ital8cms features a sophisticated plugin system:
 **Minimum required:**
 ```
 plugins/myPlugin/
-├── main.js                    # Plugin logic (required)
-├── pluginConfig.json5         # Configuration (required)
-└── pluginDescription.json5    # Metadata (required)
+├── main.js                       # Plugin logic (required)
+├── pluginConfig.default.json5    # Configuration it starts from (required)
+└── pluginDescription.json5       # Metadata (required)
 ```
 
 **Recommended for plugins serving web pages:**
 ```
 plugins/myPlugin/
 ├── main.js
-├── pluginConfig.json5
+├── pluginConfig.default.json5
 ├── pluginDescription.json5
 └── webPages/                  # ⭐ Strongly recommended for EJS templates
     ├── login.ejs
     ├── profile.ejs
     └── settings.ejs
 ```
+
+A plugin's folder holds **only code**. Its live configuration, logs and any other data
+are created in `data/myPlugin/` (see *Data Storage*).
 
 The `webPages/` directory is a **strongly recommended convention** for organizing EJS templates in plugins that serve HTML pages. It provides clear separation between logic and presentation, and follows the pattern used in the `adminUsers` reference plugin.
 
@@ -128,10 +131,12 @@ themes/myTheme/
 
 ## Data Storage
 
-**Primary:** JSON5 files
-- User accounts: `plugins/adminUsers/userAccount.json5`
-- User roles: `plugins/adminUsers/userRole.json5`
-- Plugin configs: `*/pluginConfig.json5`
+**Primary:** JSON5 files, one folder per plugin inside `data/` (not versioned, readable
+only by the user running the CMS)
+- User accounts: `data/adminUsers/userAccount.json5`
+- User roles: `data/adminUsers/userRole.json5`
+- Plugin configs: `data/<plugin>/pluginConfig.json5`, created from the
+  `pluginConfig.default.json5` shipped with the plugin
 
 **Optional:** a database via the `dbApi` plugin (early development, disabled by default)
 
@@ -151,7 +156,8 @@ ital8cms/
 ├── ital8Config.json5       # Main configuration
 ├── CLAUDE.md             # AI assistant guide
 ├── core/                 # Core CMS functionality
-├── plugins/              # Plugin modules
+├── plugins/              # Plugin modules (code only)
+├── data/                 # What the plugins write: configurations, accounts, logs
 ├── themes/               # Theme templates
 ├── www/                  # Public web root
 └── docs/                # Documentazione (standard ital8doc, guide, archivio)

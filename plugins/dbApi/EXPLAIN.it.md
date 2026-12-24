@@ -341,7 +341,6 @@ valore e cosa fare.
 | Cosa | Dove | Nota |
 |---|---|---|
 | Quale motore | `custom.selectedEngine` | si sceglie **una volta**: cambiarlo non migra i dati |
-| Dove stanno i file SQLite | `custom.SQLitePath` | relativo alla radice del progetto |
 | Journal SQLite | `custom.journalMode` | `WAL` di default: lettori e scrittore non si bloccano |
 | Credenziali | `custom.postgresql` / `custom.mariadb` | un blocco per motore, assenti di default |
 | Dimensione del pool | `poolSize` dentro il blocco del motore | ignorato da SQLite, che non ne ha bisogno |

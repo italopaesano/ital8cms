@@ -39,7 +39,7 @@ Le viste B (testo) e C (form) modificano **lo stesso file**, e le regole di coor
 1. **Fonte di verità unica** — il file su disco. Nessuna delle due viste tiene stato che l'altra non possa ricostruire dal file.
 2. **Validazione condivisa, sempre lato server** — entrambe passano da `validateRules` del servizio. Non esiste una seconda validazione nel browser che possa divergere.
 3. **Switch esplicito** — cambiare vista **ricarica dal disco**, quindi scarta ciò che non è salvato. Lo dice un modal invece di farlo di nascosto.
-4. **Scrittura atomica + backup** — `core/safeConfigWrite`, lato server.
+4. **Scrittura atomica + backup** — il `configStore` del servizio (`core/configStore.js`), lato server.
 
 ### Il form non parsifica JSON5
 

@@ -18,14 +18,20 @@ Ogni funzionalità è disattivabile individualmente. Il plugin non ha dipendenze
 ```
 plugins/seo/
 ├── main.js                  ← Entry point del plugin
-├── pluginConfig.json5       ← Configurazione globale + feature toggles
+├── pluginConfig.default.json5 ← Configurazione globale + feature toggles, di partenza
 ├── pluginDescription.json5  ← Metadati plugin (nome, versione, autore)
-├── seoPages.json5           ← Regole SEO per singola pagina o gruppo di pagine
+├── seoPages.default.json5   ← Regole SEO per singola pagina o gruppo di pagine, di partenza
 └── lib/
+    ├── seoConfigValidator.js← Validazione delle due configurazioni (anche per adminSeo)
     ├── metaTagGenerator.js  ← Genera meta tags, Open Graph, Twitter Cards, canonical URL
     ├── structuredData.js    ← Genera dati strutturati JSON-LD (Organization, WebSite)
     ├── sitemapGenerator.js  ← Genera sitemap.xml (auto-scan + pagine extra)
     └── robotsTxtGenerator.js← Genera robots.txt
+
+/data/seo/                   ← I file vivi, quelli che si modificano
+├── pluginConfig.json5
+├── seoPages.json5
+└── backups/                 ← Una copia a ogni salvataggio dal pannello
 ```
 
 ---
@@ -374,10 +380,10 @@ Il plugin `adminSeo` (separato) fornisce l'interfaccia admin per gestire questo 
 
 | Interfaccia | File modificato |
 |---|---|
-| `/admin/seoManagement/globalSettings.ejs` | `plugins/seo/pluginConfig.json5` (solo blocco `custom`) |
-| `/admin/seoManagement/pageRules.ejs` | `plugins/seo/seoPages.json5` |
+| `/admin/seoManagement/globalSettings.ejs` | `/data/seo/pluginConfig.json5` (solo blocco `custom`) |
+| `/admin/seoManagement/pageRules.ejs` | `/data/seo/seoPages.json5` |
 
-`adminSeo` legge i dati tramite le route API `/api/adminSeo/load-settings` e `/api/adminSeo/load-page-rules`, e salva con backup automatico in `plugins/adminSeo/backups/`.
+`adminSeo` legge i dati tramite le route API `/api/adminSeo/load-settings` e `/api/adminSeo/load-page-rules`, e li salva attraverso il `configStore` di `seo`, che valida, tiene una copia in `/data/seo/backups/` e ricarica. I file di `seo` non li apre.
 
 ---
 

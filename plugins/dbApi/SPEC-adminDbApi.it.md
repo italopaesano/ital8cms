@@ -146,7 +146,7 @@ Tab, con i campi derivati dal config di `dbApi`:
 | Tab | Campi |
 |---|---|
 | **Motore** | `selectedEngine` (tre scelte), con l'avviso che **non si cambia** |
-| **SQLite** | `SQLitePath`, `journalMode` |
+| **SQLite** | `journalMode` |
 | **PostgreSQL** | host, port, user, password, database, ssl, poolSize |
 | **MariaDB** | host, port, user, password, `databasePrefix`, poolSize |
 

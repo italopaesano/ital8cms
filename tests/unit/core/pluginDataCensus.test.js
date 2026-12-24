@@ -9,7 +9,8 @@
  *      — reads included, because a forgotten read finds an old copy, or nothing, and
  *      says nothing;
  *   2. a plugin that reaches into the folder of ANOTHER plugin (rule 5);
- *   3. a file that writes to disk and is not declared here with its destination.
+ *   3. a file that writes to disk and is not declared here with its destination;
+ *   4. a document that sends its reader to the old place.
  *
  * An exemption is a decision with its reason beside it, and one that nobody needs any
  * more is an error too: it would hide the next case.
@@ -225,17 +226,33 @@ const WRITERS = {
   'urlRedirect/lib/hitCounter.js': DATA,
 };
 
+// ── 4. Where the documents send their reader ─────────────────────────────────
+
+// Those that tell how things were, or went.
+const HISTORY = /^((CHANGELOG|REVIEW|TODO)\.md$|docs\/(archive|decisions)\/)/;
+
+const DOC_EXEMPTIONS = {
+  'docs/cli-control-plane.it.md': 'compares the two copies of a configuration, one in each place',
+};
+
+function oldPlacesInDocuments() {
+  const oldPlace = new RegExp(`plugins/[\\w<>{}*]+/(${[...LIVE_NAMES, 'data'].map((n) => n.replace('.', '\\.')).join('|')})(?![\\w.])`);
+  return execFileSync('git', ['ls-files', '*.md'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((rel) => rel && !HISTORY.test(rel))
+    .flatMap((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n').map((text, i) => ({ rel, line: i + 1, text: text.trim() })))
+    .filter(({ text }) => oldPlace.test(text));
+}
+
 // ── The tests ────────────────────────────────────────────────────────────────
 
 /**
  * Throws with the full list — `expect` would show only the first difference — of what is
  * not declared, and of what is declared and no longer needed.
  */
-function judge(title, found, declared, advice) {
+function judge(title, found, declared, advice, base = 'plugins/') {
   const problems = found.filter(({ rel }) => !(rel in declared))
-    .map(({ rel, line, text }) => (line ? `  plugins/${rel}:${line}  ${text}` : `  plugins/${rel}`));
+    .map(({ rel, line, text }) => (line ? `  ${base}${rel}:${line}  ${text}` : `  ${base}${rel}`));
   const unneeded = Object.keys(declared).filter((rel) => !found.some((f) => f.rel === rel))
-    .map((rel) => `  plugins/${rel}  declared here, but there is nothing to declare: remove it`);
+    .map((rel) => `  ${base}${rel}  declared here, but there is nothing to declare: remove it`);
   if (problems.length + unneeded.length > 0) throw new Error(`${title}\n\n${[...problems, ...unneeded].join('\n')}\n\n${advice}`);
 }
 
@@ -282,5 +299,13 @@ describe('plugin data census', () => {
     judge('Files that write to disk and are not declared:', files.filter(({ code }) => WRITES.test(code)).map(({ rel }) => ({ rel })), WRITERS,
       'Add them to WRITERS with their destination. If it is not the data folder of the plugin,\n'
       + 'it needs an approved exception (plugin-data-folder.it.md → Eccezioni approvate).');
+  });
+
+  test('no document sends its reader to the old place', () => {
+    // Whoever edits a live file there creates a second copy, and two different copies of a
+    // configuration stop that plugin at the next boot.
+    judge('Documents that place live files among the code:', oldPlacesInDocuments(), DOC_EXEMPTIONS,
+      'The live files of a plugin are in data/<plugin>/. In plugins/<plugin>/ there is the\n'
+      + '`.default.json5`, which is the file of the project, not the one of the site.', '');
   });
 });

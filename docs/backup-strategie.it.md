@@ -11,6 +11,13 @@ Questo documento li mette a confronto e descrive per intero quello **meno noto**
 backup che il wizard di installazione fa da solo. Per gli snapshot a comando la
 guida completa resta [`self-update.it.md`](./self-update.it.md).
 
+> **Un'altra cosa sono i `backups/` dei plugin.** Ogni volta che si salva una
+> configurazione dal pannello, il plugin che la possiede ne tiene una copia in
+> `/data/<plugin>/backups/`, e ne conserva un numero fisso. Non riguarda l'installazione: è il
+> modo di tornare al salvataggio di prima, a mano. Accanto c'è `/data/_relocation/`, il
+> registro dello spostamento dei file in `/data`
+> ([`self-update.it.md`](./self-update.it.md#il-primo-avvio-dopo-il-passaggio-a-data)).
+
 ## In una tabella
 
 | | Snapshot dell'istanza | Backup dell'installazione |
@@ -96,8 +103,8 @@ backups/
             └── userRole.json5
 ```
 
-Dentro `plugins/<nome>/` la **struttura relativa** del plugin è preservata: un file
-in una sottocartella ci finisce con la sua sottocartella.
+Dentro `plugins/<nome>/` la **struttura relativa** di `/data/<nome>/` è preservata: un
+file in una sottocartella ci finisce con la sua sottocartella.
 
 Il timestamp è in formato italiano `DD-MM-YYYY_HH-MM-SS`.
 
@@ -122,7 +129,8 @@ Il ripristino automatico esiste **solo per i plugin**, e solo su fallimento:
 1. l'`init.js` del plugin ritorna `success: false`, oppure lancia;
 2. il wizard chiede: *« Vuoi ripristinare i file dal backup? »* (default: sì);
 3. se rispondi sì, `restorePlugin(<nome>)` ricopia ricorsivamente tutto il contenuto
-   di `backups/init-.../plugins/<nome>/` sopra `plugins/<nome>/`.
+   di `backups/init-.../plugins/<nome>/` sopra la cartella dei file vivi del plugin,
+   `/data/<nome>/`.
 
 **Tre cose che questo ripristino NON fa**, e che vanno sapute prima di averne bisogno:
 
@@ -157,7 +165,7 @@ cp backups/init-29-08-2026_05-42-11/global/koaSession.json5 \
    ./core/priorityMiddlewares/koaSession.json5
 
 # account e ruoli
-cp backups/init-29-08-2026_05-42-11/plugins/adminUsers/*.json5 ./plugins/adminUsers/
+cp backups/init-29-08-2026_05-42-11/plugins/adminUsers/*.json5 ./data/adminUsers/
 ```
 
 Poi riavvia il server. Se hai dei dubbi su cosa cambierebbe, confronta prima:
@@ -172,17 +180,20 @@ Un plugin che ha uno script di inizializzazione (`plugins/<nome>/scripts/init.js
 può dichiarare quali suoi file vanno salvati prima che quello script giri:
 
 ```javascript
+const getPluginDataFolder = require('../../../core/pluginDataFolder')
+
 /**
  * File da mettere al sicuro prima dell'inizializzazione.
  * Chiamata PRIMA di run(): se run() fallisce, il wizard offre di ripristinarli.
  *
- * @param {string} pathPluginFolder - Cartella del plugin
+ * @param {string} pathPluginFolder - Cartella del codice del plugin
  * @returns {string[]} Path ASSOLUTI dei file
  */
 function getFilesToBackup(pathPluginFolder) {
+  const dataFolder = getPluginDataFolder(pathPluginFolder)
   return [
-    path.join(pathPluginFolder, 'userAccount.json5'),
-    path.join(pathPluginFolder, 'userRole.json5'),
+    path.join(dataFolder, 'userAccount.json5'),
+    path.join(dataFolder, 'userRole.json5'),
   ]
 }
 
@@ -191,8 +202,8 @@ module.exports = { getFilesToBackup, run /* … */ }
 
 Note pratiche:
 
-- I path devono essere **assoluti** e stare **dentro** la cartella del plugin: il
-  backup ne calcola il relativo rispetto a `plugins/<nome>/`.
+- I path devono essere **assoluti** e stare **dentro** la cartella dei file vivi: il
+  backup ne calcola il relativo rispetto a `/data/<nome>/`.
 - Un file **inesistente** non è un errore: viene saltato con un warning.
 - La funzione è **opzionale**. Senza, il plugin viene inizializzato **senza rete**:
   se il suo `init.js` fallisce a metà, non c'è niente da ripristinare.

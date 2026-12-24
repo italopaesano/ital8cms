@@ -85,7 +85,9 @@ Ogni plugin decide da sé dove scrivere, e nessuno lo controlla. Misurato il
 11. **Il CMS non ricrea mai un file dal `.default` se ne esiste già uno nell'altro
     posto.** Vale nei due sensi, quindi anche tornando a una versione precedente. Se
     il file esiste in entrambi i posti, il CMS non sceglie: ferma quel plugin e
-    avvisa.
+    avvisa. Fanno eccezione i casi in cui non c'è nulla da scegliere: due copie uguali,
+    una configurazione mai modificata, i dati (vale la copia in uso). La copia scartata
+    si conserva sempre.
 12. **I plugin che condividono file si migrano nello stesso aggiornamento.**
 13. **La transizione finisce con la 1.0.** Da lì un plugin senza flag non viene
     caricato.

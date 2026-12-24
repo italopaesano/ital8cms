@@ -83,7 +83,7 @@ La regola resta legittima com'è. Se il tuo sito non ha file chiamati `shell.*` 
 prima di decidere:
 
 ```bash
-grep '"ruleName":"shell-probe"' plugins/sentinel/data/sentinel-*.jsonl \
+grep '"ruleName":"shell-probe"' data/sentinel/sentinel-*.jsonl \
   | grep -o '"path":"[^"]*"' | sort | uniq -c | sort -rn
 ```
 

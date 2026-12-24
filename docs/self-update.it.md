@@ -26,7 +26,7 @@ esattamente quando serve un restore.
 
 Strategia **B (git)**: `git fetch --tags && git checkout <tag>` allinea i file
 **tracciati** alla release (gestisce aggiunte/rinomine/rimozioni) e **non tocca**
-i file untracked/ignored — i tuoi dati (config vivi, `www/`, media, account,
+i file untracked/ignored — i tuoi dati (tutto `/data`, `www/`, media,
 `node_modules`, plugin installati a mano). Rete di sicurezza in stile C: backup
 pre-update + `node_modules` vecchio conservato per un **rollback offline**.
 
@@ -38,6 +38,7 @@ pre-update + `node_modules` vecchio conservato per un **rollback offline**.
 | FETCH | `git fetch --tags` — **prima** dello stop: un errore di rete non lascia il server giù |
 | BACKUP | snapshot pre-update |
 | STOP | ferma il server self-managed (SIGTERM → `gracefulShutdown`) |
+| BACK | **solo verso una versione che non conosce `/data`**: riporta i file dei plugin in `plugins/` (vedi [*Tornare a una versione vecchia*](#tornare-a-una-versione-vecchia)) |
 | APPLY | sposta `node_modules` da parte (rollback offline) · `git checkout <tag>` |
 | DEPS | `npm install` (o `--clean` → `npm ci`); il **postinstall** del target lancia `deps-sync` |
 | SMOKE | `node --check index.js` + risoluzione dei moduli core |
@@ -58,6 +59,44 @@ si arresta e ti chiede di fermarlo a mano —
 fine lavoro riavvii con lo stesso supervisor. Solo lo scenario **self-managed**
 (bare `node index.js`) viene fermato/riavviato automaticamente (v1).
 
+### Il primo avvio dopo il passaggio a `/data`
+
+Fino alla v3 ogni plugin teneva i suoi file — configurazioni, account, log — nella propria
+cartella, mescolati al codice. Dalla v4 stanno in **`/data/<plugin>/`**, e
+un'installazione che si aggiorna li sposta **da sola al primo avvio**. Non c'è nulla da
+lanciare: `npm run update`, riavvio, e nel log compare il box `[RELOCATE]` con il numero di
+file spostati.
+
+- **Non si perde nulla.** Un file viene spostato, non ricreato; prima di toccare qualcosa si
+  verifica che lo spostamento intero sia possibile, e se si interrompe a metà l'avvio dopo lo
+  completa.
+- **Il registro** è in `/data/_relocation/<data>/`: `moves.json5` dice da dove a dove,
+  `before/` conserva le configurazioni com'erano.
+- **Se non è possibile** — disco pieno, permessi, systemd senza `/data` fra i
+  `ReadWritePaths=` — non si sposta niente: il CMS parte lo stesso, dal posto vecchio, dice
+  perché e riprova all'avvio successivo.
+- **Se una configurazione esiste già nei due posti**, diversa e modificata in entrambi, quel
+  plugin non parte finché non si sceglie:
+  [`relocate`](./cli-control-plane.it.md#relocate-plugin-due-copie-della-stessa-configurazione).
+- **Una cartella dati configurata fuori dal progetto** (`dataPath` di analytics o sentinel,
+  `SQLitePath` di dbApi) viene **copiata**: gli originali restano dov'erano, e si cancellano
+  a mano quando si è sicuri. L'impostazione viene tolta, perché non serve più.
+
+> **Chi fa le copie di sicurezza da sé** — un `rsync`, uno script — deve aggiungere
+> **`/data`** all'elenco. `npm run backup` la include già.
+
+### Tornare a una versione vecchia
+
+`npm run update -- --tag <versione>` funziona anche all'indietro. Se la versione di arrivo
+non conosce `/data`, lo script riporta prima i file dei plugin in `plugins/<nome>/`: senza,
+quella versione non troverebbe gli account e ne creerebbe di **vuoti**. Se non ci riesce,
+si ferma senza aver cambiato nulla.
+
+> ⚠️ **Un `git checkout` fatto a mano non lo fa.** Per tornare indietro si usa
+> `npm run update -- --tag`. Se è già successo, gli account non sono persi: sono in
+> `/data/adminUsers/`, e tornando alla versione nuova con lo stesso comando il CMS li
+> ritrova.
+
 ### Convenzione dei tag di release
 
 I tag `vX.Y.Z[-pre]` sono confrontati con semver. La convenzione prerelease
@@ -77,13 +116,17 @@ calcolo della latest; `--tag` esplicito bypassa la discovery.
 Uno snapshot è una **cartella** in `backups/<timestamp>/` con `tree/` (la copia)
 e `manifest.json` (versione, sha git, node, cosa include). Esclusi di default:
 `node_modules` (`--with-node-modules` per includerli), `backups/`, `.git`
-(`--no-git`), `*.sock`. I dati utente e i config vivi (git-ignored) **sono**
+(`--no-git`), `*.sock`. I dati utente e i config vivi — tutta `/data` — **sono**
 nello snapshot: sono la parte che conta preservare.
 
 - **`restore`** ripristina in **overlay** (i file dello snapshot sovrascrivono i
   correnti; ciò che non è nello snapshot — es. `node_modules` — resta intatto).
   Prima crea un backup di sicurezza `pre-restore`, gestisce il gate supervisor e
   ferma il server self-managed, poi stampa le istruzioni di riavvio.
+  Un'eccezione alla regola dell'overlay: se lo snapshot è **di prima del passaggio a
+  `/data`** e l'installazione di dopo (o viceversa), i file dei plugin di adesso vengono
+  **messi da parte** in `/data/_relocation/`. Restando, ce ne sarebbero due versioni, di due
+  momenti diversi, e il CMS non partirebbe.
 - **`backup-manager`** elimina/pruna (retention). `backup-list` è sola lettura.
 
 ## Modello delle dipendenze npm (ibrido, per-plugin)
@@ -232,7 +275,8 @@ Questi sono strumenti da **terminale** eseguiti da chi ha accesso shell al serve
   le chiavi di sessione (`koaSession.json5`), `.env` e gli hash delle password
   (`userAccount.json5`). Le cartelle di backup sono create con permessi **0700** e
   i file mantengono i loro permessi originali, ma proteggi comunque `backups/` e
-  non condividere gli snapshot. `.gitignore` esclude già `backups/`.
+  non condividere gli snapshot. `.gitignore` esclude già `backups/`. Lo stesso vale per
+  `/data`, che al boot viene resa leggibile dal solo utente che esegue il CMS.
 - **Integrità dell'update.** L'update si fida del trasporto **HTTPS** verso GitHub
   e dell'integrità degli oggetti git; **non** verifica firme dei tag. Un account
   GitHub compromesso o un MITM (con HTTPS rotto) potrebbe servire codice

@@ -39,10 +39,9 @@ Before writing any file, gather these inputs from the user. **Do not guess.** Al
    - `webPages`: name of the first page (default: `index`, becomes `index.ejs`)
    - `admin`: list of `adminSections` IDs (one or more, camelCase). For each, ask the user to also add an entry in `/core/admin/adminConfig.json5` and tell them exactly what to add (label, icon, description) — **don't** edit `adminConfig.json5` automatically unless the user explicitly asks.
    - `globalFunctions`: function name (must be a valid identifier; e.g., `__`, `t`, `formatDate`). Tell the user they MUST also add it to `globalFunctionsWhitelist` in `ital8Config.json5`, and show them the snippet.
-7. **Writable data directory** (optional, applies to **any** variant) — ask: *does the plugin write its own data to disk at runtime?* (event logs, JSONL, state files, caches, generated assets, per-plugin JSON stores, …). If **yes**:
-   - Gather the default `dataPath` (relative to the plugin folder, default `./data`).
-   - The generated plugin MUST declare that directory via `getWritablePaths()` (see the "Writable data directory" template below) so the boot gate verifies/pre-creates it.
-   - If **no** (API-only, pure middleware, no disk writes of its own): omit `getWritablePaths()` and `custom.dataPath` entirely.
+7. **Own data** (applies to **any** variant) — ask: *does the plugin write its own data to disk at runtime?* (event logs, JSONL, state files, caches, per-plugin JSON stores, …). **Where** is not a question: it is always `/data/{{pluginName}}/`, given by the core (see "Where the files of a plugin live" below). If **yes**, ask one more thing: *is the plugin pointless when it cannot write?*
+   - **Yes** (a log collector, a store): it also declares that folder via `getWritablePaths()` (see the "Writing data" template below), so that on a read-only host it is skipped with a clear message.
+   - **No** (a cache, an optional log): no `getWritablePaths()` — the core already warns at boot if `/data` is not writable.
 8. **npm dependency model** (optional, applies to **any** variant) — ask: *does the plugin need npm packages?* If **yes**, ask which model (the project uses a hybrid per-plugin model — see [`docs/self-update.it.md`](../../../docs/self-update.it.md)):
    - **self-contained** (recommended for new plugins) — the plugin ships its own `package.json`; the packages install into `plugins/<name>/node_modules` (git-ignored, preserved across updates, resolved plugin-local first by Node). `nodeModuleDependency` in `pluginConfig.default.json5` stays **empty**. Pilot: `adminMedia`.
    - **legacy** (root `node_modules`) — no `package.json`; declare the packages in `nodeModuleDependency` (name → semver range); they install into the **root** `node_modules`.
@@ -52,7 +51,12 @@ Before writing any file, gather these inputs from the user. **Do not guess.** Al
 ## Conventions to enforce
 
 - All config files use the `.json5` extension and a comment on line 1: `// This file follows the JSON5 standard - comments and trailing commas are supported`
-- **Config lifecycle (sidecar `.default`):** the plugin descriptor is committed as `pluginConfig.default.json5` (source of truth); the live `pluginConfig.json5` is git-ignored and materialized at boot. The `.default` has `schemaVersion` as its first key and **omits** `isInstalled` (a runtime state written at boot). The static `pluginDescription.json5` has **no** `.default` (it is committed as-is). See [`docs/decisions/config-lifecycle.it.md`](../../../docs/decisions/config-lifecycle.it.md).
+- **Config lifecycle (sidecar `.default`):** the plugin descriptor is committed as `pluginConfig.default.json5` (source of truth); the live `pluginConfig.json5` is git-ignored and materialized at boot **in `/data/<name>/`**. The `.default` has `schemaVersion` as its first key and **omits** `isInstalled` (a runtime state written at boot). The static `pluginDescription.json5` has **no** `.default` (it is committed as-is). See [`docs/decisions/config-lifecycle.it.md`](../../../docs/decisions/config-lifecycle.it.md).
+- **Where the files of a plugin live (mandatory).** `plugins/<name>/` holds **only code**, identical to the repository. Whatever is born or changes on the site — live configs, logs, state, backups — lives in **`/data/<name>/`**. Three things follow:
+  1. `pluginDescription.json5` declares `usesDataFolder: true`. Without it the plugin still runs, in the old way, with a warning at boot; from ital8cms 1.0 it will not be loaded.
+  2. The path is **asked, never built**: `getPluginDataFolder(__dirname)` from `core/pluginDataFolder.js`. `__dirname` and `pathPluginFolder` are the CODE folder: read templates and `.default.json5` from there, never write there.
+  3. **Never open the files of another plugin**, not even to read, not even from an `admin*` plugin: call a function of its shared object. For configurations that function is a `configStore` (`core/configStore.js`).
+  See [`docs/decisions/plugin-data-folder.it.md`](../../../docs/decisions/plugin-data-folder.it.md).
 - **Distributing the plugin as a Git repo** (installable from the admin GUI, repo named `ital8cms-plugin-<name>`): the same rule is a hard contract. `pluginConfig.default.json5` is **required** — the install aborts without it — and the live `pluginConfig.json5` **must not be published**; if the repo ships one anyway, the install discards it and regenerates it from the `.default` (with a warning). The installer materializes *every* `.default` in the folder, so a plugin's secondary config files travel the same way: ship `myStore.default.json5`, never the live twin.
 - **Evolving the config later → `migrations/`.** `schemaVersion` is not just a number to bump: it is the **clock** of the whole package. When you later change the structure of *any* `.default` in the plugin, bump the **descriptor's** `schemaVersion` and declare the step in `migrations/migrations.json5`. Existing installations get the change through that declaration — a bump alone only propagates **added** keys (the boot's recursive additive merge), never renames, removals or changed values. See the "Config migrations" add-on below and [`docs/decisions/config-migrations.it.md`](../../../docs/decisions/config-migrations.it.md).
 - Inside an ital8cms project, configs are loaded via `loadJson5()` — never `require()`. The generated plugin code follows this rule.
@@ -61,7 +65,7 @@ Before writing any file, gather these inputs from the user. **Do not guess.** Al
 - **Documentation (ital8doc v1-1, MANDATORY).** Every plugin ships `README.it.md` — the Italian **reference** ("how do I USE it?") — plus an English `README.md` **stub**. Add `EXPLAIN.it.md` (+ its `EXPLAIN.md` stub) — "why is it built this way + how do I tune it?" — **only** when the plugin has non-trivial internals worth a deep-dive; an empty or README-duplicating EXPLAIN is **forbidden**. Line 1 of each doc is the ital8doc marker, line 2 the English pointer note. See [`docs/ITAL8DOC-latest.md`](../../../docs/ITAL8DOC-latest.md).
 - **npm dependencies — hybrid per-plugin model.** For new plugins prefer **self-contained** (own `package.json` → `plugins/<name>/node_modules`, git-ignored) and keep `nodeModuleDependency` **empty**; the **legacy** model (declared in `nodeModuleDependency`, installed at root) still works. A plugin-local dependency MUST be `require`d **from inside the plugin** (`main.js` / its `lib/*.js`), never delegated to a `core/*` file, and plugins MUST NOT bundle the framework (`koa`, `@koa/router`) nor enable npm `workspaces`. See [`docs/self-update.it.md`](../../../docs/self-update.it.md).
 - **Admin GUI (admin variant): prefer the twin pattern + follow the Three Views.** A service plugin that needs a management UI should ship it as a separate twin named `admin<Service>`; an admin section exposes up to three coordinated views (Data view / raw JSON5 editor / structured form) on the same file/state. See CLAUDE.md → *Twin Admin Plugin* and *Le Tre Viste* (details in the admin-variant template below).
-- **Writable data directories → declare them with `getWritablePaths()`.** Any plugin that writes its own data to disk at runtime (a data dir it creates lazily and writes to) MUST expose `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. At boot, `pluginSys` calls it while loading the plugin (via `core/storageWritabilityCheck.js`) and probes each path with a **real** write (creates the dir + writes/deletes a temp file). If a declared dir is **not** writable (read-only FS, systemd sandbox without `ReadWritePaths=`, wrong owner/permissions, full disk), that plugin is **skipped gracefully** with a clear `[STORAGE]` box and the boot proceeds (an *essential* plugin still aborts the boot). If writable, the probe **pre-creates** the dir so the first write is smooth. Two rules: (1) `getWritablePaths()` MUST resolve its paths **offline from config** (read `pluginConfig.json5 → custom.dataPath`), because the gate runs *before* `loadPlugin()` and the setup wizard introspects plugins without loading them — do **not** rely on state set inside `loadPlugin()`; (2) runtime writes to that dir MUST be **fail-soft** (atomic temp+rename, wrapped in try/catch that logs and skips — never throw), so a later write failure degrades quietly instead of crashing the server.
+- **A plugin that is pointless without writing → `getWritablePaths()`.** It exposes `getWritablePaths(pluginSys, pathPluginFolder) → Array<{ path, purpose }>`. At boot, `pluginSys` calls it while loading the plugin (via `core/storageWritabilityCheck.js`) and probes each path with a **real** write (creates the dir + writes/deletes a temp file). If a declared dir is **not** writable (read-only FS, systemd sandbox without `ReadWritePaths=`, wrong owner/permissions, full disk), that plugin is **skipped gracefully** with a clear `[STORAGE]` box and the boot proceeds (an *essential* plugin still aborts the boot). If writable, the probe **pre-creates** the dir so the first write is smooth. Two rules: (1) `getWritablePaths()` MUST resolve its paths **on its own** (`getPluginDataFolder(pathPluginFolder)`), because the gate runs *before* `loadPlugin()` and the setup wizard introspects plugins without loading them — do **not** rely on state set inside `loadPlugin()`; (2) runtime writes MUST be **fail-soft** in **every** plugin that writes (atomic temp+rename, wrapped in try/catch that logs and skips — never throw), so a later write failure degrades quietly instead of crashing the server.
 - Don't add error handling, validation, or comments beyond what the variant strictly needs.
 
 ## File templates
@@ -75,6 +79,7 @@ Use these as the base output. Substitute placeholders `{{pluginName}}`, `{{plugi
 {
   name: "{{pluginName}}",
   version: "0.0.1",
+  usesDataFolder: true,  // i file che il plugin scrive stanno in /data/{{pluginName}}/ (docs/decisions/plugin-data-folder.it.md)
   description: "{{description}}",
   author: "{{author}}",
   email: "{{email}}",
@@ -88,7 +93,7 @@ Use these as the base output. Substitute placeholders `{{pluginName}}`, `{{plugi
 lifecycle ([`docs/decisions/config-lifecycle.it.md`](../../../docs/decisions/config-lifecycle.it.md)),
 `pluginConfig.default.json5` is the committed source of truth; the live
 `pluginConfig.json5` is git-ignored and **materialized at boot** from the `.default`
-(`materializeMissingConfigs`). Two rules for the `.default`:
+(`materializeMissingConfigs`), in `/data/{{pluginName}}/`. Two rules for the `.default`:
 
 - **`schemaVersion`** (integer) is the **first key** — it versions the *structure* of
   the file (bump it when you add/rename/remove keys).
@@ -199,10 +204,15 @@ module.exports = {
 > separate **service** plugin (domain logic, runtime state, its own `.json5` files, a
 > shared object), scaffold it as a twin named `admin<Service>` (service `seo` → twin
 > `adminSeo`; `media` → `adminMedia`). The twin **depends on** the service
-> (`dependency: { "<service>": "^x.y.z" }`), resolves the service folder via
-> `pluginSys.getPlugin('<service>').pathPluginFolder` to read/write its config files, and
-> pulls its shared object via `pluginSys.getSharedObject('<service>')` for live data and
-> actions. Keep the service plugin **headless** (no admin UI). Combine service + admin in a
+> (`dependency: { "<service>": "^x.y.z" }`) and reaches it **only** through its shared
+> object, `pluginSys.getSharedObject('<service>', 'admin<Service>')`: live data, actions
+> **and configurations**. The twin never opens the service's files. The service offers them
+> with `createConfigStore({ getFolder, entries })` (`core/configStore.js`), which reads,
+> validates, keeps a copy, writes atomically and reloads; the twin calls
+> `configStore.read('<entry>')`, `.validate(…)`, `.save(…)` and answers with
+> `sendSaveResult(ctx, result)`. If the service can be switched off by its own config, it
+> must still share the `configStore` with its twin, or the panel could not switch it back
+> on. References: `rateLimiter` + `adminRateLimiter`. Keep the service plugin **headless** (no admin UI). Combine service + admin in a
 > single `admin*` plugin **only** when the domain is itself admin-centric (like `adminUsers`,
 > `adminAccessControl`). See CLAUDE.md → *Best Practice per i plugin admin — Twin Admin Plugin*.
 >
@@ -217,8 +227,8 @@ module.exports = {
 > unsaved-changes warning).
 > Cross-cutting, always: i18n via the global `__()` helper, Bootstrap-5 responsive (tabs
 > collapse to a `<select>` on mobile), **XSS-escaped** output for dynamic/user data, correct
-> `access` roles (sensitive config → `[0, 1]`), atomic writes (temp + rename) + backup where it
-> makes sense, and hot-reload via the shared object (or "Save & restart" for boot-time settings).
+> `access` roles (sensitive config → `[0, 1]`), saves through the service's `configStore`
+> (its `warnings` must be shown), and hot-reload via the shared object (or "Save & restart" for boot-time settings).
 > See CLAUDE.md → *Convenzioni Admin GUI — Le Tre Viste*.
 
 For each `sectionId` declared in `adminSections`, create `adminWebSections/<sectionId>/index.ejs`. The admin system creates the symlink at boot.
@@ -324,50 +334,43 @@ globalFunctionsWhitelist: {
 },
 ```
 
-### Writable data directory (`getWritablePaths`) — optional add-on
+### Reading the configuration and writing data — optional add-on
 
-Apply this **only** when the user confirmed (input #7) that the plugin writes its own data to disk. It composes with **any** variant. Two edits to the base templates:
-
-**1. Add `dataPath` to `custom` in `pluginConfig.default.json5`:**
-
-```json5
-  custom: {
-    // Directory (relativa alla cartella del plugin) dove il plugin scrive a runtime.
-    // Dichiarata via getWritablePaths(): al boot viene sondata/pre-creata.
-    dataPath: "{{dataPath}}",  // default: "./data"
-  },
-```
-
-**2. Add `getWritablePaths()` to `main.js`** (and export it if the plugin uses the named-export style like `plugins/exampleComplete`):
+Apply this when the plugin reads its own live config or writes data (input #7). It composes with **any** variant. There is nothing to add to the config: the folder is not a setting.
 
 ```javascript
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
+const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 // ... inside module.exports (or as a named function that you export):
 
-  /**
-   * Dichiara le data dir che il plugin deve poter scrivere a runtime.
-   * Il gate di boot (core/storageWritabilityCheck.js) la sonda con una scrittura
-   * effettiva e la pre-crea; se non scrivibile, QUESTO plugin è saltato in modo
-   * graceful (box [STORAGE], il boot prosegue). Risolve il path OFFLINE dal
-   * config, perché il gate gira PRIMA di loadPlugin (e il wizard introspeziona i
-   * plugin senza caricarli): non affidarti a stato impostato in loadPlugin().
-   */
-  getWritablePaths(pluginSys, pathPluginFolder) {
-    const folder = pathPluginFolder || __dirname;
-    let dataPath;
-    try {
-      const custom = loadJson5(path.join(folder, 'pluginConfig.json5')).custom || {};
-      dataPath = custom.dataPath || './data';
-    } catch (_) {
-      return [];
-    }
-    return [{ path: path.resolve(folder, dataPath), purpose: '{{pluginName}} data storage' }];
+  async loadPlugin(pluginSys, pathPluginFolder) {
+    // The live files are in /data/{{pluginName}}/; pathPluginFolder is the code.
+    const dataFolder = getPluginDataFolder(pathPluginFolder);
+    this.config = loadJson5(path.join(dataFolder, 'pluginConfig.json5')).custom || {};
+    this.itemsPath = path.join(dataFolder, 'items.json5');
   },
 ```
 
-**Runtime writes must be fail-soft.** Whenever the plugin actually writes into that dir, use atomic writes (temp + `rename`) wrapped in `try/catch` that logs and skips — never let a write error propagate (it would 500 a request or crash the process). Reference: the `analytics` plugin (`plugins/analytics/lib/fileManager.js` + `getWritablePaths` in its `main.js`).
+A file of data must not have the name of a configuration, and a subfolder must not have the name of another plugin. When the plugin creates a subfolder, it creates it private: `getPluginDataFolder.createPrivate(folder)`.
+
+**Only if the plugin is pointless without writing**, add `getWritablePaths()` to `main.js` (and export it if the plugin uses the named-export style like `plugins/exampleComplete`):
+
+```javascript
+  /**
+   * La cartella senza la quale questo plugin non ha senso che parta. Il gate di boot
+   * (core/storageWritabilityCheck.js) la sonda con una scrittura effettiva e la
+   * pre-crea; se non è scrivibile, QUESTO plugin è saltato (box [STORAGE], il boot
+   * prosegue). Gira PRIMA di loadPlugin, e nel wizard senza caricare il plugin: non
+   * affidarti a stato impostato in loadPlugin().
+   */
+  getWritablePaths(pluginSys, pathPluginFolder) {
+    return [{ path: getPluginDataFolder(pathPluginFolder || __dirname), purpose: '{{pluginName}} data storage' }];
+  },
+```
+
+**Runtime writes must be fail-soft.** Whenever the plugin actually writes there, use atomic writes (temp + `rename`) wrapped in `try/catch` that logs and skips — never let a write error propagate (it would 500 a request or crash the process). Reference: the `analytics` plugin (`plugins/analytics/lib/fileManager.js` + `getWritablePaths` in its `main.js`).
 
 ### Documentation (ital8doc) — README mandatory, EXPLAIN optional
 
@@ -486,7 +489,7 @@ plugins/<name>/migrations/
   steps: [
     {
       from: 1, to: 2,
-      title: "custom.dataPath introdotto",
+      title: "custom.maxItems introdotto",
       automatic: true,
       // MANDATORY even when automatic: say WHY it is safe, not just that it is.
       reason: "Sola aggiunta di una chiave con default sano: il merge additivo basta.",
@@ -502,7 +505,8 @@ Three strategies, derived with no extra fields: `automatic: true` **without**
 case); `automatic: true` **with** `script` → renames, removals, changed values;
 `automatic: false` → a human or an AI follows the `.md`, and the chain resumes via
 `verify()` or `--confirm-manual`. Scripts must be **idempotent** and must respect
-`ctx.dryRun`; prefer `ctx.setJson5Key` over rewriting the whole file with
+`ctx.dryRun`; `ctx.packageDir` is the folder of the **live** files (`/data/<name>/`), not
+the code; prefer `ctx.setJson5Key` over rewriting the whole file with
 `saveJson5`, which loses the live config's comments.
 
 Applied with `npm run cli -- migrate <plugin>`; the boot only *reports* pending
@@ -560,12 +564,12 @@ For the **legacy** model instead, skip the `package.json` and declare the packag
 
 1. Confirm the gathered inputs back to the user as a single summary block (variant, name, output path, files to create). Wait for explicit confirmation before writing.
 2. Verify the output directory does not already exist. If it does: stop, tell the user, do not overwrite.
-3. Create the directory tree and write the files using the Write tool. Order: `pluginDescription.json5`, `pluginConfig.default.json5`, `main.js`, then variant-specific files, then the **documentation** — `README.it.md` + `README.md` stub (always), plus `EXPLAIN.it.md` + `EXPLAIN.md` stub **only** if the plugin has non-trivial internals. If the user chose the self-contained npm model (input #8), also write `package.json` (and keep `nodeModuleDependency` empty). If the user confirmed a writable data directory (input #7), apply the "Writable data directory" add-on (`custom.dataPath` + `getWritablePaths()`). **Do not** create the data directory yourself — the boot gate pre-creates it. **Do not** write a live `pluginConfig.json5` — it is materialized at boot from the `.default`.
+3. Create the directory tree and write the files using the Write tool. Order: `pluginDescription.json5`, `pluginConfig.default.json5`, `main.js`, then variant-specific files, then the **documentation** — `README.it.md` + `README.md` stub (always), plus `EXPLAIN.it.md` + `EXPLAIN.md` stub **only** if the plugin has non-trivial internals. If the user chose the self-contained npm model (input #8), also write `package.json` (and keep `nodeModuleDependency` empty). If the plugin reads its config or writes data (input #7), apply the "Reading the configuration and writing data" add-on. **Do not** create `/data/<name>/` yourself — the boot does. **Do not** write a live `pluginConfig.json5` — it is materialized at boot from the `.default`.
 4. After writing, print a short summary:
    - Files created (relative paths), including the docs (`README.it.md` + stub, and EXPLAIN pair if generated) and `package.json` if self-contained
    - Manual steps the user must take (admin section registration, whitelist entry, moving the folder into `plugins/` if scaffolded standalone, restarting the server; **for the self-contained model: run `npm install` inside the plugin folder** so its `node_modules` is populated, or run root `npm install` / `npm run deps-sync` which reconciles active plugins)
    - Reminder to fill the `README.it.md` TODOs (and EXPLAIN, if generated) — a shipped-but-empty README is out of ital8doc spec
-   - If a writable data directory was declared: note that it is created/verified automatically at boot, and that on a read-only/sandboxed host the plugin will be skipped with a `[STORAGE]` message until the directory is made writable
+   - Where its live files will be: `/data/{{pluginName}}/`, created at boot. If `getWritablePaths()` was added: on a read-only/sandboxed host the plugin will be skipped with a `[STORAGE]` message until that folder is made writable
    - **The config-migration note** (see the "Config migrations" add-on): at the first structural change of any `.default`, bump `schemaVersion` **and** declare the step in `migrations/` — otherwise renames, removals and changed values never reach existing installations
    - URL where the new plugin will be reachable, computed from variant:
      - minimal/admin: `/api/{{pluginName}}/...` (and `/admin/{{sectionId}}/index.ejs` for admin)
@@ -575,8 +579,8 @@ For the **legacy** model instead, skip the `package.json` and declare the packag
 ## Standalone use (outside an ital8cms repo)
 
 If the current directory does not look like an ital8cms project, still scaffold the plugin folder (do not require any specific surrounding structure). Tell the user explicitly that they need to:
-- Copy the generated folder into the `plugins/` directory of their ital8cms installation
-- `active: 1` is already set in `pluginConfig.default.json5`; on restart the server materializes the live `pluginConfig.json5` from it and writes `isInstalled` — no manual file step needed
+- Copy the generated folder into the `plugins/` directory of their ital8cms installation (v4.0.0 or later: before, `core/pluginDataFolder.js` does not exist)
+- `active: 1` is already set in `pluginConfig.default.json5`; on restart the server materializes the live `pluginConfig.json5` from it, in `/data/<name>/`, and writes `isInstalled` — no manual file step needed
 - If the plugin is **self-contained** (has its own `package.json`), run `npm install` inside the plugin folder (or root `npm install` / `npm run deps-sync`) so its `node_modules` is populated before the plugin loads
 
 ## Things to avoid
@@ -590,6 +594,8 @@ If the current directory does not look like an ital8cms project, still scaffold 
 - Don't omit the `access` field from any route — the boot goes on, but that route is not registered: it does not exist, and the only trace is a warning in the boot log.
 - Don't use lowercase HTTP methods or `func` instead of `handler` — same outcome: route not registered, warning in the boot log.
 - Don't scaffold a `migrations/` folder for a brand-new plugin (nothing to migrate from at `schemaVersion: 1`) — but don't stay silent about it either: the summary must tell the user what to do at the first structural change.
-- Don't add `getWritablePaths()` to a plugin that doesn't write its own data to disk (API-only, pure middleware) — it's only for plugins with a runtime data directory.
-- Don't make `getWritablePaths()` depend on state set inside `loadPlugin()` — it runs *before* `loadPlugin` and offline in the wizard; resolve paths from `custom.dataPath` in the config.
-- Don't create the data directory during scaffolding — the boot gate creates/verifies it (and creating it early would mask a non-writable-host problem).
+- Don't write inside `plugins/<name>/`, don't look for live files there, and don't add a setting for the data folder (`dataPath` and the like): there is one place, and the core knows it.
+- Don't open the files of another plugin: use its shared object.
+- Don't add `getWritablePaths()` to a plugin that can work without writing — on a read-only host it would be skipped for nothing.
+- Don't make `getWritablePaths()` depend on state set inside `loadPlugin()` — it runs *before* `loadPlugin` and offline in the wizard.
+- Don't create `/data/<name>/` during scaffolding — the boot creates it, private (and creating it early would mask a non-writable-host problem).

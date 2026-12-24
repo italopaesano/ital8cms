@@ -159,19 +159,17 @@ ctx.set('Content-Type', 'text/css');
 
 ## Configurazione
 
-### pluginConfig.json5
+### pluginConfig.default.json5
 
 ```json
 {
   "active": 1,
-  "isInstalled": 1,
   "weight": 0,
   "dependency": {},
   "nodeModuleDependency": {
     "bootstrap": "^5.3.2",
     "bootstrap-icons": "^1.11.0"
-  },
-  "version": "1.0.0"
+  }
 }
 ```
 
@@ -190,7 +188,7 @@ I file Bootstrap vengono caricati da `node_modules`, che **non deve mai** essere
 
 ### Aggiornamento Versioni
 Per aggiornare Bootstrap o Bootstrap Icons:
-1. Modifica le versioni in `pluginConfig.json5` → `nodeModuleDependency`
+1. Modifica le versioni in `pluginConfig.default.json5` → `nodeModuleDependency` (`npm run deps-sync` le riporta nella copia viva)
 2. Esegui `npm install`
 3. Riavvia il server
 
@@ -220,7 +218,7 @@ I path dei font devono corrispondere alla struttura delle route. Modifiche ai pa
 **Problema:** I file Bootstrap non vengono trovati.
 
 **Soluzioni:**
-1. Verifica che il plugin sia attivo in `pluginConfig.json5`:
+1. Verifica che il plugin sia attivo in `/data/bootstrap/pluginConfig.json5`:
    ```json
    { "active": 1 }
    ```

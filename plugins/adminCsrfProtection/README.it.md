@@ -26,7 +26,7 @@ La colonna **Ambito** (`authenticated` / `authEntryPoint` / `public`) è derivat
 | `GET` | `/api/adminCsrfProtection/status` | `{ enabled, stats }` |
 | `GET` | `/api/adminCsrfProtection/recent` | Blocchi recenti (query `limit`) |
 | `POST` | `/api/adminCsrfProtection/simulate` | CSRF tester → verdetto |
-| `GET` / `POST` | `/api/adminCsrfProtection/config` | Carica / salva il blocco `custom` (salva: valida → backup → `editJson5('custom')` → `reloadConfig`) |
+| `GET` / `POST` | `/api/adminCsrfProtection/config` | Carica / salva il blocco `custom` (salva attraverso il `configStore` di `csrfProtection`: valida → backup → scrittura atomica → `reloadConfig`) |
 | `POST` | `/api/adminCsrfProtection/validate-config` | Valida la config senza salvare |
 | `POST` | `/api/adminCsrfProtection/restart` | `pluginSys.requestRestart` (per abilitare il plugin da spento) |
 
@@ -45,6 +45,5 @@ Dipendenze: `csrfProtection ^1.0.0`, `bootstrap ^1.0.0`, `simpleI18n ^1.0.0`; no
 | File | Scopo |
 |------|-------|
 | `main.js` | Route (status/recent/simulate/config/validate-config/restart), accesso al servizio via shared object |
-| `lib/configFileManager.js` | Scrittura atomica + backup a rotazione |
 | `adminWebSections/csrfManagement/index.ejs` | Vista Dati + CSRF tester |
 | `adminWebSections/csrfManagement/settings.ejs` | Editor JSON5 + JS/CSS |

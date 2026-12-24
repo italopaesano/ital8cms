@@ -81,20 +81,23 @@ block* come ban dell'IP sul resto del sito.
 plugins/rateLimiter/
 ├── main.js                    # Entry point: loadPlugin, getMiddlewareToAdd (L2),
 │                              #   getObjectToShareToOthersPlugin (L1), loadRules, resolvePolicy
-├── pluginConfig.json5         # Policy di default, enforcement, logging, stato, proxy
+├── pluginConfig.default.json5 # Policy di default, enforcement, logging, stato, proxy
 ├── pluginDescription.json5    # Metadata
-├── protectedRoutes.json5      # Regole per "ruleName" (+ pathPattern opzionale per L2)
+├── protectedRoutes.default.json5 # Regole per "ruleName" (+ pathPattern opzionale per L2)
 ├── README.md                  # Guida d'uso rapida
 ├── EXPLAIN.md                 # Questo documento
-├── .gitignore                 # Ignora state/ e logs/ (artefatti runtime)
-├── state/                     # (runtime) activeBlocks.json5 — snapshot dello stato
-├── logs/                      # (runtime) attempts.jsonl + archive/ — audit
 └── lib/
     ├── rateLimitEngine.js     # Motore con escalation (puro, clock iniettabile)
     ├── keyResolver.js         # Estrazione IP/chiave dal contesto Koa
     ├── attemptLog.js          # Audit JSONL + rotazione + retention
     ├── stateStore.js          # Persistenza dello stato attivo (scrittura atomica)
     └── configValidator.js     # Validazione al boot
+
+/data/rateLimiter/             # I file vivi (core/pluginDataFolder.js)
+├── pluginConfig.json5 · protectedRoutes.json5
+├── state/activeBlocks.json5   # Snapshot dello stato
+├── logs/attempts.jsonl        # Audit, con archive/
+└── backups/                   # Una copia a ogni salvataggio dal pannello
 ```
 
 ---
@@ -112,8 +115,7 @@ loadPlugin(pluginSys, pathPluginFolder)
        - resolvePolicy(ruleName)  → merge defaults + override regola
        - onEvent(ev)              → log a console (se enableLogging) + AttemptLog.append
   6. Crea StateStore e init():
-       - crea state/, carica state/activeBlocks.json5 nello engine, avvia il timer di flush,
-         registra gli handler SIGTERM/SIGINT
+       - crea state/, carica state/activeBlocks.json5 nello engine, avvia il timer di flush
   7. Avvia il timer di sweep (rimozione periodica dei blocchi scaduti)
   8. Log di riepilogo della policy attiva
 ```
@@ -297,11 +299,8 @@ Lo stato "caldo" vive in memoria; `stateStore` lo rende **durevole**:
 - **Flush periodico:** ogni `flushIntervalSeconds` (default 30s) scrive su disco
   **solo se `engine.dirty`**. Scrittura **atomica**: scrive su `*.tmp` e poi
   `rename`. Il timer usa `unref()` per non tenere vivo il processo.
-- **Shutdown:** registra handler `SIGTERM`/`SIGINT` che fanno un **flush finale**.
-  `gracefulShutdown` di ital8cms non chiama `process.exit` in modo sincrono
-  (aspetta `server.close`), e Node esegue **tutti** i listener del segnale: il
-  flush sincrono di `stateStore` completa prima dell'uscita → i blocchi
-  sopravvivono al riavvio.
+- **Shutdown:** `shutdownPlugin()` fa un **flush finale**, che il CMS attende prima di
+  uscire → i blocchi sopravvivono al riavvio.
 - `flushIntervalSeconds: 0` → nessun timer (scrittura demandata allo shutdown).
 
 Questo segue lo stesso pattern di `urlRedirect/lib/hitCounter.js`.
@@ -505,9 +504,9 @@ cartella reale del plugin.
 | `tests/unit/keyResolver.test.js` | Risoluzione IP: `ctx.ip`, fallback, `trustProxy` + `X-Forwarded-For` (catena, trim, header assente/vuoto, ignorato se off) |
 | `tests/unit/configValidator.test.js` | Validazione: defaults completi/invalidi, `maxShortBlocks=0` ammesso, regole (name mancante/vuoto/duplicato, override parziali), `validatePolicy` |
 | `tests/unit/attemptLog.test.js` | JSONL: creazione dir, forma del record (`ts` ISO, niente `at`), append multipli, rotazione per dimensione, retention |
-| `tests/unit/stateStore.test.js` | Persistenza: init vuoto, load round-trip, flush atomico solo se dirty, timer (0 = assente), register/remove handler SIGTERM/SIGINT |
+| `tests/unit/stateStore.test.js` | Persistenza: init vuoto, load round-trip, flush atomico solo se dirty, timer (0 = assente), nessun handler proprio su SIGTERM/SIGINT |
 | `tests/integration/pluginIntegration.test.js` | `main.js` end-to-end via sandbox: API guard (L1) + middleware enforcement (L2: globalLongBlock, exemptPaths, IP pulito, pathPattern) |
-| `tests/integration/disabledPlugin.test.js` | `enabled=false` → oggetto condiviso `null` + middleware `[]` |
+| `tests/integration/disabledPlugin.test.js` | `enabled=false` → oggetto condiviso `null` (al solo `adminRateLimiter` il `configStore`, per riaccenderlo) + middleware `[]` |
 
 Esecuzione: `npm run test:plugin --plugin=rateLimiter` (oppure
 `npx jest plugins/rateLimiter`).
@@ -539,6 +538,3 @@ dipendono opzionalmente da `rateLimiter`, non viceversa).
   introspezione già esposta.
 - **Allow/deny list:** esenzioni o ban permanenti per IP/CIDR.
 - **Chiave per-account:** opzionalmente combinare IP + username.
-- **Cleanup centralizzato dei plugin allo shutdown:** oggi ogni plugin registra
-  i propri handler `SIGINT`/`SIGTERM` (qui in `stateStore`); un coordinamento via
-  `pluginSys` sarebbe più robusto (vedi Future Improvements in `CLAUDE.md`).
