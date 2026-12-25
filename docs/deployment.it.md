@@ -29,18 +29,19 @@ collo di bottiglia è quasi sempre il TLS o gli asset statici, non Node), oppure
 più installazioni con **cartelle dati separate**.
 
 **Il lock in pratica.** `ital8cms.lock` nella radice del progetto (git-ignored)
-contiene il PID e la radice. È deliberatamente semplice:
+contiene il PID, la radice e il momento in cui quel processo è partito:
 
 | Situazione | Esito |
 |---|---|
 | nessun lock | si parte |
 | PID nel lock **non più vivo** (crash) | lock orfano → si parte, nessun intervento manuale |
+| PID vivo ma di **un altro programma** (blackout: i numeri si riusano) | lock orfano → si parte |
 | lock con una **radice diversa** | file copiato (succede coi test) → si ignora |
-| PID **vivo** sulla stessa radice | box `[LOCK]` + uscita |
+| il processo che ha scritto il lock è **ancora vivo** | box `[LOCK]` + uscita |
 
-Se un lock resta dopo un `kill -9`, il boot successivo lo riconosce come orfano
-da sé. Rimuoverlo a mano (`rm ital8cms.lock`) serve solo nel caso in cui il PID
-sia stato riusato da un processo diverso.
+Se un lock resta dopo un `kill -9` o un blackout, il boot successivo lo riconosce come
+orfano da sé: non c'è niente da cancellare a mano. Su Linux il confronto è esatto; altrove
+si va per date.
 
 > **La decisione architetturale resta aperta:** lo storage con lock fra processi
 > è lavoro grosso, e dichiarare « single-process per sempre » vincolerebbe il
@@ -85,8 +86,9 @@ node index.js
 # Installa PM2
 npm install -g pm2
 
-# Avvia l'applicazione
-pm2 start index.js --name ital8cms
+# Avvia l'applicazione. Senza --kill-timeout pm2 la uccide dopo 1,6 secondi: bastano a
+# salvare i dati, non a finire una richiesta lunga (il CMS ne chiede al più 10)
+pm2 start index.js --name ital8cms --kill-timeout 15000
 
 # Riavvio automatico al reboot
 pm2 startup

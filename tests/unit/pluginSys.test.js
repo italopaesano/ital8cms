@@ -1577,45 +1577,17 @@ describe('presidio strutturale: i timer della chiusura devono tenere vivo il pro
     }
   });
 
-  test('index.js disarma il forceExit DOPO la chiusura dei plugin, non prima', () => {
-    // ⚠ RILIEVO 1. `clearTimeout(forceExit)` stava nei callback dei server, cioè
-    // PRIMA che l'attesa dei plugin cominciasse: durante quell'attesa non c'era
-    // più alcuna rete di sicurezza, e il commento dichiarava il contrario.
-    const sorgente = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
-
-    // L'invariante: nei due punti in cui si passa alla chiusura dei plugin, il
-    // forceExit non viene cancellato.
-    const righe = sorgente.split('\n').map((r) => r.replace(/\/\/.*$/, ''));
-    righe.forEach((riga, i) => {
-      if (/closePluginsThenFinalize\(normalExitCode\)/.test(riga)) {
-        const precedenti = righe.slice(Math.max(0, i - 3), i).join('\n');
-        if (/clearTimeout\(forceExit\)/.test(precedenti)) {
-          throw new Error(
-            `index.js:${i + 1} — il forceExit viene disarmato PRIMA di passare alla\n`
-            + `chiusura dei plugin, quindi l'attesa resta senza rete di sicurezza.\n`
-            + `A cancellarlo deve essere closePluginsThenFinalize() quando ha finito.`
-          );
-        }
-      }
-    });
-
-    // E la controprova: il clearTimeout deve stare dentro closePluginsThenFinalize.
-    const corpo = sorgente.slice(
-      sorgente.indexOf('const closePluginsThenFinalize'),
-      sorgente.indexOf('const finalize =')
-    );
-    expect(corpo).toMatch(/clearTimeout\(forceExit\)/);
-  });
+  // Che un plugin appeso non trattenga il processo, e che si esca comunque dalla porta
+  // giusta, è provato su un sito vero: tests/integration/stopAndStart.test.js.
 
   test('finalize() di index.js è protetta contro la doppia chiamata', () => {
-    // Il forceExit resta armato durante l'attesa dei plugin: se scatta chiama
-    // finalize(1), e quando poi i plugin finiscono il `finally` la chiamerebbe una
-    // seconda volta. Con process.exit() vince la prima, ma nel RESPAWN un secondo
-    // selfRespawn() avvierebbe DUE processi.
+    // La rete di ultima istanza chiama finalize(1) anche se la chiusura è ancora in
+    // corso, e quella la chiamerebbe una seconda volta. Con process.exit() vince la
+    // prima, ma nel RESPAWN un secondo selfRespawn() avvierebbe DUE processi.
     const sorgente = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
     const corpo = sorgente.slice(
       sorgente.indexOf('const finalize = (exitCode) => {'),
-      sorgente.indexOf('const forceExit = setTimeout(')
+      sorgente.indexOf('process.exit(exitCode);')
     );
     expect(corpo).toMatch(/if \(finalized\) return;/);
     expect(corpo).toMatch(/finalized = true;/);

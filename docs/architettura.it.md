@@ -160,7 +160,7 @@ Tre proprietà del percorso:
 
 ### 3.3 Spegnimento e rete di sicurezza
 
-- `SIGINT`/`SIGTERM` → `gracefulShutdown`: chiude il cliBridge e i server; oltre `shutdownTimeout` (default 10 s) forza l'uscita.
+- `SIGINT`/`SIGTERM` → `gracefulShutdown`: chiude il cliBridge e i server, aspetta le richieste in lavorazione, fa salvare i plugin e lascia a chi sta scaricando il tempo che resta, in tutto `shutdownTimeout` (default 10 s).
 - Un **restart richiesto** (dalla CLI o da un plugin via `pluginSys.requestRestart`) riusa lo stesso percorso, con **self-respawn** o delega al supervisor (PM2, systemd).
 - `processSafetyNet` trasforma `uncaughtException` e `unhandledRejection` in un box diagnostico + chiusura ordinata, invece di uno stack trace grezzo.
 

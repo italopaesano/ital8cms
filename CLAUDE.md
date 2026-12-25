@@ -318,10 +318,11 @@ per conto suo. `pluginSys.shutdownPlugins()` chiama la funzione su ogni plugin
 caricato in **ordine inverso al caricamento** — chi è partito per ultimo si chiude
 per primo, così un plugin si chiude mentre ciò di cui ha bisogno è ancora aperto —
 e ne **attende la promessa**, quindi una chiusura **asincrona** funziona davvero.
-`index.js` la invoca dopo aver chiuso i server HTTP (nessuna richiesta nuova può
-cominciare una scrittura) e **prima** di uscire, anche nel **respawn**. Il limite di
-tempo è `shutdownTimeout`, **complessivo** per tutti i plugin: allo scadere si
-procede, con un avviso che **nomina** chi non ha fatto in tempo. Fail-soft: un
+`index.js` la invoca quando i server HTTP non accettano più nulla e le richieste **in
+lavorazione** sono finite (nessuno può più scrivere), e **prima** di uscire, anche nel
+**respawn**. Uno scaricamento lento non la fa aspettare: ciò che si sta solo spedendo ha
+il tempo che resta dopo. Il limite è `shutdownTimeout`, **uno solo per tutto**: allo
+scadere si procede, con un avviso che **nomina** chi non ha fatto in tempo. Fail-soft: un
 plugin che lancia non ferma gli altri. Copre anche i crash, perché
 `uncaughtException` passa dallo stesso `gracefulShutdown()`.
 

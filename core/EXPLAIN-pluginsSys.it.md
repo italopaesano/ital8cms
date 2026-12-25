@@ -677,11 +677,14 @@ async function shutdownPlugin(pluginSys, pathPluginFolder, { reason }) {
 ```
 
 **Chi la chiama, e quando.** `pluginSys.shutdownPlugins()`, invocata da
-`gracefulShutdown()` di `index.js` **dopo** aver chiuso i server HTTP e **prima**
-di uscire. Dopo i server, perché così nessuna richiesta nuova può cominciare una
-scrittura mentre i plugin salvano — e `server.close()` attende da sé quelle già in
-corso. Vale anche per il **respawn**: l'istanza nuova parte subito dopo, e senza
-l'attesa troverebbe file scritti a metà.
+`gracefulShutdown()` di `index.js` quando i server HTTP non accettano più nulla e le
+richieste **in lavorazione** sono finite, e **prima** di uscire: così nessuna può
+scrivere mentre i plugin salvano. Vale anche per il **respawn**: l'istanza nuova parte
+subito dopo, e senza l'attesa troverebbe file scritti a metà.
+
+Una risposta che si sta solo **spedendo** non conta: la sua pagina ha già fatto tutto.
+Fino alla v4.0.4 si aspettava anche quella, e uno scaricamento lento faceva scadere il
+tempo: il processo usciva senza chiamare questa funzione.
 
 **L'ordine è l'inverso del caricamento.** `#activePlugins` è una `Map`, che
 conserva l'ordine di inserimento, e l'inserimento segue l'ordine risolto da
@@ -690,8 +693,8 @@ Invertirlo significa che un plugin si chiude mentre ciò di cui ha bisogno è an
 aperto: un consumatore di `dbApi` fa la sua ultima scrittura prima che `dbApi`
 chiuda le connessioni.
 
-**Il limite di tempo.** `shutdownTimeout`, **complessivo** per tutti i plugin e non
-per ciascuno: un numero solo per l'intera chiusura. Allo scadere si procede, con un
+**Il limite di tempo.** `shutdownTimeout`, **complessivo**: un numero solo per l'intera
+chiusura, al più metà per le richieste in lavorazione e il resto per i plugin. Allo scadere si procede, con un
 avviso che **nomina** chi non ha fatto in tempo — un plugin appeso non deve
 impedire lo spegnimento, perché un servizio che non risponde al segnale viene
 **ucciso** dal supervisore, cioè proprio l'interruzione brutale che tutto questo

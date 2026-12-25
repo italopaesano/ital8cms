@@ -17,6 +17,7 @@
 
 'use strict';
 
+const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -41,6 +42,12 @@ const scriviLock = (root, dati) =>
 
 const leggiLock = (root) =>
   JSON.parse(fs.readFileSync(path.join(root, LOCK_FILENAME), 'utf8'));
+
+/** Read here on its own, not through the module: field 22 of proc(5). */
+function identityFrom(pid) {
+  const fields = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ');
+  return { bootId: fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(), startTicks: Number(fields[19]) };
+}
 
 beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -85,6 +92,66 @@ describe('acquisizione', () => {
 
     expect(esito).toMatchObject({ acquired: true, reason: 'stale' });
     expect(leggiLock(root).pid).toBe(process.pid);
+  });
+
+  // After a blackout nobody removed the file, and the number in it may belong to anything.
+  // Until v4.0.4 the site did not start again until somebody deleted it by hand.
+  describe('il numero di processo è vivo, ma è di un altro programma', () => {
+    const HERE = identityFrom(process.ppid);
+    const claim = (dati) => {
+      const root = radice();
+      scriviLock(root, { pid: process.ppid, projectRoot: root, startedAt: new Date().toISOString(), ...dati });
+      return acquireSingleProcessLock({ projectRoot: root }).reason;
+    };
+
+    test('scritto in un\'altra accensione della macchina', () => {
+      expect(claim({ bootId: 'un-altra-accensione', startTicks: HERE.startTicks })).toBe('stale');
+    });
+
+    test('stessa accensione, ma quel numero è passato di mano', () => {
+      expect(claim({ bootId: HERE.bootId, startTicks: HERE.startTicks + 1 })).toBe('stale');
+    });
+
+    test('è proprio lui: rifiutato', () => {
+      expect(claim(HERE)).toBe('held');
+    });
+
+    test('un lock di prima della v4.0.5 ha solo la data', () => {
+      const parentStart = Date.now() - os.uptime() * 1000 + HERE.startTicks * 10;
+      expect(claim({ startedAt: new Date(parentStart + 60000).toISOString() })).toBe('held'); // written by it, a minute later
+      expect(claim({ startedAt: new Date(parentStart - 60000).toISOString() })).toBe('stale'); // before it existed
+      expect(claim({ startedAt: '2020-01-01T00:00:00Z' })).toBe('stale'); // before the machine started
+      expect(claim({ startedAt: undefined })).toBe('held'); // nothing to go by: careful
+    });
+
+    test('dove /proc non c\'è si va per date, prudenti', () => {
+      const real = fs.readFileSync;
+      jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...rest) => {
+        if (String(file).startsWith('/proc')) throw new Error('ENOENT');
+        return real(file, ...rest);
+      });
+      expect(claim({ startedAt: '2020-01-01T00:00:00Z' })).toBe('stale');
+      expect(claim({ startedAt: new Date().toISOString() })).toBe('held');
+    });
+  });
+
+  test('due processi veri: il secondo è rifiutato, e dopo un kill -9 passa', async () => {
+    const root = radice();
+    const module = JSON.stringify(path.join(__dirname, '../../../core/singleProcessLock'));
+    const first = spawn(process.execPath, ['-e', `const { acquired } = require(${module}).acquireSingleProcessLock({ projectRoot: ${JSON.stringify(root)} });
+      process.stdout.write(String(acquired)); setInterval(() => {}, 1000);`]);
+    const said = await new Promise((resolve) => { first.stdout.once('data', (data) => resolve(String(data))); });
+    expect(said).toBe('true');
+    expect(leggiLock(root)).toMatchObject({ pid: first.pid, ...identityFrom(first.pid) });
+
+    const esito = acquireSingleProcessLock({ projectRoot: root });
+    expect(esito).toMatchObject({ acquired: false, reason: 'held' });
+    warnAlreadyRunning(esito.heldBy, esito.lockPath);
+    expect(console.error.mock.calls.join('\n')).toContain('singleProcessLock'); // the command of that process
+
+    first.kill('SIGKILL');
+    await new Promise((resolve) => { first.once('close', resolve); });
+    expect(acquireSingleProcessLock({ projectRoot: root }).reason).toBe('stale');
   });
 
   test('un lock con una RADICE diversa è una COPIA: si ignora', () => {
