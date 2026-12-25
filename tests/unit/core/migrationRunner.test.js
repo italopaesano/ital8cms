@@ -370,6 +370,45 @@ module.exports = {
 
     expect(loadJson5(path.join(dir, 'store.json5')).schemaVersion).toBe(5);
   });
+
+  // The step was written for the default of its time; since then that default has gained keys,
+  // with a bump of its own and no step, because the merge at boot is enough. It is not enough
+  // for a file whose version the step has already moved to the end.
+  test('a secondary file also gets the keys its default has gained since', async () => {
+    const dir = makePlugin('p', {
+      liveVersion: 1, defaultVersion: 2,
+      steps: [autoStep(1, 2, { touches: ['store.json5'] })],
+    });
+    fs.writeFileSync(path.join(dir, 'store.default.json5'), `${HEADER}\n{\n  "schemaVersion": 5,\n  "rules": {\n    "a": 1,\n    "b": 2,\n  },\n}\n`, 'utf8');
+    fs.writeFileSync(path.join(dir, 'store.json5'), `${HEADER}\n{\n  "schemaVersion": 1,\n  "rules": {\n    "a": 7, // mine\n  },\n}\n`, 'utf8');
+
+    const { applied } = await migrationRunner.runMigrations(target('p'));
+
+    expect(loadJson5(path.join(dir, 'store.json5'))).toEqual({ schemaVersion: 5, rules: { a: 7, b: 2 } });
+    expect(fs.readFileSync(path.join(dir, 'store.json5'), 'utf8')).toContain('// mine');
+    expect(applied[0].added).toEqual(['store.json5: rules.b']);
+  });
+
+  test('a secondary file that a later step has yet to change is left as it is, version included', async () => {
+    const dir = makePlugin('p', {
+      liveVersion: 1, defaultVersion: 3,
+      steps: [
+        autoStep(1, 2, { touches: ['store.json5'] }),
+        { from: 2, to: 3, title: 'by hand', automatic: false, reason: 'r', doc: 'd.md', touches: ['store.json5'] },
+      ],
+      files: { 'd.md': '# guide\n' },
+    });
+    fs.writeFileSync(path.join(dir, 'store.default.json5'), `${HEADER}\n{\n  "schemaVersion": 5,\n  "renamed": 0,\n}\n`, 'utf8');
+    const live = `${HEADER}\n{\n  "schemaVersion": 1,\n  "toRename": 9,\n}\n`;
+    fs.writeFileSync(path.join(dir, 'store.json5'), live, 'utf8');
+
+    await migrationRunner.runMigrations(target('p'));
+    expect(fs.readFileSync(path.join(dir, 'store.json5'), 'utf8')).toBe(live);
+
+    fs.writeFileSync(path.join(dir, 'store.json5'), live.replace('toRename', 'renamed'), 'utf8');
+    await migrationRunner.runMigrations(target('p'), { confirmManual: true });
+    expect(loadJson5(path.join(dir, 'store.json5'))).toEqual({ schemaVersion: 5, renamed: 9 });
+  });
 });
 
 describe('reportPendingMigrations (rilevamento al boot)', () => {
@@ -388,6 +427,45 @@ describe('reportPendingMigrations (rilevamento al boot)', () => {
     expect(warnSpy.mock.calls[0][0]).toContain('[MIGRATE]');
     // passivo: nulla è stato scritto
     expect(loadJson5(path.join(root, 'plugins/p/pluginConfig.json5')).schemaVersion).toBe(1);
+  });
+
+  test('the box gives the command of every package, not of the first one only', async () => {
+    makePlugin('one', { liveVersion: 1, defaultVersion: 2, steps: [autoStep(1, 2)] });
+    makePlugin('two', { liveVersion: 1, defaultVersion: 2, steps: [autoStep(1, 2)] });
+    // A theme and a configuration of the core: the first needs a flag, the second a bare name.
+    fs.cpSync(makePlugin('three', { liveVersion: 1, defaultVersion: 2, steps: [autoStep(1, 2, { touches: ['themeConfig.json5'] })] }), path.join(root, 'themes/three'), { recursive: true });
+    fs.rmSync(path.join(root, 'plugins/three'), { recursive: true });
+    for (const kind of ['.default', '']) fs.renameSync(path.join(root, `themes/three/pluginConfig${kind}.json5`), path.join(root, `themes/three/themeConfig${kind}.json5`));
+    fs.mkdirSync(path.join(root, 'core/migrations/ital8Config'), { recursive: true });
+    fs.copyFileSync(path.join(root, 'plugins/one/migrations/migrations.json5'), path.join(root, 'core/migrations/ital8Config/migrations.json5'));
+    for (const kind of ['.default', '']) fs.copyFileSync(path.join(root, `plugins/one/pluginConfig${kind}.json5`), path.join(root, `ital8Config${kind}.json5`));
+
+    const { pending } = await migrationRunner.reportPendingMigrations(root);
+    const commands = warnSpy.mock.calls[0][0].match(/npm run cli -- migrate .*/g);
+    expect(commands.map((command) => command.trim())).toEqual([
+      'npm run cli -- migrate one',
+      'npm run cli -- migrate two',
+      'npm run cli -- migrate three --theme',
+      'npm run cli -- migrate ital8Config',
+    ]);
+
+    // And each of them does resolve to its package.
+    const resolved = commands.map((command) => /migrate (\S+)( --theme)?/.exec(command)).map(([, name, theme]) => migrationRunner.resolveTarget(root, name, { theme: Boolean(theme) }).label);
+    expect(resolved).toEqual(pending.map(({ label }) => label));
+  });
+
+  test('the box speaks of manual steps only if there are any', async () => {
+    makePlugin('p', { liveVersion: 1, defaultVersion: 2, steps: [autoStep(1, 2)] });
+    await migrationRunner.reportPendingMigrations(root);
+    expect(warnSpy.mock.calls[0][0]).not.toContain('[manual]');
+
+    makePlugin('q', {
+      liveVersion: 1, defaultVersion: 2,
+      steps: [{ from: 1, to: 2, title: 'by hand', automatic: false, reason: 'r', doc: 'd.md', touches: [] }],
+      files: { 'd.md': '# guide\n' },
+    });
+    await migrationRunner.reportPendingMigrations(root);
+    expect(warnSpy.mock.calls[1][0]).toMatch(/\[manual\] from-v1-to-v2[\s\S]*Gli step \[manual\]/);
   });
 
   test('con autoApply applica gli step automatici', async () => {
