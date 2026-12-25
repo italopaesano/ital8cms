@@ -472,7 +472,9 @@ Quando **non** si vuole che ital8cms tocchi il TLS — più siti sullo stesso ho
 
 ### Nota `app.proxy` (specifica della Strada A)
 
-Dietro un proxy, schema reale e IP del client viaggiano in header `X-Forwarded-*`. ⚠️ **ital8cms (in `index.js`) non imposta `app.proxy = true`**: di default Koa **non** si fida di quegli header → `ctx.protocol` resta `http`, `ctx.secure` è `false`, `ctx.ip` è l'IP del proxy (`127.0.0.1`). Per farli onorare servirebbe `app.proxy = true` (idealmente con whitelist di IP fidati) — **da abilitare solo dietro un proxy fidato**, mai su un'app esposta direttamente (gli header sarebbero falsificabili). Questo problema **non esiste in Strada B**, dove il client reale è visibile nativamente.
+Dietro un proxy, schema reale e IP del client viaggiano in header `X-Forwarded-*`. ⚠️ **ital8cms (in `index.js`) non imposta `app.proxy = true`**: di default Koa **non** si fida di quegli header → `ctx.protocol` resta `http`, `ctx.secure` è `false`, `ctx.ip` è l'IP del proxy (`127.0.0.1`). Impostarlo non sarebbe il rimedio: Koa prende la **prima** voce di `X-Forwarded-For`, quella che può aver scritto il visitatore.
+
+Chi ha bisogno dell'indirizzo vero lo chiede a `core/resolveClientIp.js`, che conta da destra, e lo decide l'amministratore plugin per plugin con `trustProxy`: [`https.it.md`](./https.it.md) → *Dopo aver messo il proxy*. Questo problema **non esiste in Strada B**, dove il client reale è visibile nativamente.
 
 ### NixOS — modulo `ital8cms-proxy.nix`
 
@@ -532,11 +534,11 @@ in {
 }
 ```
 
-In `ital8Config.json5`: `httpPort: 3000`, `https: { "enabled": false }`. Note: niente `CAP_NET_BIND_SERVICE` (solo nginx tocca 80/443); `recommendedProxySettings` imposta gli `X-Forwarded-*` (resta valida la nota su `app.proxy`); con `enableACME` NixOS **ricarica nginx** a ogni rinnovo.
+In `ital8Config.json5`: `httpPort: 3000`, `https: { "enabled": false }`. Note: niente `CAP_NET_BIND_SERVICE` (solo nginx tocca 80/443); `recommendedProxySettings` imposta gli `X-Forwarded-*`, quindi si può accendere `trustProxy` (vedi la nota qui sopra); con `enableACME` NixOS **ricarica nginx** a ogni rinnovo.
 
 ## Limitazioni & sviluppi futuri
 
-- **`app.proxy` non impostato:** rilevante **solo** in Strada A; in Strada B il client reale è già visibile. Possibile evoluzione: esporre `app.proxy` come flag in `ital8Config.json5` (con whitelist di IP fidati), utile a chi sceglie il reverse proxy.
+- **L'indirizzo dei visitatori dietro un proxy** si dichiara plugin per plugin (`trustProxy`): possibile evoluzione, un'unica chiave in `ital8Config.json5`.
 - **HSTS non integrato:** in Strada B va aggiunto via middleware di plugin; un eventuale toggle nativo (header di sicurezza) è una miglioria futura.
 - **Hint generici nei messaggi del core:** i box di `httpsManager` suggeriscono `certbot renew` / `setcap` (Debian-centrici); gli equivalenti NixOS sono qui e nella guida. Allineamento dei messaggi: miglioria futura.
 - **Configurazione via variabili d'ambiente:** vedi la nota in [`deployment.it.md`](./deployment.it.md) (porta/HTTPS da env) — utile per containerizzazione.

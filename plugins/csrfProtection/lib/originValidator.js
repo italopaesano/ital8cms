@@ -60,7 +60,10 @@ function originFromUrl(urlString) {
  */
 function validateOrigin(ctx, opts = {}) {
   const expected = getExpectedOrigin(ctx, opts);
-  const allow = new Set([expected, ...((opts.allowedOrigins) || [])]);
+  // Behind a proxy that ends HTTPS, the browser says « https » and this process only sees
+  // http: with the shipped settings nobody could log in (403). The same host over https is
+  // the same site, better protected. The other way round is not accepted.
+  const allow = new Set([expected, expected.replace(/^http:/, 'https:'), ...((opts.allowedOrigins) || [])]);
 
   const originHeader = ctx.get('origin');
   if (originHeader && originHeader !== 'null') {

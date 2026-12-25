@@ -105,10 +105,16 @@ server {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection 'upgrade';
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
     proxy_cache_bypass $http_upgrade;
   }
 }
 ```
+
+Con un proxy davanti va acceso `trustProxy` in `rateLimiter` e `sentinel`, o per il CMS i
+visitatori hanno tutti lo stesso indirizzo: [`https.it.md`](./https.it.md) → *Dopo aver
+messo il proxy*.
 
 ## Gestire l'istanza in produzione (control plane CLI)
 

@@ -28,7 +28,7 @@ Difende da **Cross-Site Request Forgery** su ogni rotta che modifica stato (POST
 | `tokenHeaderName` | `"X-CSRF-Token"` | Header usato da fetch/XHR |
 | `tokenFieldName` | `"_csrf"` | Campo nascosto usato dai form classici |
 | `metaName` | `"csrf-token"` | Nome del `<meta>` letto dall'interceptor |
-| `trustProxy` | `false` | Legge `X-Forwarded-Host/Proto` (solo dietro proxy fidato) |
+| `trustProxy` | `false` | Legge `X-Forwarded-Host/Proto`. Serve solo se il proxy **cambia** l'`Host`: uno che termina HTTPS e inoltra l'`Host` originale funziona senza |
 | `originCheck.enabled` | `true` | Abilita il layer Origin/Referer |
 | `originCheck.allowedOrigins` | `[]` | Origin aggiuntivi oltre al same-origin |
 | `exemptPaths` | `[]` | Pattern esenti dalla protezione (`core/patternMatcher`), scritti senza `globalPrefix` |

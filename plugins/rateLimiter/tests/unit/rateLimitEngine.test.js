@@ -333,3 +333,29 @@ describe('RateLimitEngine — azioni admin (release / forceBlock)', () => {
     expect(v.retryAfterSeconds).toBe(POLICY.longBlockSeconds);
   });
 });
+
+// Threshold 3. What a whole request does with it: tests/integration/pluginIntegration.test.js.
+describe('RateLimitEngine — tentativi ancora aperti', () => {
+  const hold = (engine, times) => Array.from({ length: times }, () => engine.holdAttempt(IP, RULE));
+
+  test('se ne aprono quanti ne mancano al blocco', () => {
+    const { engine } = makeEngine();
+    engine.recordFailure(IP, RULE);
+    expect(hold(engine, 4).map((end) => end !== null)).toEqual([true, true, false, false]);
+  });
+
+  test('gli errori vecchi, fuori dalla finestra, non tolgono posti', () => {
+    const { engine, advanceSeconds } = makeEngine();
+    engine.recordFailure(IP, RULE);
+    engine.recordFailure(IP, RULE);
+    advanceSeconds(POLICY.findWindowSeconds + 1);
+    expect(hold(engine, 4).map((end) => end !== null)).toEqual([true, true, true, false]);
+  });
+
+  test('finiti tutti, non resta traccia in memoria né su disco', () => {
+    const { engine } = makeEngine();
+    hold(engine, 3).forEach((end) => end());
+    expect(engine.openAttempts.size).toBe(0);
+    expect(engine.serialize()).toEqual({});
+  });
+});

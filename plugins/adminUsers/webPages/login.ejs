@@ -100,7 +100,9 @@ const referrerTo = passData.ctx.headers.referer || `${passData.globalPrefix}/`;
         // Troppi tentativi: comunica il tempo di attesa stimato
         const retryAfter = parseInt(params.get('retryAfter'), 10);
         let wait = 'qualche minuto';
-        if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        if (retryAfter > 0 && retryAfter <= 5) {
+          wait = 'qualche secondo'; // several attempts at once from the same address
+        } else if (Number.isFinite(retryAfter) && retryAfter > 0) {
           const minutes = Math.ceil(retryAfter / 60);
           wait = minutes > 1 ? (minutes + ' minuti') : '1 minuto';
         }

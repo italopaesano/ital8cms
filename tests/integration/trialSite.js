@@ -265,12 +265,13 @@ class TrialClient {
     this.csrf = '';
   }
 
-  async request(method, url, { json, form } = {}) {
+  async request(method, url, { json, form, headers: extra = {} } = {}) {
     const headers = {};
     if (this.cookies.size) headers.cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     if (json !== undefined) headers['content-type'] = 'application/json';
     if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
     if (method !== 'GET' && this.csrf) { headers['x-csrf-token'] = this.csrf; headers.origin = this.base; }
+    Object.assign(headers, extra); // what a proxy adds, for instance
     const body = form ? new URLSearchParams(form).toString() : (json === undefined ? undefined : JSON.stringify(json));
 
     const res = await fetch(this.base + url, { method, headers, body, redirect: 'manual' });

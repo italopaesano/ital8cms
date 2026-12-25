@@ -67,7 +67,7 @@ describe('la chiave IPv6 è la /64, non l\'indirizzo', () => {
   });
 
   test('resolveClientId normalizza anche l\'IP preso da X-Forwarded-For', () => {
-    const ctx = { headers: { 'x-forwarded-for': '2001:db8:1:2:3:4:5:6, 10.0.0.1' }, ip: '10.0.0.1' };
+    const ctx = { headers: { 'x-forwarded-for': '10.0.0.1, 2001:db8:1:2:3:4:5:6' }, ip: '10.0.0.1' };
     expect(resolveClientId(ctx, { trustProxy: true })).toBe('2001:db8:1:2::/64');
   });
 

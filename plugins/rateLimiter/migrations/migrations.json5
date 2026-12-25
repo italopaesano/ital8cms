@@ -28,5 +28,14 @@
       reason:
         "Aggiunge `custom.maxTrackedEntries` (default 10000, cioe' il valore che  prima era una costante nel codice). Il tetto limita quante coppie  `IP|regola` il motore tiene in memoria: serviva a non far crescere la mappa  senza limite sotto un attacco distribuito, ma inchiodato nel codice e'  il valore sbagliato per due installazioni opposte — chi ospita molte regole  su molti indirizzi lo raggiunge in esercizio normale e perde contatori che  gli servono, chi gira su una macchina piccola lo vorrebbe molto piu' basso.  NESSUNO SCRIPT: e' una pura aggiunta, che il merge additivo del boot sa  applicare da se'. Lo step e' dichiarato perche' il runner pretende che la  catena copra l'intero salto di schemaVersion: senza, il boot stampa che la  catena non copre il salto v2 -> v3 e la ignora. L'esito sarebbe corretto  comunque, ma un box che grida al lupo su un aggiornamento sano insegna a  non leggerlo.",
     },
+    {
+      from: 3,
+      to: 4,
+      title: "si dichiara quanti proxy ci sono davanti",
+      automatic: true,
+      touches: ["pluginConfig.json5"],
+      reason:
+        "Aggiunge `custom.trustedProxyCount` (default 1). Con `trustProxy` acceso il visitatore si legge contando da destra in X-Forwarded-For, e chi ha due proxy in fila deve poterlo dire. NESSUNO SCRIPT: e' una pura aggiunta, che il merge additivo del boot sa applicare da se'.",
+    },
   ],
 }

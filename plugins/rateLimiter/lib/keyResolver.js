@@ -4,15 +4,14 @@
  * Estrae un identificatore stabile del client (tipicamente l'IP) dal contesto Koa.
  * Questo identificatore è la prima metà della chiave di rate limit (IP + ruleName).
  *
- * IMPORTANTE (sicurezza): l'header X-Forwarded-For è falsificabile dal client.
- * Va usato SOLO quando ital8cms è dietro un reverse proxy fidato che lo imposta
- * (es. nginx). Per questo la lettura dell'header è dietro il flag `trustProxy`.
+ * L'indirizzo lo dice `core/resolveClientIp.js`, unico punto che legge
+ * X-Forwarded-For: qui si decide solo che cosa farne come chiave.
  */
 
 'use strict';
 
-
 const net = require('net');
+const { resolveClientIp, isLocalAddress } = require('../../../core/resolveClientIp');
 
 /**
  * Riduce un indirizzo IPv6 al suo prefisso /64 (i primi 64 bit).
@@ -78,30 +77,25 @@ function normalizeIpForKey(ip) {
  * Restituisce l'identificatore del client a partire dal contesto Koa.
  *
  * @param {object} ctx - Contesto Koa
- * @param {object} [options]
- * @param {boolean} [options.trustProxy=false] - Se true, legge X-Forwarded-For
+ * @param {object} [options] - `custom` del plugin: `trustProxy`, `trustedProxyCount`
  * @returns {string} - IP del client (o 'unknown' se non determinabile)
  */
 function resolveClientId(ctx, options = {}) {
-  const trustProxy = options.trustProxy === true;
-
-  if (trustProxy && ctx && ctx.headers) {
-    const xff = ctx.headers['x-forwarded-for'];
-    if (typeof xff === 'string' && xff.length > 0) {
-      // X-Forwarded-For: "client, proxy1, proxy2" → il primo è il client originale
-      const first = xff.split(',')[0].trim();
-      if (first) {
-        return normalizeIpForKey(first);
-      }
-    }
-  }
-
-  // Fallback: IP della socket. ctx.ip dipende da app.proxy in Koa; se non
-  // impostato restituisce l'indirizzo remoto reale della connessione.
-  const ip = (ctx && (ctx.ip || (ctx.request && ctx.request.ip))) || '';
-  return normalizeIpForKey(ip || 'unknown');
+  return normalizeIpForKey(resolveClientIp(ctx, options).ip || 'unknown');
 }
 
-module.exports = { resolveClientId,
+/**
+ * May this address belong to every visitor? Seen from the CMS, all those behind a proxy
+ * have the address of the proxy, unless the proxy is declared (`trustProxy`) and says who
+ * they are. Closing the site to such an address closes it to everybody.
+ */
+function isSharedAddress(ctx, options = {}) {
+  const { ip, fromProxy } = resolveClientIp(ctx, options);
+  return !fromProxy && isLocalAddress(ip);
+}
+
+module.exports = {
+  resolveClientId,
+  isSharedAddress,
   normalizeIpForKey,
 };

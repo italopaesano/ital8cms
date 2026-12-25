@@ -225,6 +225,29 @@ server {
 }
 ```
 
+### Dopo aver messo il proxy
+
+Il CMS vede arrivare tutto dall'indirizzo del proxy: va detto a chi deve riconoscere i
+visitatori. Due plugin, stessa chiave:
+
+```json5
+// data/rateLimiter/pluginConfig.json5 e data/sentinel/pluginConfig.json5 → custom
+"trustProxy": true,
+"trustedProxyCount": 1,   // quanti proxy tuoi in fila (2 se davanti a nginx c'è un CDN)
+```
+
+- **Senza**, i visitatori hanno tutti lo stesso indirizzo: chi sbaglia la password più
+  volte ferma l'accesso a tutti per qualche minuto. Il CMS se ne accorge e lo scrive nel
+  log e nel pannello del rate limiter.
+- **Vale solo se il proxy scrive `X-Forwarded-For`**, come nell'esempio qui sopra. Senza
+  quella riga nginx inoltra l'header scritto dal visitatore, che potrebbe spacciarsi per
+  chiunque.
+- **La porta del CMS non deve essere raggiungibile da fuori** (`3000` chiusa nel
+  firewall): chi la raggiunge direttamente scrive l'header che vuole.
+
+`csrfProtection` non ha bisogno di niente, finché il proxy inoltra l'`Host` originale
+(`proxy_set_header Host $host`).
+
 Su **NixOS** la coppia idiomatica è `services.nginx` (con `enableACME = true; forceSSL = true;`) + `security.acme`: ottenimento, redirect 80→443 e rinnovo (con reload di nginx) sono **completamente dichiarativi**. ital8cms resta un servizio systemd su `127.0.0.1:3000` con `https.enabled: false` e **senza** `CAP_NET_BIND_SERVICE`.
 
 > 📖 Teoria completa (certificati, ACME, rinnovo periodico) e il modulo NixOS `ital8cms-proxy.nix` con le note su header `X-Forwarded-*` e `app.proxy`: [`EXPLAIN-https.it.md`](./EXPLAIN-https.it.md).

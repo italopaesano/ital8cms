@@ -29,8 +29,8 @@
 
   <div class="alert alert-info py-2 small">
     <%= __({
-      it: 'Modifiche a defaults ed enforcement si applicano a caldo (reloadConfig). Parametri infrastrutturali (trustProxy, state.flushIntervalSeconds, log.*, sweepIntervalSeconds) richiedono il riavvio: usa "Salva e riavvia" (i blocchi attivi persistono).',
-      en: 'Changes to defaults and enforcement apply hot (reloadConfig). Infrastructural params (trustProxy, state.flushIntervalSeconds, log.*, sweepIntervalSeconds) require a restart: use "Save & restart" (active blocks persist).'
+      it: 'Modifiche a trustProxy, defaults ed enforcement si applicano a caldo (reloadConfig). Parametri infrastrutturali (state.flushIntervalSeconds, log.*, sweepIntervalSeconds) richiedono il riavvio: usa "Salva e riavvia" (i blocchi attivi persistono).',
+      en: 'Changes to trustProxy, defaults and enforcement apply hot (reloadConfig). Infrastructural params (state.flushIntervalSeconds, log.*, sweepIntervalSeconds) require a restart: use "Save & restart" (active blocks persist).'
     }, passData.ctx) %>
   </div>
 
@@ -41,7 +41,7 @@
   <div class="card">
     <div class="card-header small fw-semibold"><%= __({it: 'Riferimento campi', en: 'Field reference'}, passData.ctx) %></div>
     <div class="card-body small text-muted">
-      <code>enabled, trustProxy ⟳, defaults{findWindowSeconds, maxFailures, shortBlockSeconds, maxShortBlocks, longBlockSeconds, escalationResetSeconds}, state{flushIntervalSeconds ⟳}, log{enabled ⟳, rotateWhenBytes ⟳, retentionDays ⟳}, response{status, retryAfterHeader}, enforcement{enabled, globalLongBlock, status, redirectTo, exemptPaths}, sweepIntervalSeconds ⟳, enableLogging, strictValidation</code>
+      <code>enabled, trustProxy, trustedProxyCount, defaults{findWindowSeconds, maxFailures, shortBlockSeconds, maxShortBlocks, longBlockSeconds, escalationResetSeconds}, state{flushIntervalSeconds ⟳}, log{enabled ⟳, rotateWhenBytes ⟳, retentionDays ⟳}, response{status, retryAfterHeader}, enforcement{enabled, globalLongBlock, status, redirectTo, exemptPaths}, sweepIntervalSeconds ⟳, enableLogging, strictValidation</code>
       <p class="mb-0 mt-1">⟳ = <%= __({it: 'richiede il riavvio', en: 'requires restart'}, passData.ctx) %></p>
     </div>
   </div>

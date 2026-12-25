@@ -10,6 +10,8 @@
 
 'use strict';
 
+const { EventEmitter } = require('events');
+const logger = require('../../../../core/logger');
 const {
   createPluginSandbox,
   createPluginSysMock,
@@ -150,13 +152,130 @@ describe('Livello 1 — oggetto condiviso (guard)', () => {
   });
 });
 
+/** Like ctxWith, with a response that can end: what the server gives for a real request. */
+function requestFrom(ip, { path = '/', headers = {} } = {}) {
+  const ctx = ctxWith(ip, path);
+  ctx.headers = headers;
+  ctx.res = new EventEmitter();
+  return ctx;
+}
+
+describe('tentativi mandati tutti insieme', () => {
+  // Threshold 2. Verifying a password takes time: these are the requests that arrive
+  // before the first outcome is known.
+  test('ne passano quanti ne ammette il limite, gli altri aspettano', () => {
+    const together = Array.from({ length: 20 }, () => requestFrom('198.51.100.20'));
+    const verdicts = together.map((ctx) => shared.checkCtx(ctx, 'adminLogin'));
+    expect(verdicts.filter((v) => !v.blocked)).toHaveLength(2);
+    expect(verdicts[2]).toEqual({ blocked: true, tier: 'none', retryAfterSeconds: 1 });
+
+    // The two that went through are wrong: now the block is the ordinary one.
+    shared.recordFailureCtx(together[0], 'adminLogin');
+    expect(shared.recordFailureCtx(together[1], 'adminLogin')).toMatchObject({ blocked: true, tier: 'short' });
+    expect(shared.checkCtx(requestFrom('198.51.100.20'), 'adminLogin')).toMatchObject({ blocked: true, tier: 'short' });
+  });
+
+  test('gli errori già registrati contano insieme ai tentativi aperti', () => {
+    const ip = '198.51.100.21';
+    shared.recordFailureCtx(requestFrom(ip), 'adminLogin');
+    expect([1, 2].map(() => shared.checkCtx(requestFrom(ip), 'adminLogin').blocked)).toEqual([false, true]);
+  });
+
+  test('chi entra lascia il posto agli altri', () => {
+    const ip = '198.51.100.22';
+    const [first, second] = [requestFrom(ip), requestFrom(ip)];
+    shared.checkCtx(first, 'adminLogin');
+    shared.checkCtx(second, 'adminLogin');
+    expect(shared.checkCtx(requestFrom(ip), 'adminLogin').blocked).toBe(true);
+    shared.recordSuccessCtx(first, 'adminLogin');
+    expect(shared.checkCtx(requestFrom(ip), 'adminLogin').blocked).toBe(false);
+  });
+
+  test('un tentativo senza esito finisce con la sua risposta: nessuno resta fuori per sempre', () => {
+    const ip = '198.51.100.23';
+    const lost = [requestFrom(ip), requestFrom(ip)];
+    lost.forEach((ctx) => shared.checkCtx(ctx, 'adminLogin'));
+    expect(shared.checkCtx(requestFrom(ip), 'adminLogin').blocked).toBe(true);
+    lost.forEach((ctx) => ctx.res.emit('close'));
+    expect(shared.checkCtx(requestFrom(ip), 'adminLogin').blocked).toBe(false);
+  });
+
+  test('chiesto due volte dalla stessa richiesta è un tentativo solo, e finisce una volta sola', () => {
+    const ip = '198.51.100.24';
+    const [asksTwice, other] = [requestFrom(ip), requestFrom(ip)];
+    shared.checkCtx(asksTwice, 'adminLogin');
+    expect(shared.checkCtx(asksTwice, 'adminLogin').blocked).toBe(false);
+    shared.checkCtx(other, 'adminLogin');
+    shared.recordSuccessCtx(asksTwice, 'adminLogin');
+    asksTwice.res.emit('close');
+    // One place is free, not two.
+    expect([1, 2].map(() => shared.checkCtx(requestFrom(ip), 'adminLogin').blocked)).toEqual([false, true]);
+  });
+
+  test('regole diverse e indirizzi diversi non si contano insieme', () => {
+    const ip = '198.51.100.25';
+    [1, 2].forEach(() => shared.checkCtx(requestFrom(ip), 'adminLogin'));
+    expect(shared.checkCtx(requestFrom(ip), 'downloads').blocked).toBe(false);
+    expect(shared.checkCtx(requestFrom('198.51.100.26'), 'adminLogin').blocked).toBe(false);
+  });
+
+  test('guardCtx fa lo stesso, e lo dice con 429', () => {
+    const ip = '198.51.100.27';
+    [1, 2].forEach(() => expect(shared.guardCtx(requestFrom(ip), 'adminLogin')).toBe(false));
+    const ctx = requestFrom(ip);
+    expect(shared.guardCtx(ctx, 'adminLogin')).toBe(true);
+    expect([ctx.status, ctx._setHeaders['Retry-After']]).toEqual([429, '1']);
+  });
+});
+
+describe('un indirizzo che può essere di tutti i visitatori', () => {
+  const PROXIED = { headers: { 'x-forwarded-for': '203.0.113.5' } };
+
+  test.each([['proxy sulla stessa macchina', '127.0.0.1'], ['rete di un container', '172.17.0.1'], ['loopback IPv6', '::1']])('%s: mai il blocco lungo, mai il sito chiuso', async (_nome, ip) => {
+    // `instaBan` goes straight to the long block for anybody else.
+    expect(shared.recordFailureCtx(requestFrom(ip), 'instaBan')).toMatchObject({ blocked: true, tier: 'short' });
+    shared.banClient(ip, 'instaBan', { seconds: 3600 }); // not even by hand
+    const { next } = await runMiddleware(middleware, requestFrom(ip, { path: '/qualche-pagina' }));
+    expect(next).toHaveBeenCalled();
+    shared.releaseAllForClient(ip);
+  });
+
+  test('neanche dalle API che ricevono solo un indirizzo (sentinel)', () => {
+    expect(shared.recordFailure('127.0.0.1', 'instaBan').tier).toBe('short');
+    expect(shared.recordFailure('198.51.100.30', 'instaBan').tier).toBe('long');
+    shared.releaseAllForClient('127.0.0.1');
+  });
+
+  test('la password resta protetta: il blocco breve scatta', () => {
+    const verdicts = [1, 2].map(() => shared.recordFailureCtx(requestFrom('127.0.0.1'), 'adminLogin'));
+    expect(verdicts[1]).toMatchObject({ blocked: true, tier: 'short' });
+    shared.releaseAllForClient('127.0.0.1');
+  });
+
+  test('il proxy non dichiarato si dice, una volta sola, nel log e nelle statistiche', async () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    plugin.getObjectToShareToOthersPlugin('adminRateLimiter').reloadConfig(); // whatever was noticed before
+    warn.mockClear();
+    await runMiddleware(middleware, requestFrom('127.0.0.1'));
+    await runMiddleware(middleware, requestFrom('198.51.100.31', PROXIED)); // a visitor may write the header: no proxy here
+    expect(warn).not.toHaveBeenCalled();
+    expect(shared.getStats().sharedByProxy).toBe(false);
+    await runMiddleware(middleware, requestFrom('127.0.0.1', PROXIED));
+    await runMiddleware(middleware, requestFrom('127.0.0.1', PROXIED));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][1]).toContain('trustProxy');
+    expect(shared.getStats().sharedByProxy).toBe(true);
+    warn.mockRestore();
+  });
+});
+
 describe('Livello 2 — middleware di enforcement', () => {
   test('getMiddlewareToAdd restituisce un middleware', () => {
     expect(typeof middleware).toBe('function');
   });
 
   test('globalLongBlock: IP con long block negato su pagina fall-through', async () => {
-    const ip = '10.0.0.1';
+    const ip = '198.51.100.1';
     shared.recordFailureCtx(ctxWith(ip), 'instaBan'); // 1 fallimento → long block immediato
 
     const ctx = ctxWith(ip, '/qualche-pagina');

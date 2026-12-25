@@ -109,6 +109,7 @@
     disabledBanner.classList.add('d-none');
 
     const s = data.stats || {};
+    el('proxyBanner').classList.toggle('d-none', !s.sharedByProxy);
     const badge = el('statusBadge');
     if (s.enforcementEnabled) {
       badge.className = 'badge bg-success align-middle ms-2';
