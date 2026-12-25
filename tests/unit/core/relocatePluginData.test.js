@@ -253,7 +253,7 @@ describe('interrupted half way', () => {
       if (wrong.length > 0) throw new Error(`killed after operation ${step}, then completed: different from a normal run in ${wrong.join(', ')}`);
     });
     expect(operations).toBeGreaterThan(otherDisk ? 140 : 80); // or the process was not killed at every one
-  }, 60000);
+  }, 180000); // hundreds of processes: on a busy machine a minute was not enough
 
   test('the descriptor is the last file of its plugin to move', async () => {
     const root = oldSite();

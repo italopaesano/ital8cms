@@ -1,17 +1,21 @@
 // @ts-check
 /**
- * The pages of users and roles, used by a real browser with the texts people really write:
- * « l'area "riservata" », d'angelo@example.com.
+ * Everything in the browser that writes the accounts, one test after the other: the file is
+ * one, some tests write it by hand from a process of their own, and side by side they now
+ * and then undid each other's work.
  *
- * Until v4.0.4 those pages showed `l&#39;area`, and saving a form that nobody had touched
- * wrote it in the file, one `&amp;` more every time. And « Elimina » led to a page saying
- * that the function was not there yet.
+ * The pages of users and roles are used with the texts people really write: « l'area
+ * "riservata" », d'angelo@example.com. Until v4.0.4 they showed `l&#39;area`, and saving a
+ * form that nobody had touched wrote it in the file, one `&amp;` more every time. And
+ * « Elimina » led to a page saying that the function was not there yet.
  */
 const fs = require('fs');
 const path = require('path');
 const JSON5 = require('json5');
 const { test, expect } = require('@playwright/test');
 const { TEST_USERS, TEST_PASSWORD, URLS } = require('./testConstants');
+const { postWithCsrf } = require('./csrfHelper');
+const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
 
 const DATA = getPluginDataFolder(path.join(__dirname, '../../plugins/adminUsers'));
@@ -19,25 +23,74 @@ const ROLES_FILE = path.join(DATA, 'userRole.json5');
 const read = (file) => JSON5.parse(fs.readFileSync(path.join(DATA, file), 'utf8'));
 const roleNamed = (name) => Object.values(read('userRole.json5').roles).find((role) => role.name === name);
 
+test.describe.configure({ mode: 'default' }); // in order, although the configuration says side by side
+
+async function loginAs(page, { username }) {
+  await page.goto(URLS.loginPage);
+  await page.fill('input[name="username"]', username);
+  await page.fill('input[name="password"]', TEST_PASSWORD);
+  await page.click('button[type="submit"]');
+  await expect.poll(async () => (await (await page.request.get(URLS.loggedApi)).json()).authenticated).toBe(true);
+}
+
+// ========================================================================
+// Open sessions follow the account
+// ========================================================================
+test.describe('Open sessions follow the account', () => {
+  const ACCOUNTS = path.join(DATA, 'userAccount.json5');
+  const USER = { username: '__testRevoked', email: 'revoked@test.ital8cms.dev' };
+  const status = async (page, url) => (await page.request.get(url, { maxRedirects: 0 })).status();
+
+  test('role changes apply at once, a new password logs out', async ({ page, browser, baseURL }) => {
+    await loginAs(page, TEST_USERS.root);
+    const asRoot = (data) => postWithCsrf(page, '/api/adminUsers/usertUser', { data: { ...USER, password: TEST_PASSWORD, ...data } });
+    expect(await (await asRoot({ roleIds: [1], isNewUser: true })).json()).toHaveProperty('success');
+
+    const other = await (await browser.newContext({ baseURL })).newPage();
+    await loginAs(other, USER);
+    expect(await status(other, '/api/adminUsers/userList')).toBe(200);
+
+    // Only the role, by hand: still logged in, without the old powers
+    await updateJson5Serialized(ACCOUNTS, (fresh) => { fresh.users[USER.username].roleIds = [3]; return fresh; });
+    expect(await status(other, '/api/adminUsers/userList')).toBe(403);
+    expect(await status(other, '/api/adminUsers/getCurrentUser')).toBe(200);
+
+    // From the panel the password is written too: logged out
+    await asRoot({ roleIds: [1], isNewUser: false });
+    expect(await status(other, '/api/adminUsers/getCurrentUser')).toBe(401);
+    expect(await status(page, '/api/adminUsers/userList')).toBe(200);
+    await other.context().close();
+  });
+
+  test('changing your own password keeps this session and closes the others', async ({ browser, baseURL }) => {
+    const [here, there] = await Promise.all([1, 2].map(async () => (await browser.newContext({ baseURL })).newPage()));
+    await updateJson5Serialized(ACCOUNTS, (fresh) => {
+      fresh.users.__testOwnPassword = { ...fresh.users[TEST_USERS.editor.username], email: 'own@test.ital8cms.dev' };
+      return fresh;
+    });
+    for (const p of [here, there]) await loginAs(p, { username: '__testOwnPassword' });
+
+    const response = await postWithCsrf(here, '/api/adminUsers/updateUserProfile', {
+      data: { currentPassword: TEST_PASSWORD, newPassword: 'AnotherPass-456' }
+    });
+    expect(await response.json()).toHaveProperty('success');
+    expect(await status(here, '/api/adminUsers/getCurrentUser')).toBe(200);
+    expect(await status(there, '/api/adminUsers/getCurrentUser')).toBe(401);
+    await Promise.all([here, there].map((p) => p.context().close()));
+  });
+});
+
 const TEXT = 'Chi cura l\'area "riservata" & <b>nient\'altro</b> &amp; basta';
 const USER = { username: 'e2eDangelo', email: 'd\'angelo+"x"&co@example.com' };
 
-test.describe.configure({ mode: 'serial' });
-
 test.describe('users and roles, with the texts people write', () => {
+  test.describe.configure({ mode: 'serial' });
+
   /** @type {import('@playwright/test').Page} */
   let page;
   /** @type {string[]} what the pages said in their dialogs */
   const said = [];
   let rolesBefore;
-
-  async function loginAs(target, user) {
-    await target.goto(URLS.loginPage);
-    await target.fill('input[name="username"]', user.username);
-    await target.fill('input[name="password"]', TEST_PASSWORD);
-    await target.click('button[type="submit"]');
-    await expect.poll(async () => (await (await target.request.get(URLS.loggedApi)).json()).authenticated).toBe(true);
-  }
 
   test.beforeAll(async ({ browser }) => {
     rolesBefore = fs.readFileSync(ROLES_FILE);

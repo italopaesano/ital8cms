@@ -1,8 +1,5 @@
 // @ts-check
-const path = require('path');
 const { test, expect } = require('@playwright/test');
-const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
-const getPluginDataFolder = require('../../core/pluginDataFolder');
 const { TEST_PASSWORD, TEST_USERS, URLS } = require('./testConstants');
 const { postWithCsrf } = require('./csrfHelper');
 
@@ -294,52 +291,5 @@ test.describe('Role separation: root vs admin', () => {
       data: { username: '__testEscalation', email: 'esc@test.ital8cms.dev', password: TEST_PASSWORD, roleIds: [0], isNewUser: true }
     });
     expect((await response.json()).error).toContain('root');
-  });
-});
-
-// ========================================================================
-// Open sessions follow the account
-// ========================================================================
-test.describe('Open sessions follow the account', () => {
-  const ACCOUNTS = path.join(getPluginDataFolder(path.join(__dirname, '../../plugins/adminUsers')), 'userAccount.json5');
-  const USER = { username: '__testRevoked', email: 'revoked@test.ital8cms.dev' };
-  const status = async (page, url) => (await page.request.get(url, { maxRedirects: 0 })).status();
-
-  test('role changes apply at once, a new password logs out', async ({ page, browser, baseURL }) => {
-    await loginAs(page, TEST_USERS.root.username, TEST_PASSWORD);
-    const asRoot = (data) => postWithCsrf(page, '/api/adminUsers/usertUser', { data: { ...USER, password: TEST_PASSWORD, ...data } });
-    expect(await (await asRoot({ roleIds: [1], isNewUser: true })).json()).toHaveProperty('success');
-
-    const other = await (await browser.newContext({ baseURL })).newPage();
-    await loginAs(other, USER.username, TEST_PASSWORD);
-    expect(await status(other, '/api/adminUsers/userList')).toBe(200);
-
-    // Only the role, by hand: still logged in, without the old powers
-    await updateJson5Serialized(ACCOUNTS, (fresh) => { fresh.users[USER.username].roleIds = [3]; return fresh; });
-    expect(await status(other, '/api/adminUsers/userList')).toBe(403);
-    expect(await status(other, '/api/adminUsers/getCurrentUser')).toBe(200);
-
-    // From the panel the password is written too: logged out
-    await asRoot({ roleIds: [1], isNewUser: false });
-    expect(await status(other, '/api/adminUsers/getCurrentUser')).toBe(401);
-    expect(await status(page, '/api/adminUsers/userList')).toBe(200);
-    await other.context().close();
-  });
-
-  test('changing your own password keeps this session and closes the others', async ({ browser, baseURL }) => {
-    const [here, there] = await Promise.all([1, 2].map(async () => (await browser.newContext({ baseURL })).newPage()));
-    await updateJson5Serialized(ACCOUNTS, (fresh) => {
-      fresh.users.__testOwnPassword = { ...fresh.users[TEST_USERS.editor.username], email: 'own@test.ital8cms.dev' };
-      return fresh;
-    });
-    for (const p of [here, there]) await loginAs(p, '__testOwnPassword', TEST_PASSWORD);
-
-    const response = await postWithCsrf(here, '/api/adminUsers/updateUserProfile', {
-      data: { currentPassword: TEST_PASSWORD, newPassword: 'AnotherPass-456' }
-    });
-    expect(await response.json()).toHaveProperty('success');
-    expect(await status(here, '/api/adminUsers/getCurrentUser')).toBe(200);
-    expect(await status(there, '/api/adminUsers/getCurrentUser')).toBe(401);
-    await Promise.all([here, there].map((p) => p.context().close()));
   });
 });
