@@ -14,6 +14,11 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.4 (2026-12-25): **`koa-classic-server` 5.3.4** - Tre correzioni nel modulo che serve i file del sito. La `0.0.1-beta.13` è uscita con la 5.3.3.
+  - **Una pipa, un socket o un dispositivo sotto `/www` bloccava il sito:** dopo poche richieste a quell'indirizzo non rispondeva più nessuna pagina. Ora riceve 404.
+  - **Un file che cresce mentre lo si scarica**, per esempio un log, arrivava più lungo di quanto dichiarato, e i byte in più finivano nella risposta successiva. Ora ne arrivano quanti dichiarati.
+  - **L'elenco di una cartella aperta con due barre** (`//cartella/`) aveva link verso un altro sito. Qui quell'indirizzo riceveva già 400, a meno di aver spento `rejectNonCanonicalPaths`.
+
 - v4.0.3 (2026-12-25): **Versione `0.0.1-beta.13`** - È il numero con cui si pubblica tutto ciò che è elencato da qui fino alla v3.67.0. L'ultima pubblicata era la `0.0.1-beta.12`, del 13 dicembre.
   - **⚠️ Prima di aggiornare** serve Node 24.15 o successivo. Chi aveva installato con Node 22 può vedersi rifiutare `npm run update` per « modifiche locali » a `package-lock.json`: le ha fatte npm, e si tolgono con `git checkout HEAD -- '*package-lock.json'`.
   - **⚠️ Chi è alla beta.7** ha la home fra i file del progetto: va messa da parte prima di aggiornare e rimessa dopo. Il `git reset --hard` proposto dalle note della beta.11 la cancella, e il ri-clone che chiedevano non serve: `npm run update` basta, dalla beta.3 in poi. → [`docs/self-update.it.md`](./docs/self-update.it.md)
