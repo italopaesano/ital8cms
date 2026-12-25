@@ -14,6 +14,12 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.3 (2026-12-25): **Versione `0.0.1-beta.13`** - È il numero con cui si pubblica tutto ciò che è elencato da qui fino alla v3.67.0. L'ultima pubblicata era la `0.0.1-beta.12`, del 13 dicembre.
+  - **⚠️ Prima di aggiornare** serve Node 24.15 o successivo. Chi aveva installato con Node 22 può vedersi rifiutare `npm run update` per « modifiche locali » a `package-lock.json`: le ha fatte npm, e si tolgono con `git checkout HEAD -- package-lock.json plugins/adminMedia/package-lock.json`.
+  - **`dbApi` acceso dopo l'aggiornamento non partiva**, e dal secondo avvio nessun avviso diceva perché: alla sua catena di migrazioni mancava il primo passo, quindi veniva scartata intera. Ora il box `[MIGRATE]` indica il comando: `npm run cli -- migrate dbApi`. Chi non usa un database può ignorarlo.
+  - **Provato:** una beta.12 installata, usata e aggiornata con il suo `npm run update`, poi riportata indietro e di nuovo avanti; e l'avvio con le configurazioni di tutte le versioni pubblicate da `beta-1` in poi.
+  - **Test:** `migrationChainCensus.test.js` pretende che ogni pacchetto dichiari tutti i passi della sua catena.
+
 - v4.0.2 (2026-12-24): **Un plugin installato dal pannello non eseguiva mai la propria installazione** - Correzioni nate dalla revisione della v4.0.0.
   - **⚠️ Se hai installato plugin dal pannello prima di questa versione:** la loro `installPlugin()` non è mai girata, e le tabelle o i file che crea possono mancare. Basta togliere la riga `"isInstalled": 1` da `/data/<plugin>/pluginConfig.json5` e riavviare. Da ora lo fa il boot, insieme alle dipendenze npm del plugin; e chi si reinstalla sui dati di una versione vecchia passa anche da `upgradePlugin()`.
   - **⚠️ Comandi da terminale:** `uninstall`, `purge`, `reset` e `migrate` lanciati da uno script senza `--yes` uscivano con codice 0 **senza aver fatto nulla**. Ora il codice è 1, anche rispondendo di no, e con `--json` senza `--yes` rispondono con un errore.

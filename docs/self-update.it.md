@@ -66,10 +66,22 @@ si arresta e ti chiede di fermarlo a mano —
 fine lavoro riavvii con lo stesso supervisor. Solo lo scenario **self-managed**
 (bare `node index.js`) viene fermato/riavviato automaticamente (v1).
 
+### « Ci sono modifiche locali a file TRACCIATI »
+
+L'aggiornamento si ferma se un file del progetto è stato cambiato, perché lo
+sovrascriverebbe. Se l'elenco contiene **solo** dei `package-lock.json` la modifica non è
+tua: li riscrive l'npm di Node 22 a ogni `npm install`. Passa a Node 24.15 o successivo,
+rimettili com'erano e rilancia:
+
+```bash
+git checkout HEAD -- package-lock.json plugins/adminMedia/package-lock.json
+npm run update
+```
+
 ### Il primo avvio dopo il passaggio a `/data`
 
-Fino alla v3 ogni plugin teneva i suoi file — configurazioni, account, log — nella propria
-cartella, mescolati al codice. Dalla v4 stanno in **`/data/<plugin>/`**, e
+Fino alla `0.0.1-beta.12` ogni plugin teneva i suoi file — configurazioni, account, log —
+nella propria cartella, mescolati al codice. Dalla `0.0.1-beta.13` stanno in **`/data/<plugin>/`**, e
 un'installazione che si aggiorna li sposta **da sola al primo avvio**. Non c'è nulla da
 lanciare: `npm run update`, riavvio, e nel log compare il box `[RELOCATE]` con il numero di
 file spostati.
