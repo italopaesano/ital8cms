@@ -127,12 +127,14 @@ A session is a signed cookie that lives up to 24 hours. It carries a copy of the
 | Function | Called by | What it does |
 |---|---|---|
 | `openSession(ctx, username)` | login, changes to one's own account | writes user, roles and a fingerprint of the password hash. Returns `false` if the account does not exist |
-| `revalidateSession(ctx)` | the core, right after the session is read | refreshes roles and email; logs out if the account is gone, the password changed, or the fingerprint is missing |
+| `closeSession(ctx)` | logout, change of one's own username | empties the session and writes its id in `closedSessions.json5`: the copies of the cookie stop working too. The other devices of the same user stay logged in |
+| `revalidateSession(ctx)` | the core, right after the session is read | refreshes roles and email; logs out if the account is gone, the password changed, the fingerprint is missing, or the session was closed by a logout |
 
 - The file is read again only when it changes. For whoever is not logged in there is no cost at all.
 - If a hand edit leaves the file unreadable, the last good copy stays in use and the log says so once.
 - Saving a user from the panel always writes the password, so it always logs that user out. Whoever saves their own account stays logged in; their other sessions close.
-- Both functions are shared with other plugins. A plugin that logs users in must use `openSession`: a session written by hand is closed at the next request.
+- The functions are shared with other plugins. A plugin that logs users in must use `openSession`: a session written by hand is closed at the next request. To log them out it must use `closeSession`: `ctx.session = null` alone leaves every copy of the cookie valid until it expires.
+- `closedSessions.json5` stays short: an entry goes away when the cookies of that session have expired anyway. Deleting the file reopens the sessions closed in the last 24 hours. Sessions opened before v4.0.5 have no id: they can only be closed by deleting the cookie, for 24 hours after the update.
 
 ---
 
@@ -164,7 +166,8 @@ plugins/adminUsers/
 /data/adminUsers/              # The live files, readable only by the user running the CMS
 ├── pluginConfig.json5
 ├── userAccount.json5          # User data storage
-└── userRole.json5             # Role definitions
+├── userRole.json5             # Role definitions
+└── closedSessions.json5       # Sessions ended by a logout, until they would have expired
 ```
 
 No other plugin opens these files: roles are given by `getRoles()` of the shared object, and `needsLogin(page)` says whether a page is in a folder of `loggedReservedPrefix`.

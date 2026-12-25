@@ -807,7 +807,7 @@ await updateJson5Serialized(userAccountPath, (fresh) => {
 
 **Flusso di logout:**
 1. L'utente accede a `/api/adminUsers/logout` (POST)
-2. Sessione distrutta: `ctx.session = null`
+2. Sessione chiusa con `closeSession(ctx)`: il cookie è cancellato, e le sue copie non valgono più (`ctx.session = null` da solo svuoterebbe questo browser e basta)
 
 **A ogni richiesta la sessione segue l'account** (`revalidateSession`, installata dal core
 prima dei gate e del router): ruoli ed email sono riletti da `userAccount.json5`, che si

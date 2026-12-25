@@ -6,6 +6,7 @@ const path = require('path');
 const loadJson5 = require('../../../core/loadJson5');
 const getPluginDataFolder = require('../../../core/pluginDataFolder');
 const { isAuthenticated } = require('../../../core/isAuthenticated');
+const closedSessions = require('./closedSessions');
 const bcrypt = require('bcryptjs');// serve per calcolare l' hash della passord
 
 const userAccountPath = path.join(getPluginDataFolder(path.join(__dirname, '..')), 'userAccount.json5');
@@ -117,12 +118,29 @@ async function openSession(ctx, username) {
     ctx.session.authenticated = true;
     ctx.session.user = toSessionUser(username, account);
     ctx.session.credentials = credentialsFingerprint(account);
+    // What a logout closes. A second login from the same browser keeps it, so that the
+    // logout closes the copies of the first cookie too.
+    ctx.session.id ||= crypto.randomBytes(16).toString('base64url');
     return true;
+}
+
+/** What koa-session does when no `maxAge` is set. */
+const ONE_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Ends a session for good. The only way to log someone out: `ctx.session = null` empties
+ * this browser, and leaves every copy of the cookie valid until it expires.
+ */
+async function closeSession(ctx) {
+    const { id, maxAge } = ctx.session || {};
+    ctx.session = null;
+    if (id) await closedSessions.add(id, maxAge === 'session' ? null : Date.now() + (maxAge || ONE_DAY));
 }
 
 /**
  * Aligns an authenticated session with its account: roles and email are refreshed,
- * and the session is closed if the account is gone or its password has changed.
+ * and the session is closed if the account is gone, its password has changed, or this is
+ * a copy of a session that somebody has logged out of.
  * Called by the core on every request, before anything reads the session.
  *
  * Closing removes the login data and keeps `ctx.session`: templates read it.
@@ -133,10 +151,11 @@ async function revalidateSession(ctx) {
     const { username } = ctx.session.user;
     const account = findAccount(await currentAccounts(), username);
 
-    if (!account || ctx.session.credentials !== credentialsFingerprint(account)) {
+    if (!account || ctx.session.credentials !== credentialsFingerprint(account) || closedSessions.isClosed(ctx.session.id)) {
         delete ctx.session.authenticated;
         delete ctx.session.user;
         delete ctx.session.credentials;
+        delete ctx.session.id;
         return;
     }
 
@@ -148,5 +167,6 @@ async function revalidateSession(ctx) {
 module.exports = {
     autenticate: autenticate,
     openSession,
+    closeSession,
     revalidateSession,
 } 

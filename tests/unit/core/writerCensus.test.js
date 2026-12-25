@@ -125,7 +125,8 @@ describe('censimento dei writer di userAccount.json5 e userRole.json5', () => {
         || /write[A-Za-z0-9]*\(\s*(?:users|roles)FilePath/.test(src);
       if (!scrive) continue;
 
-      if (!src.includes("require('../../core/json5UpdateQueue')")) senzaCoda.push(rel);
+      // Qualunque sia la profondità del file: `lib/` ha un `../` in più.
+      if (!/require\('(?:\.\.\/)+core\/json5UpdateQueue'\)/.test(src)) senzaCoda.push(rel);
     }
 
     expect(senzaCoda).toEqual([]);

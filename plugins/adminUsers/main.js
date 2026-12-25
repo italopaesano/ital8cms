@@ -103,6 +103,7 @@ function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'
 
   return {
     openSession: libAccess.openSession,             // log someone in
+    closeSession: libAccess.closeSession,           // log them out
     revalidateSession: libAccess.revalidateSession, // installed by index.js, before the router
     // Role ids and names, for whoever validates `allowedRoles`: nobody else opens
     // userRole.json5. Throws if the file cannot be read.
@@ -258,7 +259,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
       },
       handler: async (ctx) => {//
         const {referrerTo } = ctx.request.body;
-        ctx.session = null;
+        await libAccess.closeSession(ctx);
         /* ctx.body = 'Logout effettuato con successo';
         ctx.type = 'text'; */
         ctx.redirect(getSafeRedirectUrl(referrerTo));
@@ -695,7 +696,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
 
           // Se username cambiato, invalidare la sessione per forzare il re-login
           if (usernameChanged) {
-            ctx.session = null;
+            await libAccess.closeSession(ctx);
             ctx.body = {
               success: successMessages.join('. ') + '. Verrai reindirizzato alla pagina di login.',
               requireRelogin: true
