@@ -130,7 +130,7 @@
     // Utile dopo certbot renew: ital8cms rileva la modifica e chiama setSecureContext()
     "hotReload": {
       "enabled": true,
-      "debounceMs": 2000,                     // attesa dopo l'ultimo evento fs prima di ricaricare (evita reload su scritture parziali)
+      "debounceMs": 2000,                     // ogni quanto si guardano i file; si ricarica quando sono fermi da un intervallo
     },
 
     // Endpoint ACME HTTP-01 challenge per rinnovo automatico Let's Encrypt

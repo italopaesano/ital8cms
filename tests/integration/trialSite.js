@@ -231,7 +231,7 @@ function startTrialSite(site, { record = false, nodeArgs = [], env = {} } = {}) 
     const finish = () => { clearTimeout(timer); resolve(run); };
     const onData = (chunk) => {
       chunks.push(chunk);
-      if (!run.started && /server started on port/.test(output())) { run.started = true; finish(); }
+      if (!run.started && /server started on (HTTPS )?port/.test(output())) { run.started = true; finish(); }
     };
     proc.stdout.on('data', onData);
     proc.stderr.on('data', onData);

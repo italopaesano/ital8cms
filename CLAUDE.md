@@ -897,7 +897,7 @@ Middleware **core** (`core/priorityMiddlewares/securityHeaders.js`) montato subi
 
 Tre contesti in `ital8Config.json5 → securityHeaders` (`wwwPath`/`pluginPages`/`admin`, come `hideExtension`), ma il contesto di una richiesta si **deriva dalla zona** del path e non da un elenco di prefissi: `admin` = ogni zona con `baseline.requiresAuth: true`, quindi anche `views` e le risorse del tema admin, e una zona nuova lo eredita senza dichiarare nulla. Il middleware **non sovrascrive** un header già impostato da un plugin. Non copre le risposte generate da un'**eccezione** propagata: `ctx.onerror` di Koa rimuove gli header prima di scrivere.
 
-Cookie di sessione: `CONFIG.secure: "auto"` in `koaSession.json5`, risolto in booleano al montaggio da `https.enabled` (`koa-session` 7 valida con zod e rifiuta la stringa). → [`docs/security-headers.it.md`](./docs/security-headers.it.md)
+Cookie di sessione: `CONFIG.secure: "auto"` in `koaSession.json5`, tradotto al montaggio: `secure` su HTTPS, normale se HTTPS non è partito (`koa-session` 7 rifiuta la stringa). → [`docs/security-headers.it.md`](./docs/security-headers.it.md)
 
 ### SEO · Rate Limiter · Admin Rate Limiter
 
@@ -1221,7 +1221,7 @@ Configurazione completa spostata in [`docs/https.it.md`](./docs/https.it.md).
     "rolling": false,
     "renew": false,
     "sameSite": "lax",                // difesa in profondità anti-CSRF
-    "secure": "auto"                  // risolto in booleano da https.enabled
+    "secure": "auto"                  // secure quando la connessione è HTTPS
   }
 }
 ```

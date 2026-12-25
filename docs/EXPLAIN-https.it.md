@@ -155,14 +155,14 @@ Tutto vive in `core/httpsManager.js`, esportato come `start(app, router, ital8Co
 
 ### Hot reload senza riavvio — `setupHotReload()`
 
-Il cuore della convivenza con il rinnovo periodico. `fs.watch` osserva il `certFile` (e il `caFile` se presente); a ogni evento:
+Il cuore della convivenza con il rinnovo periodico. Ogni `hotReload.debounceMs` (di serie 2 secondi) si guardano `certFile`, `keyFile` e, se c'è, `caFile`:
 
-- **debounce** (`hotReload.debounceMs`, default 2000 ms) — un client come certbot scrive `fullchain.pem` e `privkey.pem` in **due operazioni separate**: il debounce evita di ricaricare a metà scrittura;
-- ri-legge cert+key+ca e chiama **`httpsServer.setSecureContext(newContext)`** → il certificato viene sostituito **a caldo sul server live**: le connessioni in corso non vengono toccate, i nuovi handshake usano già il nuovo certificato. **Zero downtime, nessun riavvio.**
+- si guarda il file a cui il percorso porta **in quel momento**. certbot scrive `archive/…/fullchain2.pem` e sposta il collegamento in `live/`; lego sostituisce il file con un rename. In entrambi i casi il file di prima non cambia mai, e chi osservava quello (`fs.watch`, fino alla v4.0.4) non si accorgeva di niente;
+- si ricarica quando per **due sguardi di seguito** non è cambiato più nulla: certificato e chiave sono due file, scritti in due momenti;
+- se la coppia non si può usare resta in servizio quella di prima, con un errore nel log, e si riprova al prossimo cambiamento;
+- `setSecureContext()` vale per le connessioni nuove: quelle aperte finiscono col certificato con cui sono cominciate.
 
-Si osserva il `certFile` (non la chiave) perché un rinnovo riscrive **sempre** il certificato; la chiave viene comunque riletta insieme. Gli errori dell'`FSWatcher` (file rinominato/rimosso, limite inotify) sono gestiti con un handler `'error'` → **warning non-fatale**: l'hot reload si sospende ma il server continua a servire con il certificato già in memoria (mai un crash).
-
-> ⚠️ **Caveat inotify (importante su NixOS):** `fs.watch` segue l'inode del file. Se il rinnovo **sostituisce** il file con un *rename atomico* (comportamento tipico di lego/`security.acme`) anziché riscriverlo in place, il watch sull'inode vecchio può **smettere di emettere** dopo il primo rinnovo (il watcher logga il warning e **non riarma**). Conseguenza pratica: l'hot reload potrebbe funzionare una volta e poi tacere. La rete di sicurezza è un **restart pilotato dal rinnovo** (`reloadServices`, vedi *Messa in produzione*).
+Guardare tre file ogni due secondi costa meno di un millesimo di secondo.
 
 ### Endpoint ACME HTTP-01 — `setupAcmeChallengeRoute()` + `createHttpRedirectServer()`
 
@@ -443,7 +443,7 @@ Con DNS-01 **non serve** la porta 80 per la validazione: puoi rimuovere il blocc
 - **`security.acme` = lego + systemd timer per dominio:** ottenimento e **rinnovo automatico** senza cron scritto a mano.
 - **DNS-01 vs HTTP-01 (chicken-and-egg).** Con HTTP-01 webroot, per validare lego ha bisogno che il web server sia **già in ascolto su :80**: per i rinnovi è sempre vero; per la **prima emissione** conviene ordinare `acme-<dominio>.service` **dopo** il web server (`after`/`wants`), così com'è negli esempi (se la prima validazione fallisce, il timer riprova). DNS-01 elimina del tutto la dipendenza dalla porta 80.
 - **Permessi per leggere `key.pem`:** `/var/lib/acme/<dominio>/key.pem` è `640` di proprietà `acme`. Il servizio lo legge entrando nel gruppo `acme` — via `SupplementaryGroups = [ "acme" ]` (Opzione A) o impostando `certs.<dominio>.group` al gruppo del servizio (Opzione B).
-- **Rinnovo → ricarica:** **hot reload** come percorso primario (zero downtime). Visto il *caveat inotify* (vedi *Moduli interni*), `reloadServices = [ "<servizio>" ]` è la **rete di sicurezza**: NixOS esegue `try-reload-or-restart` e, non avendo ital8cms un `ExecReload`, fa un **restart breve** ma garantito a ogni emissione/rinnovo.
+- **Rinnovo → ricarica:** ci pensa l'**hot reload**, senza riavvio. `reloadServices = [ "<servizio>" ]` serve alla **prima** emissione: il CMS è partito in HTTP, perché il certificato non c'era, e deve ripartire in HTTPS. A ogni rinnovo costa un riavvio breve di cui si può fare a meno.
 
 ### Fuori da NixOS (certbot) — nota breve
 

@@ -7,7 +7,7 @@
  * Gestisce l'intero ciclo di vita dei server HTTP/HTTPS di ital8cms:
  *   - Analisi certificato TLS all'avvio (scadenza, soglie warning/critical)
  *   - Avvio server HTTP e/o HTTPS in base alla configurazione
- *   - Hot reload certificati senza riavvio (fs.watch + setSecureContext)
+ *   - Hot reload certificati senza riavvio (file guardati a intervalli + setSecureContext)
  *   - Endpoint ACME HTTP-01 challenge per rinnovo Let's Encrypt
  *
  * Esportazione:
@@ -94,11 +94,17 @@ function analyzeCert(certPath, ital8Conf) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 /**
- * Attiva il monitoraggio dei file certificato con fs.watch().
- * Quando un file cambia, attende debounceMs prima di ricaricare per evitare
- * reload su scritture parziali (certbot scrive fullchain.pem e privkey.pem
- * in due operazioni separate).
- * Dopo il reload logga la nuova data di scadenza del certificato.
+ * Ricarica il certificato quando cambia, senza riavvio.
+ *
+ * I file si guardano a intervalli, seguendo ogni volta i collegamenti. `fs.watch` non
+ * basta: osserva il file a cui il collegamento portava all'AVVIO, mentre certbot ne scrive
+ * uno nuovo e sposta il collegamento, e chi lo sostituisce con un rename lascia
+ * l'osservatore sul file vecchio. Fino alla v4.0.4 il certificato rinnovato non veniva
+ * caricato, e i visitatori vedevano scadere quello di prima.
+ *
+ * Certificato e chiave sono due file, scritti in due momenti: si ricarica quando per due
+ * sguardi di seguito non è cambiato più niente. Se non sono ancora una coppia, si tiene il
+ * vecchio e si riprova al prossimo cambiamento.
  *
  * @param {import('https').Server} httpsServer - Server HTTPS su cui chiamare setSecureContext
  * @param {string} certPath - Percorso assoluto al file certificato
@@ -107,41 +113,41 @@ function analyzeCert(certPath, ital8Conf) {
  * @param {object} ital8Conf  - Configurazione principale ital8cms
  */
 function setupHotReload(httpsServer, certPath, keyPath, caPath, ital8Conf) {
-  const debounceMs = ital8Conf.https?.hotReload?.debounceMs ?? 2000;
-  let debounceTimer = null;
+  const everyMs = Math.max(500, ital8Conf.https?.hotReload?.debounceMs ?? 2000);
+  const files = [certPath, keyPath, caPath].filter(Boolean);
 
-  const reloadCerts = () => {
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      try {
-        const newContext = {
-          cert: fs.readFileSync(certPath),
-          key:  fs.readFileSync(keyPath),
-        };
-        if (caPath) newContext.ca = fs.readFileSync(caPath);
+  // ctime too: a key that becomes readable (chmod) is a change to try again after.
+  const look = async () => (await Promise.all(files.map((file) => fs.promises.stat(file)
+    .then(({ ino, size, mtimeMs, ctimeMs }) => [ino, size, mtimeMs, ctimeMs].join('-'), () => 'missing')))).join(' ');
 
-        httpsServer.setSecureContext(newContext);
-        console.log('[HTTPS] Certificato ricaricato (hot reload)');
-        analyzeCert(certPath, ital8Conf);
-      } catch (err) {
-        console.error(`[HTTPS] Errore hot reload certificato: ${err.message}`);
-      }
-    }, debounceMs);
+  const reload = async () => {
+    try {
+      const [cert, key, ca] = await Promise.all(files.map((file) => fs.promises.readFile(file)));
+      httpsServer.setSecureContext({ ...(ital8Conf.https.tlsOptions || {}), cert, key, ...(caPath ? { ca } : {}) });
+      console.log('[HTTPS] Certificato ricaricato (hot reload)');
+      analyzeCert(certPath, ital8Conf);
+    } catch (err) {
+      console.error(`[HTTPS] Il certificato è cambiato ma non si può usare, resta quello di prima: ${err.message}`);
+    }
   };
 
-  // Aggancia un handler 'error' a ogni watcher PRIMA che possa emetterlo: senza,
-  // un errore dell'FSWatcher (file rimosso/rinominato, limite inotify raggiunto,
-  // ecc.) verrebbe rilanciato da Node come eccezione non catturata. L'hot reload
-  // che fallisce NON è fatale — il server continua a servire col certificato già
-  // caricato — quindi qui ci si limita a loggare un warning (no process.exit).
-  const certWatcher = fs.watch(certPath, reloadCerts);
-  certWatcher.on('error', (err) => console.warn(`[HTTPS] ⚠  Watcher certificato in errore (hot reload sospeso): ${err.message}`));
-  if (caPath) {
-    const caWatcher = fs.watch(caPath, reloadCerts);
-    caWatcher.on('error', (err) => console.warn(`[HTTPS] ⚠  Watcher CA in errore (hot reload sospeso): ${err.message}`));
-  }
+  let [last, inUse, busy] = [null, null, false];
+  const watch = async () => {
+    if (busy) return;
+    busy = true;
+    const now = await look();
+    if (inUse === null) inUse = now; // what the server started with
+    else if (now === last && now !== inUse) {
+      inUse = now;
+      await reload();
+    }
+    last = now;
+    busy = false;
+  };
+  watch();
+  setInterval(watch, everyMs).unref(); // it must not keep a closing process alive
 
-  console.log(`[HTTPS] Hot reload attivo — debounce: ${debounceMs}ms`);
+  console.log(`[HTTPS] Hot reload attivo — i file si guardano ogni ${everyMs}ms`);
 }
 
 

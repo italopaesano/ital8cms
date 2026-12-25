@@ -15,7 +15,7 @@ ital8cms supporta HTTPS nativamente tramite il modulo `https` integrato di Node.
 Oltre all'avvio dei server, `httpsManager` fornisce:
 
 - **analisi del certificato all'avvio** (soggetto, emittente, scadenza, soglie di warning/critical);
-- **hot reload** dei certificati senza riavvio (`fs.watch` + `setSecureContext()`), utile dopo un rinnovo;
+- **hot reload** dei certificati senza riavvio (i file si guardano a intervalli, poi `setSecureContext()`), utile dopo un rinnovo;
 - **endpoint ACME HTTP-01** (`/.well-known/acme-challenge/:token`) per il rinnovo automatico via Let's Encrypt;
 - **gestione pulita degli errori di bind** (porta privilegiata / porta occupata) con messaggi azionabili.
 
@@ -65,7 +65,7 @@ Tabella canonica dei campi del blocco `https` (questa guida è il riferimento un
 | `expiryWarningDays` | number | No | `60` | Giorni alla scadenza sotto i quali al boot compare un ⚠ warning |
 | `expiryCriticalDays` | number | No | `15` | Giorni alla scadenza sotto i quali al boot compare un 🔴 critical |
 | `hotReload.enabled` | boolean | No | `true` | Ricarica cert/key senza riavvio quando i file cambiano (post-rinnovo) |
-| `hotReload.debounceMs` | number | No | `2000` | Attesa dopo l'ultimo evento fs prima di ricaricare (evita reload su scritture parziali) |
+| `hotReload.debounceMs` | number | No | `2000` | Ogni quanto si guardano i file (minimo 500). Si ricarica quando sono fermi da un intervallo, così certificato e chiave ci sono entrambi |
 | `publicHost` | string | No (**sì in produzione**) | `""` | Host su cui puntare il redirect 301. `""` = usa l'header `Host` della richiesta, che è **scelto dal client** → open redirect. Vedi *L'header Host e `publicHost`* |
 | `acmeChallenge.enabled` | boolean | No | `false` | Abilita l'endpoint `/.well-known/acme-challenge/:token` (challenge HTTP-01) |
 | `acmeChallenge.webroot` | string | Se ACME abilitato | `""` | Webroot dei token; ital8cms legge da `{webroot}/.well-known/acme-challenge/`. Compatibile con `certbot --webroot -w {webroot}` |
@@ -283,7 +283,7 @@ Accesso: `https://localhost:3443` (il browser mostrerà un warning per il self-s
 ## Rinnovo del certificato (in sintesi)
 
 - **Strada B + certbot:** rinnovo dal timer/cron di certbot; `hotReload` ricarica i nuovi file senza riavvio.
-- **Strada B + NixOS:** rinnovo dal systemd timer di `security.acme`; `hotReload` ricarica senza riavvio. Caveat: l'hot reload via `fs.watch` può sospendersi se il rinnovo sostituisce i file con un rename atomico (il watcher logga un warning e non riarma); come rete di sicurezza aggiungi `reloadServices = [ "ital8cms.service" ]` (NixOS esegue `try-reload-or-restart` → riavvio breve garantito).
+- **Strada B + NixOS:** rinnovo dal systemd timer di `security.acme`; `hotReload` ricarica senza riavvio. `reloadServices = [ "ital8cms.service" ]` serve alla **prima** emissione, quando il CMS è partito in HTTP e deve ripartire in HTTPS.
 - **Strada A:** rinnovo gestito dal proxy/sistema; il proxy viene ricaricato (su NixOS automaticamente con `enableACME`).
 
 ## Note di implementazione
@@ -292,7 +292,7 @@ Accesso: `https://localhost:3443` (il browser mostrerà un warning per il self-s
 - `start()` usa `app.callback()` (non `app.listen()`) per passare l'app Koa sia a `http.createServer()` che a `https.createServer()`.
 - `tlsOptions` viene unito con spread **prima** di `cert`/`key`/`ca`, garantendo che i percorsi file abbiano sempre priorità.
 - **Warning certificati mancanti** (`warnMissingCertificates()`): controllo `fs.existsSync()` pre-emptivo, distingue il file assente, box ASCII azionabile, fallback a HTTP puro.
-- **Hot reload** (`setupHotReload()`): watcher su `certFile` (e `caFile` se presente) con debounce; ricarica via `setSecureContext()`. Gli errori del watcher sono **non fatali** (warning, il server continua a servire col certificato già caricato).
+- **Hot reload** (`setupHotReload()`): `certFile`, `keyFile` e `caFile` si guardano a intervalli, seguendo ogni volta i collegamenti simbolici (certbot scrive un file nuovo e sposta il collegamento). Un certificato che non si può usare lascia in servizio quello di prima, con un errore nel log.
 - **ACME HTTP-01** (`setupAcmeChallengeRoute()` + `createHttpRedirectServer()`): token serviti sia dalla route Koa sia dal server di redirect su :80, con protezione path-traversal (`path.basename`).
 - **Errori di bind** (`onListenError` + `warnPrivilegedPort()` + `warnPortInUse()`): handler `'error'` su ogni server **prima** di `listen()`; smistamento per `err.code`; uscita pulita senza stack trace.
 
