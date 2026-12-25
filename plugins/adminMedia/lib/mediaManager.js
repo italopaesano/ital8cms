@@ -219,7 +219,8 @@ function renameItem(mediaRoot, relPath, newName, variantResolver) {
     if (ext !== currentExt) return { success: false, error: `The file extension cannot change: keep "${currentExt}"` };
     const base = path.basename(newName, ext);
     const safeBase = base.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_\-]/g, '');
-    safeName = safeBase + ext;
+    // With nothing left, "照片.jpg" would become ".jpg": a hidden file, gone from the panel.
+    safeName = safeBase && safeBase + ext;
   }
 
   if (!safeName) return { success: false, error: 'New name contains only invalid characters' };
