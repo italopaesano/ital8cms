@@ -72,6 +72,8 @@
 
 'use strict';
 
+const json5 = require('json5');
+
 // ── Pre-scan: build a "code mask" identifying chars inside strings/comments ──
 //
 // mask[i] === 0 means: char at i IS code. Everything else is not, and il valore
@@ -314,7 +316,9 @@ function findKeyOccurrencesInRegion(source, mask, depth, fieldName, regionStart,
         j++;
       }
       if (j >= regionEnd) { i++; continue; } // unterminated within region
-      const content = source.substring(i + 1, j);
+      // The NAME, not its spelling: "\\d", '\\d' and "\\u005cd" are the same key.
+      const written = source.substring(i + 1, j);
+      const content = written.includes('\\') ? json5.parse(source.substring(i, j + 1)) : written;
       if (content === fieldName) {
         keyStart = i;
         keyEnd = j + 1;
