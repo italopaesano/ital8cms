@@ -168,6 +168,8 @@ Quando un URL non matcha alcun pattern, decide la `defaultPolicy`:
 | `"deny"` | Nessuno può accedere (403 per tutti) |
 | `"requireAuth"` | Solo autenticati (redirect al login se non loggato) |
 
+Chi deve prima entrare è mandato a `redirectOnDenied` con `?referrerTo=<pagina chiesta>`: la pagina di login di `adminUsers` lo usa per portarlo lì dopo il login. Una pagina di login propria può fare lo stesso, purché controlli che sia un percorso del sito (`passData.plugin.adminUsers.returnUrl(passData)` lo fa).
+
 ## Admin UI
 
 Accesso: `/admin/adminAccessControl/` (ruoli root/admin `[0, 1]`). Editor JSON5 dell'intero file con validazione al salvataggio (sintassi, esistenza ruoli, validità pattern, regole senza effetto), protezione delle regole hardcoded (mostrate ma non modificabili) e reference dei pattern. Al salvataggio valido le regole vengono salvate e il middleware si ricarica.

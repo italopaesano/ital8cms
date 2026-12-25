@@ -502,6 +502,18 @@ class AccessManager {
   }
 
   /**
+   * Where to send who must log in: to the login page, told which page was asked for, so that
+   * the login leads there. Only a page can be asked again: not a form that was being sent.
+   */
+  _loginUrl(ctx, loginPage) {
+    const url = (this.globalPrefix || '') + loginPage;
+    const asked = encodeURIComponent(ctx.url);
+    // Beyond that the next request may be too long for the server, and answer 431.
+    if (!['GET', 'HEAD'].includes(ctx.method) || asked.length > 4000) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}referrerTo=${asked}`;
+  }
+
+  /**
    * Middleware factory: crea middleware Koa per access control
    * @returns {function} - Middleware Koa
    */
@@ -549,7 +561,7 @@ class AccessManager {
         // Redirect (per utenti non autenticati) — prefissato col globalPrefix
         // perché punta a una pagina interna (es. login).
         if (accessResult.redirect) {
-          ctx.redirect((this.globalPrefix || '') + accessResult.redirect);
+          ctx.redirect(user ? (this.globalPrefix || '') + accessResult.redirect : this._loginUrl(ctx, accessResult.redirect));
           return;
         }
 
@@ -625,7 +637,7 @@ class AccessManager {
       return {
         allowed: false,
         reason: 'auth',
-        redirectTo: (this.globalPrefix || '') + this.defaultPolicy.redirectOnDenied,
+        redirectTo: this._loginUrl(ctx, this.defaultPolicy.redirectOnDenied),
       };
     }
 

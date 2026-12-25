@@ -94,9 +94,27 @@ function getMiddlewareToAdd( app ){// qui saranno elencati i Middleware che poi 
   return middlewareArray;
 }
 
+// Pages of the login itself: coming from one of these, one was going nowhere in particular.
+const LOGIN_PAGES = /\/(adminUsers\/(login|logout)|adminAccessControl\/access-denied)(\.ejs)?$/;
+
+/**
+ * Where a login leads: to the page that was asked for (`?referrerTo=`, written by whoever
+ * refused it) or to the one the visitor comes from. Always a path of this site, or the home.
+ */
+function returnUrl({ ctx, query }) {
+  let wanted = query.referrerTo;
+  if (typeof wanted !== 'string') {
+    // The Referer is a whole address: until v4.0.4 it was refused as if it were of another site.
+    const from = URL.parse(ctx.get('referer'));
+    wanted = from && from.host === ctx.host ? from.pathname + from.search : '';
+  }
+  const safe = getSafeRedirectUrl(wanted);
+  return LOGIN_PAGES.test(safe.split(/[?#]/)[0]) ? getSafeRedirectUrl('') : safe;
+}
+
 function getObjectToShareToWebPages(){// restituisce un ogetto che sarà condiviso con i modori di template come sotto ogetto fi PassData.plugin.['nomePlugin']
 
-  return {};
+  return { returnUrl };
 }
 
 function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'altro plugin con cui sarà condiviso questo serve a creare comportamenti personalizati in base al plugin con cui si condivi

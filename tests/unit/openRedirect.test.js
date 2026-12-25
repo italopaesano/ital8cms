@@ -171,4 +171,23 @@ describe('getSafeRedirectUrl — Open Redirect prevention', () => {
       expect(getSafeRedirectUrl('\nhttps://evil.com')).toBe('/');
     });
   });
+
+  // Whatever the tricks of the address, the question is one: where does the browser end up?
+  test('the browser never leaves the site', () => {
+    const encodeUrl = require('encodeurl'); // what Koa does to the Location header
+    const pieces = ['/', '\\', '.', '..', ' ', '\t', '\n', '\r', '\0', '\u000b', '\u00a0', '\u2028', '\ufeff', '%2f', '%5c', '%09', ':', '@', '?', '#', 'https:', 'evil.example'];
+    let accepted = 0;
+    const out = [];
+    for (const a of pieces) for (const b of pieces) for (const c of pieces) {
+      for (const url of [`${a}${b}${c}evil.example/x`, `/${a}${b}${c}/evil.example`]) {
+        const safe = getSafeRedirectUrl(url);
+        if (safe !== '/') accepted += 1;
+        for (const page of ['https://site.example/', 'https://site.example/pluginPages/adminUsers/login.ejs?x=1']) {
+          if (new URL(encodeUrl(safe), page).origin !== 'https://site.example') out.push(JSON.stringify(url));
+        }
+      }
+    }
+    expect(out).toEqual([]);
+    expect(accepted).toBeGreaterThan(5000); // or nothing was really tried
+  });
 });

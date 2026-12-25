@@ -138,6 +138,18 @@ A session is a signed cookie that lives up to 24 hours. It carries a copy of the
 
 ---
 
+## Where a login leads
+
+With `redirectToHttpReferer: true` (as shipped), to the page the visitor wanted:
+
+1. the one that was asked for and refused: `adminAccessControl` sends to the login page with `?referrerTo=<address>`;
+2. otherwise the page of this site the visitor comes from, if it is not one of the login itself (login, logout, access denied);
+3. otherwise the home.
+
+`returnUrl(passData)`, shared with the templates as `passData.plugin.adminUsers.returnUrl`, decides it, and `login.ejs` carries it in its form through the failed attempts too. It only gives paths of this site: `getSafeRedirectUrl` refuses anything else, there and again when the form arrives. With `redirectToHttpReferer: false` a login always leads to `defaultLoginRedirectURL`.
+
+---
+
 ## Plugin Structure and webPages/ Convention
 
 This plugin follows the **strongly recommended** `webPages/` directory convention for organizing EJS templates:
