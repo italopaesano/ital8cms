@@ -194,12 +194,14 @@ describe('MailQueue', () => {
       expect(queuedData[0].to).toContain('user@example.com');
     });
 
+    // Until the server has taken it, the email is on disk: a crash here must not lose it.
     test('persists entry to mailerQueue.json5', async () => {
-      const transport = createMockTransport({ send: jest.fn().mockResolvedValue({ messageId: 'x' }) });
+      const transport = createMockTransport({ send: jest.fn(() => new Promise(() => {})) });
       const { queue } = buildQueue({ pluginFolder: tempDir, transport });
       queue.stopWorker();
 
       await queue.add({ to: 'a@b.com', subject: 'Persist test', html: '<p>X</p>' });
+      expect(transport.send).toHaveBeenCalledTimes(1);
 
       const queuePath = path.join(tempDir, 'mailerQueue.json5');
       expect(fs.existsSync(queuePath)).toBe(true);
@@ -253,17 +255,55 @@ describe('MailQueue', () => {
   // ── Successful send ──
 
   describe('successful email send', () => {
-    test('marks entry as "sent" after successful transport.send()', async () => {
+    const onDisk = () => fs.readFileSync(path.join(tempDir, 'mailerQueue.json5'), 'utf8');
+
+    // They all stayed there, with their text, for ever: a password reset link included.
+    test('once sent, an email leaves nothing behind in the queue', async () => {
       const transport = createMockTransport();
       const { queue } = buildQueue({ pluginFolder: tempDir, transport });
       queue.stopWorker();
 
-      await queue.add({ to: 'a@b.com', subject: 'Success', html: '<p>OK</p>' });
-      await flushPromises();
+      for (let i = 0; i < 20; i += 1) {
+        await queue.add({ to: 'a@b.com', subject: `Oggetto ${i}`, html: '<p>SEGRETO</p>', attachments: [{ filename: 'a.txt', content: 'SEGRETO' }] });
+        await flushPromises();
+      }
 
-      // After processing, queueSize should be 0 (sent entries not counted)
-      expect(queue.getStats().queueSize).toBe(0);
-      expect(transport.send).toHaveBeenCalledTimes(1);
+      expect(transport.send).toHaveBeenCalledTimes(20);
+      expect(queue.getStats()).toEqual({ queueSize: 0, deadLetterCount: 0 });
+      expect(json5.parse(onDisk())).toEqual({ entries: [] });
+      expect(onDisk()).not.toContain('SEGRETO');
+    });
+
+    test('the ones left by older versions go away at the first start, the others stay', () => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const entry = (id, status) => ({ id, status, to: ['a@b.com'], cc: [], bcc: [], subject: id, html: `testo ${id}`, attachments: [], attempts: 1 });
+      fs.writeFileSync(path.join(tempDir, 'mailerQueue.json5'), JSON.stringify({ entries: [entry('uno', 'sent'), entry('due', 'failed'), entry('tre', 'sent'), entry('quattro', 'dead'), entry('cinque', 'pending')] }));
+      const { queue } = buildQueue({ pluginFolder: tempDir });
+      queue.stopWorker();
+      expect(json5.parse(onDisk()).entries.map((e) => e.id)).toEqual(['due', 'quattro', 'cinque']);
+      expect(queue.getStats()).toEqual({ queueSize: 2, deadLetterCount: 1 });
+    });
+
+    test.each([['v4.0.5', (buffer) => ({ type: 'Buffer', base64: buffer.toString('base64') })], ['before', (buffer) => buffer.toJSON()]])('an attachment survives a restart (written by %s)', async (_version, written) => {
+      const content = Buffer.from([0, 1, 2, 250, 255, 13, 10]);
+      fs.writeFileSync(path.join(tempDir, 'mailerQueue.json5'), JSON.stringify({ entries: [{ id: 'x', status: 'pending', to: ['a@b.com'], cc: [], bcc: [], subject: 's', attachments: [{ filename: 'a.bin', content: written(content) }], attempts: 0 }] }));
+      const transport = createMockTransport();
+      const { queue } = buildQueue({ pluginFolder: tempDir, transport });
+      queue.stopWorker();
+      await queue._processQueue();
+      const { attachments } = transport.send.mock.calls[0][0];
+      expect(Buffer.isBuffer(attachments[0].content)).toBe(true);
+      expect(attachments[0].content.equals(content)).toBe(true);
+    });
+
+    test('on disk an attachment takes about its own size, not fourteen times as much', async () => {
+      const transport = createMockTransport({ send: jest.fn().mockRejectedValue(new Error('no')) });
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const { queue } = buildQueue({ pluginFolder: tempDir, transport });
+      queue.stopWorker();
+      await queue.add({ to: 'a@b.com', subject: 's', attachments: [{ filename: 'a.bin', content: Buffer.alloc(100000, 200) }] });
+      await flushPromises();
+      expect(onDisk().length).toBeLessThan(140000);
     });
 
     test('emits mailSent event after successful send', async () => {

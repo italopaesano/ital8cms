@@ -6,6 +6,16 @@ const json5 = require('json5');
 
 const JSON5_HEADER = '// This file follows the JSON5 standard - comments and trailing commas are supported\n';
 
+// The content of an attachment is often a Buffer, which JSON writes as a list of numbers
+// and reads back as an object: after a restart nobody could send it. On disk it is base64.
+const packBuffers = (_key, value) => (value && value.type === 'Buffer' && Array.isArray(value.data)
+  ? { type: 'Buffer', base64: Buffer.from(value.data).toString('base64') } : value);
+const unpackBuffers = (_key, value) => {
+  if (!value || value.type !== 'Buffer') return value;
+  if (typeof value.base64 === 'string') return Buffer.from(value.base64, 'base64');
+  return Array.isArray(value.data) ? Buffer.from(value.data) : value; // written before v4.0.5
+};
+
 /**
  * MailQueue — Coda email persistente con worker retry
  *
@@ -15,9 +25,13 @@ const JSON5_HEADER = '// This file follows the JSON5 standard - comments and tra
  * Stati di un'entry in coda:
  *   "pending"    → in attesa di essere inviata (non ancora tentata)
  *   "processing" → invio in corso (lock temporaneo durante il tentativo)
- *   "sent"       → inviata con successo (rimane nella coda per storico)
  *   "failed"     → ultimo tentativo fallito, nextRetryAt schedulato
  *   "dead"       → tutti i retry esauriti, non verrà mai più ritentata
+ *
+ * Un'email inviata ESCE dalla coda: di lei resta la riga nel registro degli invii
+ * (mailerLog.json5: destinatario, oggetto, data), non il testo né gli allegati. Fino alla
+ * v4.0.4 restava qui per sempre, con lo stato "sent": contenuti riservati conservati
+ * senza scadenza, in un file riscritto per intero a ogni invio.
  *
  * Crash recovery: al riavvio le entry "processing" vengono riportate a
  * "pending" perché il loro tentativo di invio è stato interrotto.
@@ -69,7 +83,6 @@ class MailQueue {
       status:      'pending',
       lastError:   null,
       lastAttemptAt: null,
-      sentAt:      null,
     };
 
     this._entries.push(entry);
@@ -191,9 +204,7 @@ class MailQueue {
 
       // ── Successo ─────────────────────────────────────────────────────────────
       const durationMs = Date.now() - start;
-      entry.status    = 'sent';
-      entry.sentAt    = new Date().toISOString();
-      entry.lastError = null;
+      this._entries = this._entries.filter((other) => other !== entry);
 
       this._logger.log({
         id:         entry.id,
@@ -303,8 +314,16 @@ class MailQueue {
     try {
       if (fs.existsSync(this._queuePath)) {
         const content = fs.readFileSync(this._queuePath, 'utf8');
-        const parsed  = json5.parse(content);
-        this._entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+        const parsed  = json5.parse(content, unpackBuffers);
+        const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+
+        // Left by versions that kept them: they have been delivered, and registered.
+        this._entries = entries.filter((e) => e.status !== 'sent');
+        const delivered = entries.length - this._entries.length;
+        if (delivered > 0) {
+          console.log(`[mailer/mailQueue] ${delivered} email già inviate tolte dalla coda, con il loro testo`);
+          this._save();
+        }
 
         // Crash recovery: riporta "processing" → "pending"
         let recovered = 0;
@@ -340,7 +359,7 @@ class MailQueue {
     try {
       const data     = { entries: this._entries };
       const tempPath = this._queuePath + '.tmp';
-      fs.writeFileSync(tempPath, JSON5_HEADER + JSON.stringify(data, null, 2) + '\n', 'utf8');
+      fs.writeFileSync(tempPath, JSON5_HEADER + JSON.stringify(data, packBuffers, 2) + '\n', 'utf8');
       fs.renameSync(tempPath, this._queuePath);
     } catch (err) {
       console.warn('[mailer/mailQueue] Impossibile salvare mailerQueue.json5:', err.message);
