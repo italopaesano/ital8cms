@@ -40,7 +40,10 @@ const c = {
   dim:    '\x1b[2m',
 };
 
-const wwwDir = path.join(__dirname, '..', 'www');
+// The folder the site is served from; the usual one if the configuration is not there yet.
+let wwwPath = '/www';
+try { wwwPath = require('../core/loadJson5')(path.join(__dirname, '../ital8Config.json5')).wwwPath; } catch (_) { /* a fresh clone */ }
+const wwwDir = path.join(__dirname, '..', wwwPath);
 
 function pass(msg) { console.log(`  ${c.green}✓${c.reset} ${msg}`); }
 function fail(msg) { console.log(`  ${c.red}✗${c.reset} ${msg}`); }

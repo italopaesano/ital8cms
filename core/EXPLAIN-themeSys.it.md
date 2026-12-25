@@ -952,10 +952,9 @@ fs.writeFileSync(`${themePath}/themeConfig.json5`, JSON.stringify({
   weight: 0,
   followsGlobalStandard: "1.0",
 
-  // Custom www path configuration
-  // - wwwCustomPath: 0 = usa /www standard (root progetto)
-  //                  1 = usa themes/[nomeDelTema]/www (cartella www nella root del tema)
-  // IMPORTANTE: Solo queste due location sono ammesse per motivi di sicurezza
+  // Riservato: oggi il CMS non lo legge. Le pagine servite sono quelle di `wwwPath`
+  // (ital8Config.json5), qualunque sia il tema. Per servire la cartella di un tema:
+  // "wwwPath": "/themes/<tema>/www".
   wwwCustomPath: 0,
 
   isAdminTheme: false,  // IMPORTANTE: false per tema pubblico, true per tema admin
@@ -1016,40 +1015,7 @@ async function activateTheme(themeName) {
   const themeConfigPath = path.join(__dirname, 'themes', themeName, 'themeConfig.json5');
   const themeConfig = JSON.parse(fs.readFileSync(themeConfigPath, 'utf8'));
 
-  // 4. Gestisci wwwCustomPath
-  // wwwCustomPath: 0 = usa /www standard (root progetto)
-  // wwwCustomPath: 1 = usa themes/[nomeDelTema]/www (cartella www nella root del tema)
-  if (themeConfig.wwwCustomPath === 1) {
-    // Crea README.txt in /www/ root per avvisare del cambio location
-    const readmePath = path.join(__dirname, 'www', 'README.txt');
-    const readmeContent = `ATTENZIONE: Cartella www/ root non più utilizzata
-=================================================
-
-Il tema attualmente attivo utilizza una cartella www/ personalizzata.
-
-Tema attivo: ${themeName}
-Cartella pagine: themes/${themeName}/www/
-
-Tutte le pagine web create dall'admin si trovano in:
-/themes/${themeName}/www/
-
-Questa cartella (/www/ nella root del progetto) NON è più utilizzata
-finché rimane attivo un tema con wwwCustomPath: 1.
-
-Per tornare alla cartella /www/ root, attivare un tema con wwwCustomPath: 0.
-`;
-    fs.writeFileSync(readmePath, readmeContent, 'utf8');
-    console.log('[themeSys] Creato /www/README.txt - Pagine ora in themes/' + themeName + '/www/');
-  } else {
-    // Rimuovi README.txt se esiste (tema usa /www/ root)
-    const readmePath = path.join(__dirname, 'www', 'README.txt');
-    if (fs.existsSync(readmePath)) {
-      fs.unlinkSync(readmePath);
-      console.log('[themeSys] Rimosso /www/README.txt - Pagine tornano in /www/ root');
-    }
-  }
-
-  // 5. Attiva tema
+  // 4. Attiva tema
   ital8Conf.activeTheme = themeName;
   fs.writeFileSync('./ital8Config.json5', JSON.stringify(ital8Conf, null, 2));
 

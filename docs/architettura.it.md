@@ -315,7 +315,7 @@ themes/<nome>/
 ├── templates/                # template di pagina completi
 ├── themeResources/           # css/, js/, img/ — serviti da uno static server dedicato
 ├── pluginsEndpointsMarkup/   # personalizzazioni per le pagine dei plugin (§5.6)
-├── www/                      # (opzionale) sito completo, attivo con wwwCustomPath: 1
+├── www/                      # (opzionale) sito completo, servito se wwwPath punta qui
 ├── themeConfig.default.json5 # descrittore (flag isAdminTheme)
 └── themeDescription.json5    # metadata
 ```

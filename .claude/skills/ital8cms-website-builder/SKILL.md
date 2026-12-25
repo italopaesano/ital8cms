@@ -1,6 +1,6 @@
 ---
 name: ital8cms-website-builder
-description: Build a complete ital8cms website end-to-end. Use when the user asks to create a website, scaffold a site, or set up multiple pages on ital8cms. The skill first asks whether to use an existing theme or scaffold a new one (delegating to `ital8cms-theme-creator`), then generates pages under `/www/` (or `themes/<theme>/www/` if `wwwCustomPath: 1`) that respect the chosen theme's templates and partials.
+description: Build a complete ital8cms website end-to-end. Use when the user asks to create a website, scaffold a site, or set up multiple pages on ital8cms. The skill first asks whether to use an existing theme or scaffold a new one (delegating to `ital8cms-theme-creator`), then generates pages under the folder the site is served from (`wwwPath`, by default `/www/`) that respect the chosen theme's templates and partials.
 ---
 
 # ital8cms Website Builder
@@ -43,7 +43,7 @@ Each step is **confirm-before-write**. Never modify `ital8Config.json5` without 
 Verify the current working directory looks like an ital8cms project:
 - Contains `ital8Config.json5` at the root
 - Contains a `themes/` directory
-- Contains a `www/` directory (or will, if `wwwCustomPath: 1` is later chosen)
+- Contains the folder named by `wwwPath` in `ital8Config.json5` (by default `www/`)
 - `package.json` includes `koa-classic-server` (best-effort, optional check)
 
 If any of these is missing, stop and ask the user to confirm they are in the right repository. Do not scaffold a project from nothing — that is out of scope.
@@ -95,14 +95,9 @@ Do **not** touch `adminActiveTheme` — this skill works on public themes only.
 
 ## Step 4 — Resolve the public web root
 
-Read `themes/<selectedTheme>/themeConfig.json5` (falling back to `themeConfig.default.json5` if the live file is absent — see the lifecycle note in Step 2A) and check `wwwCustomPath`:
+Read `wwwPath` in `ital8Config.json5` (default `/www`): that folder, under the project root, is the only one the site serves, whatever the theme. Store it as `<publicRoot>` and state the resolved absolute path back to the user before writing anything.
 
-- `wwwCustomPath: 0` (or absent) → pages go under the project's `wwwPath` (default `/www`, read from `ital8Config.json5`).
-- `wwwCustomPath: 1` → pages go under `themes/<selectedTheme>/www/`. Create that directory if it does not exist.
-
-Store the result as `<publicRoot>`. State the resolved absolute path back to the user before writing anything.
-
-Only these two locations are permitted (project convention, see `themes/EXPLAIN.md` and `ital8cms-theme-creator`). Do not invent a third location.
+Do not write pages under `themes/<selectedTheme>/www/`: the theme key `wwwCustomPath` has no effect, and nobody would ever see them. A user who wants the pages to travel with the theme must set `"wwwPath": "/themes/<selectedTheme>/www"`: propose it, and explain that media, sitemap and navbars move there too.
 
 ## Step 5 — Page-creation loop
 
@@ -153,7 +148,6 @@ Print a single, short summary:
 - Pages created (relative paths, one per line)
 - Whether `activeTheme` was updated or still needs a manual edit
 - Reminder to restart the server (`npm start` or `node index.js`) so the changes take effect
-- If `wwwCustomPath: 1` was used, remind the user that pages live inside the theme folder and travel with the theme
 
 Do **not**:
 - Run `npm install`
@@ -193,7 +187,7 @@ If the current directory is not an ital8cms project, this skill cannot operate �
 - [ ] Ask: existing theme or new one?
 - [ ] If new: invoke `ital8cms-theme-creator` and wait for completion
 - [ ] Offer to update `activeTheme` (narrow Edit only)
-- [ ] Resolve `<publicRoot>` from `wwwCustomPath` + `wwwPath`
+- [ ] Resolve `<publicRoot>` from `wwwPath`
 - [ ] List the theme's templates; for each requested page, pick one
 - [ ] Loop: name → title → template → short content → write
 - [ ] Print the final summary; do not start the server

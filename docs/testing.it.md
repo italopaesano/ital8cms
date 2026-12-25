@@ -411,10 +411,9 @@ che il validatore non guarda.
 | Coppia `.default`/vivo del descrittore | `schemaVersion` intero e prima chiave, `isInstalled` assente dal `.default`, `isAdminTheme` non alla deriva fra i due |
 | Coerenza con `ital8Config.json5` | Il tema admin attivo deve dichiarare `isAdminTheme: true`; quello pubblico no |
 
-`wwwCustomPath` è verificato come **implicazione a senso unico**: col flag acceso la
-cartella `www/` del tema deve esistere (è l'unica radice servita, e dichiararlo
-senza averla significa 404 su tutto il sito); col flag spento un `www/` nel tema è
-inerte — `getWwwPath()` lo ignora — e non viene vietato.
+`wwwCustomPath` è verificato come **implicazione a senso unico**: chi lo accende deve
+avere la cartella `www/`; un `www/` col flag spento non è vietato. Oggi il CMS non legge
+quella chiave: vedi [`themes/EXPLAIN.md`](../themes/EXPLAIN.md).
 
 Creando un tema nuovo, lo scaffolding della skill `ital8cms-theme-creator` genera
 il file: saltarlo è il modo in cui un tema esce silenziosamente dalla copertura.

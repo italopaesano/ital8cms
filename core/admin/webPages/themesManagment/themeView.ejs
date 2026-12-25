@@ -332,12 +332,6 @@ function renderConfiguration(theme) {
                 : '<span class="badge bg-danger">No</span>'
         },
         { label: 'Weight', value: config.weight || 0 },
-        {
-            label: 'Custom WWW Path',
-            value: config.wwwCustomPath
-                ? '<span class="badge bg-info">Si</span>'
-                : '<span class="badge bg-secondary">No</span>'
-        },
         { label: 'Percorso', value: `<small class="text-muted">${escapeHtml(theme.path)}</small>` }
     ];
 

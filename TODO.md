@@ -39,6 +39,14 @@ spetta al maintainer. Chi riprende in mano il progetto può partire da qui.
 Le voci con un rimando hanno la trattazione completa nella sezione indicata; quelle
 senza rimando sono descritte per intero qui perché non hanno una voce propria altrove.
 
+- [ ] **`wwwCustomPath` dei temi: realizzarlo o toglierlo.** La chiave è in ogni
+      `themeConfig` e fino alla v4.0.4 cinque documenti e due skill la descrivevano come
+      funzionante, ma il server non l'ha mai letta: serve sempre `wwwPath`. Ora i
+      documenti lo dicono e l'editor delle pagine segue il server. Le uscite: *(a)*
+      toglierla, con una migrazione dei `themeConfig` (consigliata: `wwwPath` fa già la
+      stessa cosa, e media, sitemap e navbar lo seguono); *(b)* realizzarla, con un punto
+      solo che dice quale cartella è servita al posto dei sei che oggi compongono
+      `wwwPath`, sapendo che chi l'ha accesa vedrebbe cambiare sito all'aggiornamento.
 - [x] ~~**Quattro nomi da confermare per le zone dello spazio URL** → §9.~~
       **Chiusi il 2026-10-30.** Confermati `{{admin}}` (nome di **zona**, non di chiave:
       la zona `site` non ha un `sitePrefix`, quindi lo schema « nome della chiave » non

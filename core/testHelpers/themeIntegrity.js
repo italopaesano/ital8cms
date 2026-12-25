@@ -254,12 +254,10 @@ function describeThemeIntegrity(themeTestsDir) {
         const declared = Boolean(loadJson5(liveConfigPath).wwwCustomPath);
         const wwwExists = fs.existsSync(path.join(themeRoot, 'www'));
 
-        // Implicazione a SENSO UNICO, come la risolve `pagesManagment.getWwwPath()`.
-        // Col flag ACCESO la cartella del tema è l'unica radice servita:
-        // dichiararlo senza averla significa 404 su tutto il sito. Col flag spento
-        // si serve il `/www` del progetto e un `www/` dentro il tema viene
-        // semplicemente ignorato — inerte, non un errore: vietarlo sarebbe una
-        // regola che il progetto non ha mai fatto, e boccerebbe un tema legittimo.
+        // Implicazione a SENSO UNICO: chi lo dichiara deve avere la cartella. Un `www/`
+        // col flag spento non è un errore: vietarlo sarebbe una regola che il progetto
+        // non ha mai fatto, e boccerebbe un tema legittimo. Oggi il CMS non legge questa
+        // chiave: si serve `wwwPath` (themes/EXPLAIN.md → wwwCustomPath).
         expect({ declared, wwwExists }).not.toEqual({ declared: true, wwwExists: false });
       });
     });
