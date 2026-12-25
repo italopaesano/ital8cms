@@ -14,7 +14,7 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
-- v4.0.4 (2026-12-25): **`koa-classic-server` 5.3.4** - Tre correzioni nel modulo che serve i file del sito. La `0.0.1-beta.13` è uscita con la 5.3.3.
+- v4.0.4 (2026-12-25): **Versione `0.0.1-beta.14`: `koa-classic-server` 5.3.4** - Tre correzioni nel modulo che serve i file del sito. La `0.0.1-beta.13` è uscita con la 5.3.3.
   - **Una pipa, un socket o un dispositivo sotto `/www` bloccava il sito:** dopo poche richieste a quell'indirizzo non rispondeva più nessuna pagina. Ora riceve 404.
   - **Un file che cresce mentre lo si scarica**, per esempio un log, arrivava più lungo di quanto dichiarato, e i byte in più finivano nella risposta successiva. Ora ne arrivano quanti dichiarati.
   - **L'elenco di una cartella aperta con due barre** (`//cartella/`) aveva link verso un altro sito. Qui quell'indirizzo riceveva già 400, a meno di aver spento `rejectNonCanonicalPaths`.
