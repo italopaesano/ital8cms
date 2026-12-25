@@ -116,7 +116,7 @@ Quando più pattern matchano lo stesso URL decide il **tipo**: `Esatto (1000) > 
 
 Una regola protegge la **pagina**, non un modo di scriverne l'indirizzo:
 
-- `/area/` e `/area/index.ejs` sono la stessa pagina (i file indice sono quelli di `ital8Config.json5 → indexFiles`): una regola su uno vale per l'altro. Vale anche una regola su `/area`, senza barra finale, che però può solo aggiungere una protezione;
+- `/area/` e `/area/index.ejs` sono la stessa pagina (i file indice sono quelli di `ital8Config.json5 → indexFiles`): una regola su uno vale per l'altro. Vale anche una regola su `/area`, senza barra finale, che però può solo aggiungere una protezione (con `hideExtension` acceso `/area` è anche la pagina `/area.ejs`: per proteggere soltanto quella si scrive `/area.ejs`);
 - con `hideExtension` acceso, `/area/pagina` e `/area/pagina.ejs` sono la stessa;
 - l'indirizzo è letto come lo legge il server dei file: `/riservat%61/x` è `/riservata/x`. Un indirizzo che non si può decodificare riceve 400;
 - un pattern si può scrivere in chiaro (`/perché/**`) o copiare dal browser (`/perch%C3%A9/**`). Lo spazio si scrive sempre `%20`.

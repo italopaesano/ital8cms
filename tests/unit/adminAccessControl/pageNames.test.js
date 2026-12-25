@@ -63,10 +63,20 @@ test.each([
   ['/pagina.ejs', { '/pagina': ROOT }, 'root'],
   ['/pagina', { '/*.ejs': ROOT }, 'root'],
   ['/pagina', { 'regex:/pag.*\\.ejs': ROOT }, 'root'],
+  ['/pagina.ejs', { 'regex:/pagina': ROOT }, 'root'],
   ['/area/index', { '/area/': ROOT }, 'root'],
   ['/area/', { 'regex:.*\\.ejs': ROOT }, 'root'],
-  // here `/area` is the page area.ejs, not the folder: the two do not mix
-  ['/area/', { '/area': ROOT }, 'all'],
+  // here `/area` is also the page area.ejs. Whoever writes it may mean the folder...
+  ['/area/', { '/area': ROOT }, 'root'],
+  ['/area/index', { '/area': ROOT }, 'root'],
+  ['/area', { '/area': ROOT }, 'root'],
+  ['/città/', { '/citt%C3%A0': ROOT }, 'root'],
+  ['/area/doc.txt', { '/area': ROOT }, 'all'],
+  // ...unless what is written says that it is the page
+  ['/area/', { '/area.ejs': ROOT }, 'all'],
+  ['/area/', { '/area': ROOT, '/area/': OPEN }, 'all'],
+  ['/area/', { '/area': ROOT, '/area/index.ejs': LOGIN }, 'logged'],
+  ['/area/', { '/area': ROOT, '/area/**': OPEN }, 'root'],
   ['/area', { '/area/**': ROOT }, 'all'],
   ['/area/', { '/area.ejs': OPEN, '/area/**': ROOT }, 'root'],
 ])('with the extension hidden, %s with %j: %s', (url, rules, expected) => {

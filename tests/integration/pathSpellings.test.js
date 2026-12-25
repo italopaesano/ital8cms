@@ -36,6 +36,7 @@ const RULES = {
   '/area/index.ejs': ['/area/index.ejs', '/area/'],
   '/altra/*.ejs': ['/altra/pagina.ejs', '/altra/'],
   '/cartella/': ['/cartella/', '/cartella/index.ejs'],
+  '/clienti': ['/clienti/', '/clienti/index.ejs'],
   'regex:/numeri/[0-9]+\\.txt': ['/numeri/42.txt'],
   '/con%20(parentesi)/**': ['/con (parentesi)/100%.txt'],
 };

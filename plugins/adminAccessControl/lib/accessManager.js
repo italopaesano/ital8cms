@@ -20,6 +20,7 @@ const {
   resolvePathZones,
   resolveRuleset,
   zoneForPath,
+  pageNames,
   tightenAccess,
   pathWithoutPrefix,
 } = require('../../../core/pathZoneResolver');
@@ -315,10 +316,10 @@ class AccessManager {
   /**
    * Every rule that decides for a page, whatever name the visitor called it by.
    *
-   * A page has more than one name: `/area/` is `/area/index.ejs`, and with hideExtension
-   * `/x` is `/x.ejs`. A rule on one of them is a rule on the page: otherwise it protects a
-   * way of writing the address. So, for each FILE the path may open, the strongest rule
-   * among those that match any of its names; and all of them must let the visitor in.
+   * A page has more than one name (`pageNames`), and a rule on one of them is a rule on the
+   * page: otherwise it protects a way of writing the address. So, for each FILE the path may
+   * open, the strongest rule among those that match any of its names; and all of them must
+   * let the visitor in.
    *
    * @param {string} url - logical path
    * @param {object} zone - its zone
@@ -326,25 +327,17 @@ class AccessManager {
    * @returns {Array<object|null>} one or more; `null` = a file that no rule names
    */
   _decidingRules(url, zone, rules) {
-    const { indexFiles = [], ext = null } = zone || {};
-    const isFolder = url.endsWith('/');
-    const files = isFolder ? indexFiles.map((name) => url + name) : [url];
-    if (ext && !isFolder && path.posix.extname(url) === '') files.push(url + ext);
-    if (files.length === 0) files.push(url);
-
     const deciding = [];
-    for (const file of files) {
-      const folder = file.slice(0, file.lastIndexOf('/') + 1);
-      const names = [url, file];
-      if (ext && file.endsWith(ext)) names.push(file.slice(0, -ext.length));
-      if (indexFiles.includes(file.slice(folder.length))) names.push(folder);
-      // Encoded too: a `regex:` may describe the address as browsers send it.
-      deciding.push(...this._strongestRules([...names, ...names.map(encodeURI)], rules));
+    for (const { folder, isIndex, names } of pageNames(url, zone)) {
+      deciding.push(...this._strongestRules(names, rules));
 
-      // A rule on `/area`, with no final slash, is meant for the folder. It can only add
-      // a protection: with hideExtension that is the name of a page, `/area.ejs`.
-      const bareFolder = folder.slice(0, -1);
-      if (!ext && names.includes(folder) && Object.prototype.hasOwnProperty.call(rules, bareFolder)) deciding.push(rules[bareFolder]);
+      // `/area`, with no final slash, is how people write the folder too: such a rule counts,
+      // and can only add a protection. Where the extension is hidden it is also the name of
+      // the page `/area.ejs`: it is only that if the rule was derived from it, or if another
+      // rule names the folder.
+      const bare = isIndex ? rules[folder.slice(0, -1)] : undefined;
+      const isAnotherPage = bare && zone?.ext && (bare.derivedFrom?.endsWith(zone.ext) || names.some((name) => rules[name]));
+      if (bare && !isAnotherPage) deciding.push(bare);
     }
     return deciding;
   }
@@ -353,7 +346,7 @@ class AccessManager {
   _strongestRules(names, rules) {
     let strongest = [null];
     let highest = -Infinity;
-    for (const name of new Set(names)) {
+    for (const name of names) {
       const rule = this.patternMatcher.findMatchingRule(name, rules);
       if (!rule) continue;
       const priority = rule.priority ?? this.patternMatcher.getPatternInfo(rule.pattern).priority;

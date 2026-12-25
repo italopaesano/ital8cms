@@ -72,6 +72,7 @@
 
 'use strict';
 
+const { posix } = require('path');
 const { canonicalizePath } = require('./pathCanonicalizer');
 
 // ─── Definizione delle zone ──────────────────────────────────────────────────
@@ -568,6 +569,36 @@ function zoneForPath(pathOrPattern, zones) {
 }
 
 /**
+ * The files a path may open, each with every name it answers to.
+ *
+ * A page has more than one name: `/area/` is `/area/index.ejs`, and with hideExtension `/x`
+ * is `/x.ejs`. Whoever looks for the rule of a page must look for all of them, or the rule
+ * holds for one way of asking and not for the page. The names are also given encoded,
+ * because a `regex:` may describe the address as browsers send it.
+ *
+ * @param {string} url - logical path
+ * @param {object|null} zone - its zone (`zoneForPath`)
+ * @returns {Array<{folder: string, isIndex: boolean, names: string[]}>} at least one; `folder`
+ *   is the one the file is in, and `isIndex` says that the file is what the folder shows
+ */
+function pageNames(url, zone) {
+  const { indexFiles = [], ext = null } = zone || {};
+  const isFolder = url.endsWith('/');
+  const files = isFolder ? indexFiles.map((name) => url + name) : [url];
+  if (ext && !isFolder && posix.extname(url) === '') files.push(url + ext);
+  if (files.length === 0) files.push(url);
+
+  return files.map((file) => {
+    const folder = file.slice(0, file.lastIndexOf('/') + 1);
+    const isIndex = file.endsWith('/') || indexFiles.includes(file.slice(folder.length));
+    const names = [url, file];
+    if (ext && file.endsWith(ext)) names.push(file.slice(0, -ext.length));
+    if (isIndex) names.push(folder);
+    return { folder, isIndex, names: [...new Set([...names, ...names.map(encodeURI)])] };
+  });
+}
+
+/**
  * Risolve i segnaposti di UN pattern.
  *
  * @param {string} pattern - Pattern grezzo, con o senza segnaposti.
@@ -936,6 +967,7 @@ module.exports = {
   resolvePattern,
   resolvePatternList,
   zoneForPath,
+  pageNames,
   tightenAccess,
   violatesBaseline,
   ZONE_NAMES,
