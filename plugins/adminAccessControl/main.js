@@ -17,6 +17,7 @@ const RuleValidator = require('./lib/ruleValidator');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { pathWithoutPrefix } = require('../../core/pathZoneResolver');
 
 // Carica configurazione principale per ottenere apiPrefix
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
@@ -258,8 +259,12 @@ module.exports = {
             // Simula utente con ruoli specificati, oppure nessun utente.
             const mockUser = asAnonymous ? null : { roleIds };
 
+            // The address may be typed or pasted from the browser: read it as a request.
+            const address = pathWithoutPrefix(String(url).split(/[?#]/)[0], ital8Conf.globalPrefix);
+
             // Testa accesso
-            const accessResult = accessManager.checkAccess(url, mockUser);
+            const accessResult = ruleValidator.checkRouteAccess(address, mockUser)
+              || accessManager.checkAccess(address, mockUser);
 
             ctx.body = {
               success: true,

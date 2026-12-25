@@ -98,7 +98,14 @@
   //   - Match esatto: "/dashboard.ejs"
   //   - Wildcard singolo: "/content/*.ejs" (non ricorsivo)
   //   - Wildcard ricorsivo: "/content/**" (tutti i livelli)
-  //   - Regex: "regex:^{{api}}/user/\\d+$" (prefisso "regex:" obbligatorio)
+  //   - Regex: "regex:^/archivio/\\d{4}/.*$" (prefisso "regex:" obbligatorio)
+  //
+  // Le regole valgono per le PAGINE. Chi può chiamare una rotta {{api}}/… lo decide il
+  // plugin a cui appartiene (campo `access` nel suo codice): una regola scritta lì non
+  // proteggerebbe nulla, e il pannello la rifiuta.
+  //
+  // Una pagina si protegge con uno qualsiasi dei suoi nomi: "/area/" e "/area/index.ejs"
+  // sono la stessa, e una lettera scritta %61 non cambia niente.
   //
   // ⚠ LE REGEX SONO ANCORATE: il corpo è compilato come `^(?:corpo)$`, quindi
   // descrive il path INTERO e non una sua sottostringa. "regex:/admin/users"
@@ -113,7 +120,7 @@
   //
   // Priorità automatica (da alta a bassa):
   //   1. Match esatto (es: /dashboard.ejs)
-  //   2. Regex (es: regex:^{{api}}/user/\\d+$)
+  //   2. Regex (es: regex:^/archivio/\\d{4}/.*$)
   //   3. Wildcard singolo (es: /content/*.ejs)
   //   4. Wildcard ricorsivo (es: {{admin}}/**)
   //
