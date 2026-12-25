@@ -627,4 +627,27 @@ describe('navbarValidator', () => {
       expect(result.warnings.length).toBeGreaterThan(0);
     });
   });
+
+  // ─── What is not a navbar at all ──────────────────────────────────────────
+
+  describe('values that are not what they should be', () => {
+    test.each(['null', '5', '[]', '"testo"', 'true'])('a file with only %s is refused, without breaking', (content) => {
+      expect(validate(content)).toMatchObject({ valid: false, errors: [expect.stringContaining('must contain an object')] });
+    });
+
+    test.each([
+      ['a null item', { left: [null] }, 'sections.left[0]: must be an object, found null'],
+      ['a number among the items', { right: [{ label: 'A', href: '/' }, 3] }, 'sections.right[1]: must be an object, found 3'],
+      ['a null inside a dropdown', { left: [{ type: 'dropdown', label: 'D', items: [null] }] }, 'sections.left[0].items[0]: must be an object, found null'],
+      ['a side that is not a list', { left: { label: 'A' } }, 'sections.left: must be an array of items'],
+      ['a side that is null', { right: null }, 'sections.right: must be an array of items'],
+    ])('%s: said, with its place', (_name, sections, message) => {
+      const { valid, errors } = validate(JSON.stringify({ settings: { id: 'x' }, sections }));
+      expect({ valid, errors }).toEqual({ valid: false, errors: [message] });
+    });
+
+    test('a side that is not there is fine', () => {
+      expect(validate("{ settings: { id: 'x' }, sections: { left: [] } }").valid).toBe(true);
+    });
+  });
 });

@@ -61,7 +61,7 @@ describe('navbarRenderer.render()', () => {
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    jest.spyOn(fs, 'existsSync').mockReturnValue(true);
+    jest.spyOn(fs, 'statSync').mockReturnValue({ mtimeMs: 1, size: 1, ino: 1 });
     loadJson5.mockReturnValue(minConfig());
   });
 
@@ -111,7 +111,7 @@ describe('navbarRenderer.render()', () => {
 
   describe('file loading', () => {
     test('file non trovato → warning + stringa vuota', () => {
-      fs.existsSync.mockReturnValue(false);
+      fs.statSync.mockImplementation(() => { throw new Error('ENOENT'); });
       const result = navbarRenderer.render({ name: 'missing' }, passData(), true, cache);
       expect(result).toBe('');
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('File not found'));
@@ -129,7 +129,7 @@ describe('navbarRenderer.render()', () => {
 
     test('il nome del file segue il pattern navbar.{name}.json5', () => {
       navbarRenderer.render({ name: 'customName' }, passData(), true, cache);
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         expect.stringContaining('navbar.customName.json5')
       );
     });

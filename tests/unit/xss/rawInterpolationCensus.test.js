@@ -68,7 +68,9 @@ const ESENZIONI = {
   'plugins/adminBootstrapNavbar/main.js  ::  indicatorBadge': 'idem: markup di badge costruito con etichette letterali',
   'plugins/adminBootstrapNavbar/main.js  ::  subIndicator.class': 'idem',
   'plugins/adminBootstrapNavbar/main.js  ::  subIndicator.badge': 'idem',
-  'plugins/adminBootstrapNavbar/main.js  ::  roles': 'array di ruoli (numeri) passato da Array.prototype.join',
+  // « Sono numeri » era la ragione scritta qui, ed era falsa: vengono dal file della
+  // navbar. Provato con valori ostili in tests/unit/adminBootstrapNavbar/hostileNavbar.test.js.
+  'plugins/adminBootstrapNavbar/main.js  ::  roles': 'escapato dove è costruito, poche righe sopra',
   'plugins/media/lib/pictureRenderer.js  ::  attrs.className': 'costruito con escapeHtml(options.className) alla riga 69',
   'plugins/media/lib/pictureRenderer.js  ::  attrs.loading': 'ternario fra "lazy" ed "eager", stringhe letterali',
   'plugins/media/lib/pictureRenderer.js  ::  imgSrcset': 'costruito da srcsetFor(), che escapa ogni URL',

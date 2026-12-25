@@ -24,6 +24,7 @@ const navbarTemplates = require('./lib/navbarTemplates');
 // would leave the preview - which renders inside the admin panel, in the browser
 // of a root/admin - with the original behaviour. See REVIEW-2026-12 -> A1.
 const { validateIconMarkup } = require('../bootstrapNavbar/lib/navbarIconValidator');
+const { drawableItems } = require('../bootstrapNavbar/lib/navbarRenderer');
 
 let myPluginSys = null;
 let cachedNavbarList = null; // Cached scan results
@@ -98,6 +99,15 @@ function resolveAndValidateFilePath(fileName) {
 function isValidNavbarName(name) {
   const pattern = new RegExp(`^[${pluginConfig.custom.allowedFileNameChars}]+$`);
   return pattern.test(name);
+}
+
+/** The verdict on a navbar, the same for the « Validate » button and for whoever writes one. */
+function validateContent(content) {
+  return navbarValidator.validate(content, {
+    wwwDir,
+    linkValidationSeverity: pluginConfig.custom.linkValidationSeverity,
+    roleData: loadRoleData(),
+  });
 }
 
 /**
@@ -232,6 +242,15 @@ function getRouteArray() {
         return;
       }
 
+      // The page validates before saving, but a page is not a guarantee: a broken file
+      // written here goes on every page that shows this menu.
+      const { valid, errors, warnings } = validateContent(typeof content === 'string' ? content : '');
+      if (!valid) {
+        ctx.status = 400;
+        ctx.body = { success: false, error: `not saved: ${errors.join('; ')}`, errors, warnings };
+        return;
+      }
+
       // Save
       const result = navbarFileManager.saveNavbarFile(
         resolved.filePath,
@@ -264,14 +283,7 @@ function getRouteArray() {
         return;
       }
 
-      const roleData = loadRoleData();
-      const result = navbarValidator.validate(content, {
-        wwwDir,
-        linkValidationSeverity: pluginConfig.custom.linkValidationSeverity,
-        roleData,
-      });
-
-      ctx.body = result;
+      ctx.body = validateContent(content);
       ctx.type = 'application/json';
     },
   });
@@ -293,7 +305,7 @@ function getRouteArray() {
       let config;
       try {
         const JSON5 = require('json5');
-        config = JSON5.parse(content);
+        config = JSON5.parse(content) || {};
       } catch (parseErr) {
         ctx.body = { success: false, error: `JSON5 parse error: ${parseErr.message}` };
         return;
@@ -335,8 +347,8 @@ function getRouteArray() {
           colorScheme: settings.colorScheme,
           bgClass: settings.bgClass,
           expandAt: settings.expandAt,
-          itemsLeft: (sections.left || []).length,
-          itemsRight: (sections.right || []).length,
+          itemsLeft: drawableItems(sections.left).length,
+          itemsRight: drawableItems(sections.right).length,
         },
         bootstrap: {
           css: bootstrapUrls ? bootstrapUrls.cssUrl : `${ital8Conf.globalPrefix}/${ital8Conf.apiPrefix}/bootstrap/css/bootstrap.min.css`,
@@ -417,6 +429,13 @@ function getRouteArray() {
         default:
           ctx.body = { success: false, error: 'Invalid mode. Use: empty, template, duplicate' };
           return;
+      }
+
+      // Only a copy can have errors: those of the file it comes from.
+      const { valid, errors } = validateContent(content);
+      if (!valid) {
+        ctx.body = { success: false, error: `not created, the original has errors: ${errors.join('; ')}`, errors };
+        return;
       }
 
       const result = navbarFileManager.createNavbarFile(filePath, content);
@@ -579,9 +598,7 @@ function renderPreviewWithIndicators(config, settings, navbarRenderer) {
  * Renders items for preview with visibility indicators
  */
 function renderPreviewItems(items, settings) {
-  if (!Array.isArray(items)) return '';
-
-  return items.map(item => {
+  return drawableItems(items).map(item => {
     if (item.type === 'separator') {
       return '<li class="nav-item"><span class="nav-link disabled px-1">|</span></li>';
     }
@@ -597,7 +614,7 @@ function renderPreviewItems(items, settings) {
     if (item.type === 'dropdown') {
       const icon = item.icon ? `${validateIconMarkup(item.icon).safe} ` : '';
       const label = escapeHtml(item.label || '');
-      const subItems = (item.items || []).map(subItem => {
+      const subItems = drawableItems(item.items).map(subItem => {
         if (subItem.type === 'divider') {
           return '<li><hr class="dropdown-divider"></li>';
         }
@@ -625,8 +642,10 @@ function renderPreviewItems(items, settings) {
  */
 function getVisibilityIndicator(item) {
   if (item.showWhen === 'authenticated' || item.requiresAuth === true) {
-    const roles = (item.allowedRoles && item.allowedRoles.length > 0)
-      ? ` [${item.allowedRoles.join(',')}]`
+    // Escaped: whoever may write a navbar must not run code in the browser of whoever
+    // opens it, who may be root.
+    const roles = (Array.isArray(item.allowedRoles) && item.allowedRoles.length > 0)
+      ? escapeHtml(` [${item.allowedRoles.join(',')}]`)
       : '';
     return {
       class: 'preview-auth-required',

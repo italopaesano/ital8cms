@@ -644,7 +644,8 @@
         // Auto-preview after successful save
         showPreview();
       } else {
-        showAlert(`Save error: ${result.error}`, 'danger');
+        (result.errors || []).forEach(err => showMessage(err, 'error'));
+        showAlert(result.errors ? 'Cannot save: validation errors found' : `Save error: ${result.error}`, 'danger');
       }
     } catch (error) {
       showAlert(`Save error: ${error.message}`, 'danger');

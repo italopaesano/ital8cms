@@ -8,7 +8,7 @@ const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
 let pluginConfig = loadJson5(path.join(getPluginDataFolder(__dirname), 'pluginConfig.json5'));
 const pluginName = path.basename(__dirname);
 
-// Cache for parsed navbar configurations (used in production mode)
+// Parsed navbar files, read again when they change (used in production mode)
 const navbarCache = new Map();
 
 // Debug mode flag (true = re-read files every request)
@@ -27,7 +27,7 @@ function loadPlugin(pluginSys, pathPluginFolder) {
   if (isDebugMode) {
     console.log(`[${pluginName}] Loaded in DEBUG mode (navbar files re-read on every request)`);
   } else {
-    console.log(`[${pluginName}] Loaded in PRODUCTION mode (navbar files cached)`);
+    console.log(`[${pluginName}] Loaded in PRODUCTION mode (navbar files re-read when they change)`);
   }
 }
 
@@ -76,7 +76,13 @@ function getObjectToShareToWebPages() {
      * }, passData) %>
      */
     render: (options, passData) => {
-      return navbarRenderer.render(options, passData, isDebugMode, navbarCache, { projectRoot, servingPaths });
+      try {
+        return navbarRenderer.render(options, passData, isDebugMode, navbarCache, { projectRoot, servingPaths });
+      } catch (err) {
+        // A menu is a part of the page: without it the page is poorer, not broken.
+        console.error(`[${pluginName}] navbar "${options && options.name}" left out of the page: ${err.stack}`);
+        return '';
+      }
     },
   };
 }

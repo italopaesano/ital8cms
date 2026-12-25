@@ -27,6 +27,8 @@ const VALID_POSITIONS = ['start', 'end'];
 const VALID_SHOW_WHEN = ['authenticated', 'unauthenticated'];
 const VALID_ITEM_TYPES = ['dropdown', 'separator', 'divider'];
 
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
 /**
  * Validates a navbar JSON5 string
  * @param {string} content - JSON5 content string
@@ -50,11 +52,15 @@ function validate(content, options = {}) {
   }
 
   // 2. Check required top-level structure
-  if (!config.settings || typeof config.settings !== 'object') {
+  if (!isPlainObject(config)) {
+    return { valid: false, errors: ['The file must contain an object: { settings: { … }, sections: { … } }'], warnings };
+  }
+
+  if (!isPlainObject(config.settings)) {
     errors.push('Missing or invalid "settings" object');
   }
 
-  if (!config.sections || typeof config.sections !== 'object') {
+  if (!isPlainObject(config.sections)) {
     errors.push('Missing or invalid "sections" object');
   }
 
@@ -67,12 +73,12 @@ function validate(content, options = {}) {
   validateSettings(config.settings, errors, warnings);
 
   // 4. Validate sections
-  if (config.sections.left && Array.isArray(config.sections.left)) {
-    validateItems(config.sections.left, 'sections.left', errors, warnings, options);
-  }
-
-  if (config.sections.right && Array.isArray(config.sections.right)) {
-    validateItems(config.sections.right, 'sections.right', errors, warnings, options);
+  for (const side of ['left', 'right']) {
+    const items = config.sections[side];
+    if (items === undefined) continue;
+    // Anything else is not drawn at all: the menu would disappear without a word.
+    if (!Array.isArray(items)) errors.push(`sections.${side}: must be an array of items`);
+    else validateItems(items, `sections.${side}`, errors, warnings, options);
   }
 
   return { valid: errors.length === 0, errors, warnings };
@@ -124,6 +130,11 @@ function validateSettings(settings, errors, warnings) {
 function validateItems(items, sectionPath, errors, warnings, options) {
   items.forEach((item, index) => {
     const itemPath = `${sectionPath}[${index}]`;
+
+    if (!isPlainObject(item)) {
+      errors.push(`${itemPath}: must be an object, found ${JSON.stringify(item)}`);
+      return;
+    }
 
     // Separator and divider have no required fields
     if (item.type === 'separator' || item.type === 'divider') {
