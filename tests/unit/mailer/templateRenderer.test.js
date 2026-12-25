@@ -65,7 +65,25 @@ describe('TemplateRenderer', () => {
 
     test('sets templates dir to {pluginFolder}/templates', () => {
       const renderer = new TemplateRenderer(tempDir);
-      expect(renderer._templatesDir).toBe(path.join(tempDir, 'templates'));
+      expect(renderer._templatesDirs).toEqual([path.join(tempDir, 'templates')]);
+    });
+  });
+
+  // ── The two folders ──
+
+  describe('i template di chi usa il sito', () => {
+    test('vincono su quelli forniti, si aggiungono, e gli altri restano', async () => {
+      const shipped = createFakePluginFolder(path.join(tempDir, 'code'), { welcome: 'fornito', example: 'esempio' });
+      const own = createFakePluginFolder(path.join(tempDir, 'data'), { welcome: 'mio', invito: 'invito' });
+      const renderer = new TemplateRenderer(shipped, own);
+      expect(renderer.list()).toEqual(['example', 'invito', 'welcome']);
+      expect([await renderer.render('welcome'), await renderer.render('example'), await renderer.render('invito')]).toEqual(['mio', 'esempio', 'invito']);
+      await expect(renderer.render('manca')).rejects.toThrow(/data.templates.manca\.ejs oppure .*code.templates.manca\.ejs/);
+    });
+
+    test('senza la loro cartella valgono quelli forniti', async () => {
+      const renderer = new TemplateRenderer(createFakePluginFolder(path.join(tempDir, 'code'), { welcome: 'fornito' }), path.join(tempDir, 'data'));
+      expect([renderer.list(), await renderer.render('welcome')]).toEqual([['welcome'], 'fornito']);
     });
   });
 

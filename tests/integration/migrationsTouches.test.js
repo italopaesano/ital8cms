@@ -20,8 +20,8 @@
  *   1. `backupTouchedFiles()` — il backup del file PRIMA che lo step lo modifichi.
  *      Con il path sbagliato la migrazione riscrive il config senza rete, e il CLI
  *      dichiara zero backup all'operatore.
- *   2. `alignTouchedSchemaVersions()` — l'allineamento della `schemaVersion` dei
- *      file secondari, che senza il path resta indietro.
+ *   2. `settleTouchedFiles()` — le chiavi nuove del default e la `schemaVersion` dei
+ *      file secondari, che senza il path restano indietro.
  *   3. `protectedLivePaths` — l'esclusione dal merge additivo del boot, che
  *      altrimenti allineerebbe il file bruciando il trigger della migrazione.
  *

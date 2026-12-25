@@ -139,10 +139,11 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     expect(fs.existsSync(path.join(PLUGIN_DIR, 'pluginConfig.default.json5'))).toBe(true);
     const live = loadJson5(path.join(PLUGIN_DIR, 'pluginConfig.json5'));
     expect(live.active).toBe(1);
-    expect(live.isInstalled).toBe(1);
+    // Scaricato, non installato: dipendenze e installPlugin() le fa il boot, che guarda qui.
+    expect(live.isInstalled).toBeUndefined();
     expect(live.custom.greeting).toBe('dal default');
 
-    // I commenti del .default sopravvivono alla scrittura di active/isInstalled.
+    // I commenti del .default sopravvivono alla scrittura di active.
     expect(fs.readFileSync(path.join(PLUGIN_DIR, 'pluginConfig.json5'), 'utf8'))
       .toContain("// commento che deve sopravvivere all'installazione");
 
@@ -151,7 +152,6 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
 
     expect(job.result.pluginName).toBe(PLUGIN_NAME);
     expect(job.result.active).toBe(true);
-    expect(job.result.isInstalled).toBe(true);
   }, 30000);
 
   test('un repo che pubblica anche il vivo: installazione ok, warning, il default vince', async () => {
@@ -176,7 +176,7 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
 
     expect(job.error).toBeNull();
     expect(fs.readdirSync(DATA_DIR).sort()).toEqual(['fixtureStore.json5', 'pluginConfig.json5']);
-    expect(loadJson5(path.join(DATA_DIR, 'pluginConfig.json5'))).toMatchObject({ active: 1, isInstalled: 1, custom: { greeting: 'dal default' } });
+    expect(loadJson5(path.join(DATA_DIR, 'pluginConfig.json5'))).toMatchObject({ active: 1, custom: { greeting: 'dal default' } });
     expect(fs.existsSync(path.join(PLUGIN_DIR, 'pluginConfig.json5'))).toBe(false);
   }, 30000);
 
@@ -211,7 +211,7 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     await pluginsInstall._runInstall(job, { cloneTimeoutMs: 30000, maxJobHistory: 50 });
 
     expect(job.error).toBeNull();
-    expect(loadJson5(path.join(DATA_DIR, 'pluginConfig.json5'))).toMatchObject({ active: 1, isInstalled: 1, custom: { greeting: 'scelto da me' } });
+    expect(loadJson5(path.join(DATA_DIR, 'pluginConfig.json5'))).toMatchObject({ active: 1, custom: { greeting: 'scelto da me' } });
     expect(fs.readFileSync(path.join(DATA_DIR, 'pluginConfig.json5'), 'utf8')).toContain('// mia');
     expect(fs.readdirSync(DATA_DIR).sort()).toEqual(['fixtureStore.json5', 'messaggi.jsonl', 'pluginConfig.json5']);
   }, 30000);
@@ -233,6 +233,7 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     expect(live).toMatchObject({ weight: 7, custom: { greeting: 'scelto da me' }, adminSections: ['nuova'], dependency: { bootstrap: '^1.0.0' }, nodeModuleDependency: {} });
     expect(live.dependency.sparito).toBeUndefined();
     expect(live.dbEngines).toBeUndefined();
+    expect(live.isInstalled).toBeUndefined(); // il codice è nuovo: al boot si installa
     expect(job.warnings).toEqual([]); // « isInstalled » è del vivo di prima, non un errore dell'autore
   }, 30000);
 
@@ -296,7 +297,7 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     expect(fs.existsSync(PLUGIN_DIR)).toBe(false);
   }, 30000);
 
-  test('con dipendenze npm dichiarate il plugin resta disattivato ma installato', async () => {
+  test('con dipendenze npm dichiarate il plugin resta disattivato', async () => {
     buildSourceRepo();
     const configPath = path.join(sourceRepoDir, 'pluginConfig.default.json5');
     fs.writeFileSync(
@@ -313,7 +314,7 @@ describe('pluginsInstall — flusso completo contro un repo git locale', () => {
     expect(job.status).toBe('success');
     const live = loadJson5(path.join(PLUGIN_DIR, 'pluginConfig.json5'));
     expect(live.active).toBe(0);
-    expect(live.isInstalled).toBe(1);
+    expect(live.isInstalled).toBeUndefined();
     expect(job.result.wasDeactivatedDueToNpmDeps).toBe(true);
   }, 30000);
 });

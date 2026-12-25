@@ -265,8 +265,11 @@ class pluginSys{
         const newVersion = pluginDescription.version;
         const oldVersion = pluginConfig.version || '0.0.0'; // mai eseguito prima → 0.0.0
 
-        if (!wasInstalled) {
+        if (!wasInstalled && !semver.valid(pluginConfig.version)) {
           // Installazione fresca: allinea il segnaposto senza eseguire l'upgrade.
+          // Se invece una versione è registrata ci sono dati di quella versione — un
+          // plugin reinstallato riusandoli, o rimasto fermo per una dipendenza mentre il
+          // suo codice veniva aggiornato — e saltare l'upgrade li lascerebbe indietro.
           if (semver.valid(newVersion)) {
             await setJson5Key(livePluginConfigPath, 'version', newVersion, { afterKey: 'schemaVersion' });
           }

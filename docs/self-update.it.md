@@ -1,4 +1,4 @@
-<!-- ital8doc v1-1 · tipo: guide · lang: it · rev: 3 · ref -->
+<!-- ital8doc v1-1 · tipo: guide · lang: it · rev: 4 · ref -->
 > 🌐 Italian reference edition (always up to date). English `self-update.md` is a stub until release.
 # Self-update, backup & restore — ital8cms
 
@@ -22,7 +22,8 @@ npm run deps-sync         # riconcilia le dipendenze npm di plugin/temi
 > così i comandi di `npm run cli` che lavorano sui file. `/data` è chiusa a tutti gli altri:
 > chi non può leggerla riceve un errore che lo dice. Per darla anche a un gruppo, per esempio
 > a quello che fa le copie: `chgrp -R <gruppo> data && chmod -R g+rX,o= data`. Le cartelle
-> che nasceranno dopo saranno aperte allo stesso gruppo.
+> che nasceranno dopo saranno aperte allo stesso gruppo, purché l'utente che esegue il CMS ne
+> faccia parte (`usermod -aG <gruppo> <utente>`): altrimenti restano chiuse, e il log lo dice.
 
 Tutti accettano `--help`. Gli script di backup/restore usano **solo built-in di
 Node** (niente dipendenze npm): restano usabili anche se `node_modules` è rotto —
@@ -65,10 +66,49 @@ si arresta e ti chiede di fermarlo a mano —
 fine lavoro riavvii con lo stesso supervisor. Solo lo scenario **self-managed**
 (bare `node index.js`) viene fermato/riavviato automaticamente (v1).
 
+### « Ci sono modifiche locali a file TRACCIATI »
+
+L'aggiornamento si ferma se un file del progetto è stato cambiato, perché lo
+sovrascriverebbe. In due casi la modifica è normale.
+
+**L'elenco contiene solo dei `package-lock.json`.** Li ha riscritti npm, di solito quello di
+Node 22. Passa a Node 24.15 o successivo, rimettili com'erano e rilancia:
+
+```bash
+git checkout HEAD -- '*package-lock.json'
+npm run update
+```
+
+**L'elenco contiene `www/index.ejs`, e sei alla `0.0.1-beta.7`.** Solo in quella versione la
+home era un file del progetto. Mettila da parte, aggiorna, e rimettila prima di riavviare:
+
+```bash
+cp www/index.ejs www/index.mia.ejs
+git checkout HEAD -- www/index.ejs
+npm run update
+mv www/index.mia.ejs www/index.ejs
+```
+
+### Aggiornare da una versione vecchia
+
+`npm run update` porta all'ultima versione in un passo solo, da qualunque versione dalla
+`0.0.1-beta.3` in poi. Quale hai lo dice `git describe --tags`: fino alla beta.11 il numero
+scritto in `package.json` era sbagliato.
+
+- **Il ri-clone chiesto dalle note della beta.11 non serve:** il comando scarica da sé anche i
+  tag riscritti. ⚠️ Non usare il `git reset --hard` che quelle note propongono: alla beta.7
+  cancella la home del sito.
+- **Se compare il box `[MIGRATE]`**, lancia i comandi che elenca e riavvia. Finché non lo fai
+  il sito funziona, ma con le regole di prima. Per esempio, venendo dalla beta.7, chi ha il
+  ruolo 1 vede ancora le pagine riservate a root, anche se non può usarle.
+- **Venendo dalla beta.7 o da più indietro**, il CMS può non partire: rifiuta le chiavi di
+  sessione di fabbrica (box `[SESSION]`) e un `accessControl.json5` sbagliato (box
+  `[ACCESS]`), che prima accettava. Il box dice come rimediare.
+
 ### Il primo avvio dopo il passaggio a `/data`
 
-Fino alla v3 ogni plugin teneva i suoi file — configurazioni, account, log — nella propria
-cartella, mescolati al codice. Dalla v4 stanno in **`/data/<plugin>/`**, e
+Fino alla `0.0.1-beta.12` ogni plugin teneva i suoi file — configurazioni, account, log —
+nella propria cartella, mescolati al codice. Dalla `0.0.1-beta.13` stanno in **`/data/<plugin>/`**, e
 un'installazione che si aggiorna li sposta **da sola al primo avvio**. Non c'è nulla da
 lanciare: `npm run update`, riavvio, e nel log compare il box `[RELOCATE]` con il numero di
 file spostati.
@@ -95,11 +135,26 @@ file spostati.
 
 ### Tornare a una versione vecchia
 
-`npm run update -- --tag <versione>` funziona anche all'indietro. Se la versione di arrivo
-non conosce `/data`, lo script riporta prima i file dei plugin in `plugins/<nome>/`: senza,
-quella versione non troverebbe gli account e ne creerebbe di **vuoti**. Se non ci riesce,
-si ferma senza aver cambiato nulla. Un'eccezione, che lo script elenca: i file la cui cartella
-di prima è fuori dal progetto restano in `/data`, perché là fuori non si scrive.
+`npm run update -- --tag <versione>` funziona anche all'indietro, fino alla
+`0.0.1-beta.9`. Se la versione di arrivo non conosce `/data`, lo script riporta prima i file
+dei plugin in `plugins/<nome>/`: senza, quella versione non troverebbe gli account e ne
+creerebbe di **vuoti**. Se non ci riesce, si ferma senza aver cambiato nulla. Un'eccezione, che
+lo script elenca: i file la cui cartella di prima è fuori dal progetto restano in `/data`,
+perché là fuori non si scrive.
+
+**Prima della beta.9** il comando si rifiuta: quelle versioni non sanno leggere le
+configurazioni di oggi, e non partirebbero. Si ripristina lo snapshot che `npm run update` ha
+fatto prima di aggiornare, con codice, configurazioni, account e pagine di quel momento:
+
+```bash
+npm run backup-list                 # è quello che finisce per _to-<versione nuova>
+npm run restore -- --name <nome>
+npm install
+```
+
+Tornando alla beta.7 rimetti anche qui la tua home: `mv www/index.mia.ejs www/index.ejs`.
+Quello che il sito ha scritto dopo l'aggiornamento non si perde: è nello snapshot
+`_pre-restore`.
 
 > ⚠️ **Un `git checkout` fatto a mano non lo fa.** Per tornare indietro si usa
 > `npm run update -- --tag`. Se è già successo, gli account non sono persi: sono in
@@ -124,9 +179,10 @@ calcolo della latest; `--tag` esplicito bypassa la discovery.
 
 Uno snapshot è una **cartella** in `backups/<timestamp>/` con `tree/` (la copia)
 e `manifest.json` (versione, sha git, node, cosa include). Esclusi di default:
-`node_modules` (`--with-node-modules` per includerli), `backups/`, `.git`
-(`--no-git`), `*.sock`. I dati utente e i config vivi — tutta `/data` — **sono**
-nello snapshot: sono la parte che conta preservare.
+`node_modules` (`--with-node-modules` per includerli), `backups/`, `*.sock`. I dati utente
+e i config vivi — tutta `/data` — **sono** nello snapshot: sono la parte che conta
+preservare. C'è anche `.git` (`--no-git` per escluderla): è ciò che permette al ripristino di
+tornare a un'altra versione.
 
 - **`restore`** ripristina in **overlay** (i file dello snapshot sovrascrivono i
   correnti; ciò che non è nello snapshot — es. `node_modules` — resta intatto).

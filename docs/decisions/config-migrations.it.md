@@ -1,4 +1,4 @@
-<!-- ital8doc v1-1 · tipo: decision · lang: it · rev: 1 · ref -->
+<!-- ital8doc v1-1 · tipo: decision · lang: it · rev: 2 · ref -->
 # Decisione: migrazione dei file di configurazione (`migrations/`)
 
 > **Stato: IMPLEMENTATA** (2026-07-30) — prerequisiti in v2.66.0, runner
@@ -194,6 +194,11 @@ dichiarato**. Oggi un `.default` con `schemaVersion` bumpata non distingue "bast
 merge" da "l'autore ha dimenticato la migrazione"; dichiarare lo step anche quando è
 banale elimina l'ambiguità, ed è la sua *assenza* a diventare un difetto rilevabile.
 
+**Vale anche all'indietro.** Chi dichiara la sua prima migrazione su un pacchetto che
+era già a v2 dichiara pure il salto `1 → 2`, che allora non ne aveva avuto bisogno: chi
+aggiorna da una versione vecchia parte da lì, e una catena con un buco viene scartata
+**per intero**. È successo a `dbApi`. Presidio: `tests/unit/core/migrationChainCensus.test.js`.
+
 ### 5. Contratto dello script
 
 ```javascript
@@ -261,7 +266,9 @@ per ogni pacchetto (nell'ordine delle dipendenze calcolato da pluginSys):
     script presente   → esegui; se lancia → STOP, non allineare
     merge additivo ricorsivo (completa le aggiunte, in entrambi i casi)
     verifica: ogni chiave del .default esiste nel vivo? (§8)
-    ✓ solo ora allinea schemaVersion (descrittore + file in `touches`)
+    ✓ solo ora allinea schemaVersion del descrittore
+    per ogni altro file in `touches` che nessuno step successivo deve ancora cambiare:
+      merge additivo ricorsivo, e allinea la sua schemaVersion
 ```
 
 - **La `schemaVersion` è una ricevuta, non un contatore di tentativi.** Allinearla
@@ -279,9 +286,17 @@ per ogni pacchetto (nell'ordine delle dipendenze calcolato da pluginSys):
   rinomina dichiarata perdeva la migrazione al primo avvio del server.
 - **Uno step alla volta**, allineando a ogni passo riuscito: un'interruzione lascia
   uno stato coerente e ripartibile.
-- **Chi allinea i file secondari:** lo step che gira è responsabile di **tutti** i
-  file in `touches`, descrittore incluso, e ne allinea le `schemaVersion`. Il merge
-  additivo passa dopo e completa i file che lo step non ha dichiarato.
+- **Chi completa i file secondari:** lo step che gira è responsabile di **tutti** i
+  file in `touches`, descrittore incluso. Dà ai secondari le chiavi che il loro default ha
+  guadagnato nel frattempo, e solo allora la `schemaVersion`. Il merge additivo del boot
+  passa dopo e completa i file che lo step non ha dichiarato.
+  *Verificato sul campo:* fino alla v4.0.2 allineava la sola versione, quindi al boot quei
+  file sembravano a posto e le chiavi non arrivavano mai. È successo ad `adminAccessControl`:
+  chi veniva dalla `0.0.1-beta.7` restava senza le regole che riservano a root le pagine del
+  server.
+- **Un file secondario che uno step successivo deve ancora cambiare resta com'è**, versione
+  compresa: il merge gli darebbe col valore di fabbrica la chiave che quello step sta per
+  rinominare.
 - **Catena interrotta:** se uno step in mezzo è `automatic: false`, il resto **non**
   viene applicato, anche se gli step successivi sarebbero automatici. Va detto
   esplicitamente all'admin, altrimenti vedrà "aggiornato a v2" e crederà di aver

@@ -14,6 +14,31 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.3 (2026-12-25): **Versione `0.0.1-beta.13`** - È il numero con cui si pubblica tutto ciò che è elencato da qui fino alla v3.67.0. L'ultima pubblicata era la `0.0.1-beta.12`, del 13 dicembre.
+  - **⚠️ Prima di aggiornare** serve Node 24.15 o successivo. Chi aveva installato con Node 22 può vedersi rifiutare `npm run update` per « modifiche locali » a `package-lock.json`: le ha fatte npm, e si tolgono con `git checkout HEAD -- '*package-lock.json'`.
+  - **⚠️ Chi è alla beta.7** ha la home fra i file del progetto: va messa da parte prima di aggiornare e rimessa dopo. Il `git reset --hard` proposto dalle note della beta.11 la cancella, e il ri-clone che chiedevano non serve: `npm run update` basta, dalla beta.3 in poi. → [`docs/self-update.it.md`](./docs/self-update.it.md)
+  - **Venendo dalla beta.7 le pagine del server restavano aperte al ruolo 1**, anche dopo la migrazione: le regole che le riservano a root non arrivavano mai. La migrazione segnava come aggiornati i file secondari di un plugin senza dar loro le chiavi nuove. Le azioni di quelle pagine erano comunque già riservate a root.
+  - **Il box `[MIGRATE]`** elenca un comando per ogni pacchetto da migrare. Mostrava solo il primo, e per un tema dimenticava `--theme`.
+  - **`npm run update -- --tag`** si rifiuta di tornare a prima della beta.9: quelle versioni non partono con le configurazioni di oggi, e la beta.7 metteva la sua home al posto di quella del sito. Si torna con lo snapshot fatto prima di aggiornare. Inoltre un tag scritto male fermava il sito prima di accorgersene, e un errore di rete lasciava un blocco che impediva il tentativo successivo.
+  - **`dbApi` acceso dopo l'aggiornamento non partiva**, e dal secondo avvio nessun avviso diceva perché: alla sua catena di migrazioni mancava il primo passo, quindi veniva scartata intera. Ora il box `[MIGRATE]` indica il comando: `npm run cli -- migrate dbApi`. Chi non usa un database può ignorarlo.
+  - **Provato** da ogni versione pubblicata, dalla beta.3 alla beta.12: installata, usata, aggiornata con il suo `npm run update`, migrata, riportata indietro e di nuovo avanti.
+  - **Test:** `migrationChainCensus.test.js` pretende che ogni pacchetto dichiari tutti i passi della sua catena.
+
+- v4.0.2 (2026-12-24): **Un plugin installato dal pannello non eseguiva mai la propria installazione** - Correzioni nate dalla revisione della v4.0.0.
+  - **⚠️ Se hai installato plugin dal pannello prima di questa versione:** la loro `installPlugin()` non è mai girata, e le tabelle o i file che crea possono mancare. Basta togliere la riga `"isInstalled": 1` da `/data/<plugin>/pluginConfig.json5` e riavviare. Da ora lo fa il boot, insieme alle dipendenze npm del plugin; e chi si reinstalla sui dati di una versione vecchia passa anche da `upgradePlugin()`.
+  - **⚠️ Comandi da terminale:** `uninstall`, `purge`, `reset` e `migrate` lanciati da uno script senza `--yes` uscivano con codice 0 **senza aver fatto nulla**. Ora il codice è 1, anche rispondendo di no, e con `--json` senza `--yes` rispondono con un errore.
+  - **Salvataggi dei pannelli:**
+    - Un'impostazione che il plugin non può applicare non viene salvata: torna il file di prima. Il pannello diceva « Scrittura fallita », ma il file era cambiato e al riavvio il plugin non partiva.
+    - Il form dei redirect, davanti a un file che non sa leggere, poteva **cancellare tutte le regole** con un clic.
+    - Una configurazione illeggibile appariva vuota, o `{}`. Ora la pagina dice l'errore e non offre di salvarla; se il testo c'è, l'editor lo apre per correggerlo.
+    - Due salvataggi vicini delle impostazioni di `analytics` ne perdevano uno.
+    - Attivare un plugin, o cambiarne la configurazione, cancellava i commenti del suo file.
+    - `rateLimiter` accettava come regole `null`, un numero o un elenco; `csrfProtection`, `seo` e `analytics` un elenco come impostazioni.
+    - I messaggi delle pagine di `sentinel` comparivano come chiavi (`saveRejected`) invece che come frasi.
+  - **`/data`:** il gruppo a cui la si è aperta entra anche nelle cartelle nuove, se l'utente del CMS ne fa parte; un collegamento a un disco non montato viene segnalato, e non nasconde più gli altri problemi.
+  - **`mailer`:** i modelli di email del sito vanno in `/data/mailer/templates/`, dove vincono su quelli forniti con lo stesso nome. In `plugins/` bloccavano gli aggiornamenti.
+  - **Per chi scrive plugin:** `configStore.save()` accetta anche una funzione dal valore attuale a quello nuovo, per chi ne cambia solo una parte. `sendSaveResult` restituisce `mtime`, e c'è `sendReadResult`.
+
 - v4.0.1 (2026-12-24): **La scheda del browser dice « Login » e non il titolo del tema** - Login, logout, profilo e « accesso negato » ripetevano `<html>`, `<head>`, `<body>` e `<title>`, che scrive già il tema. Del doppione il browser tiene il primo: il titolo della pagina non compariva mai.
   - **Il titolo si passa al tema** con `passData.pageTitle`, prima di includere `head.ejs`. Lo leggono i cinque temi pubblici del progetto; ⚠️ in un tema tuo, metti in `views/head.ejs` `<title><%= passData.pageTitle || 'Il tuo titolo' %></title>`, altrimenti resta il titolo del tema, come prima.
   - **⚠️ Chi ha CSS per quelle pagine:** le classi `plugin-page plugin-adminUsers page-login` stanno ora su un contenitore e non sul `<body>`. `.page-login .card` funziona come prima; `body.page-login` no.

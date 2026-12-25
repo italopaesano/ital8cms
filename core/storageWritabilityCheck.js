@@ -134,7 +134,7 @@ function remedyLines() {
     `${LOG_PREFIX}  Rimedi tipici:`,
     `${LOG_PREFIX}    • permessi/owner:   chown -R <utente-servizio> <dir>  |  chmod u+rwx <dir>`,
     `${LOG_PREFIX}    • systemd sandbox:  aggiungi la dir a ReadWritePaths= (o usa StateDirectory=)`,
-    `${LOG_PREFIX}    • root read-only:   sposta la data dir su un percorso scrivibile (config del plugin)`,
+    `${LOG_PREFIX}    • root read-only:   monta un disco scrivibile su data/, o fanne un collegamento a uno`,
     `${LOG_PREFIX}    • disco pieno:      libera spazio (ENOSPC)`,
   ];
 }
@@ -342,6 +342,13 @@ function adviseWritabilityForPluginsDir(pluginsDir, options = {}) {
   return false;
 }
 
+/** A link to a disk that is not mounted is the usual reason, and « no such file » does not say it. */
+function whereItWasLeading(dir, error) {
+  let target;
+  try { target = fs.readlinkSync(dir); } catch (_) { return error; }
+  return Object.assign(new Error(`è un collegamento a ${target}, che non si raggiunge: il disco è montato?`), { code: error.code });
+}
+
 /**
  * `/data` at boot: it holds password hashes, so the other users of the machine must not
  * open it; and it is where every plugin writes, so whoever runs the CMS must be able to.
@@ -373,9 +380,20 @@ function checkDataFolder(projectRoot, options = {}) {
     warn(`${LOG_PREFIX} ⚠  ${root} può essere letta dagli altri utenti della macchina, e contiene gli hash delle password: ${err.message}`);
   }
 
-  let folders = [];
-  try { folders = fs.readdirSync(root).filter(getPluginDataFolder.isPluginName).map((name) => path.join(root, name)).filter((dir) => fs.statSync(dir).isDirectory()); } catch (_) { /* the probe below says it */ }
-  const failures = probeFailures([root, ...folders].map((dir) => ({ plugin: path.relative(projectRoot, dir), dir, purpose: '' })));
+  const describe = (dir) => ({ plugin: path.relative(projectRoot, dir), dir, purpose: '' });
+  const folders = [];
+  const unreachable = [];
+  let names = [];
+  try { names = fs.readdirSync(root).filter(getPluginDataFolder.isPluginName); } catch (_) { /* the probe below says it */ }
+  for (const dir of names.map((name) => path.join(root, name))) {
+    // One by one: a folder that is not there must not hide the others.
+    try {
+      if (fs.statSync(dir).isDirectory()) folders.push(dir);
+    } catch (error) {
+      unreachable.push({ ...describe(dir), error: whereItWasLeading(dir, error) });
+    }
+  }
+  const failures = [...unreachable, ...probeFailures([root, ...folders].map(describe))];
   if (failures.length > 0) {
     warn(formatFailuresBox(
       `${LOG_PREFIX}  ⚠  Cartelle dei dati non scrivibili: il CMS parte, ma ciò che cambia non si salva`,

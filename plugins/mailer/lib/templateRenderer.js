@@ -7,7 +7,11 @@ const ejs  = require('ejs');
 /**
  * TemplateRenderer — Rendering template EJS per email
  *
- * I template si trovano in plugins/mailer/templates/{name}.ejs
+ * I template si cercano in due cartelle, prima quella di chi usa il sito:
+ *   /data/mailer/templates/     i tuoi, mai toccati da un aggiornamento
+ *   plugins/mailer/templates/   forniti col plugin
+ * Per cambiarne uno fornito basta copiarlo fra i tuoi con lo stesso nome.
+ *
  * Le variabili disponibili nel template sono SOLO quelle passate
  * dal chiamante in vars (nessuna variabile iniettata automaticamente).
  *
@@ -21,9 +25,10 @@ const ejs  = require('ejs');
 class TemplateRenderer {
   /**
    * @param {string} pluginFolder - Path root del plugin
+   * @param {string} [dataFolder] - Cartella dei file vivi del plugin, se è un'altra
    */
-  constructor(pluginFolder) {
-    this._templatesDir = path.join(pluginFolder, 'templates');
+  constructor(pluginFolder, dataFolder) {
+    this._templatesDirs = [...new Set([dataFolder || pluginFolder, pluginFolder])].map((folder) => path.join(folder, 'templates'));
   }
 
   /**
@@ -35,12 +40,13 @@ class TemplateRenderer {
    * @throws {Error} se il rendering EJS fallisce
    */
   async render(templateName, vars) {
-    const templatePath = path.join(this._templatesDir, `${templateName}.ejs`);
+    const candidates = this._templatesDirs.map((dir) => path.join(dir, `${templateName}.ejs`));
+    const templatePath = candidates.find((file) => fs.existsSync(file));
 
-    if (!fs.existsSync(templatePath)) {
+    if (!templatePath) {
       throw new Error(
         `[mailer/templateRenderer] Template "${templateName}" non trovato. ` +
-        `Percorso atteso: ${templatePath}`
+        `Percorso atteso: ${candidates.join(' oppure ')}`
       );
     }
 
@@ -58,14 +64,10 @@ class TemplateRenderer {
    * @returns {string[]}
    */
   list() {
-    try {
-      return fs.readdirSync(this._templatesDir)
-        .filter(f => f.endsWith('.ejs'))
-        .map(f => path.basename(f, '.ejs'))
-        .sort();
-    } catch (_) {
-      return [];
-    }
+    const found = this._templatesDirs.flatMap((dir) => {
+      try { return fs.readdirSync(dir); } catch (_) { return []; }
+    });
+    return [...new Set(found.filter(f => f.endsWith('.ejs')).map(f => path.basename(f, '.ejs')))].sort();
   }
 }
 

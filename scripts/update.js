@@ -32,6 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { execFileSync } = require('child_process');
+const semver = require('semver');
 const updateEngine = require('./lib/updateEngine');
 const serverControl = require('./lib/serverControl');
 const backupEngine = require('./lib/backupEngine');
@@ -44,6 +45,11 @@ const projectRoot = process.env.ITAL8CMS_PROJECT_ROOT
   : path.resolve(__dirname, '..');
 const { flags } = parseArgs(process.argv.slice(2), ['tag']);
 const LOCK_FILE = path.join(projectRoot, '.update.lock');
+
+// Going back, the first version that starts on the settings of today: the ones before do not
+// know the "auto" of the session cookie. And beta.7 has a home page of its own, that git
+// would put in the place of the site's.
+const OLDEST_WAY_BACK = 'v0.0.1-beta.9';
 
 function ask(q) {
   return new Promise((resolve) => {
@@ -117,6 +123,9 @@ async function main() {
     if (disc.exists === false) process.stdout.write('⚠ il tag non risulta tra quelli remoti noti; verrà tentato comunque dopo il fetch.\n');
   }
   const target = disc.target;
+  if (target.version && semver.lt(target.version, updateEngine.versionFromTag(OLDEST_WAY_BACK))) {
+    fail(`${target.tag} non partirebbe con le configurazioni di oggi: con questo comando si torna fino alla ${OLDEST_WAY_BACK}.\n  Per una versione precedente si ripristina lo snapshot fatto prima di aggiornare (npm run backup-list, npm run restore):\n  docs/self-update.it.md, « Tornare a una versione vecchia ». Nessuna modifica applicata.`);
+  }
   const url = releasesPageUrl();
   if (url) process.stdout.write(`Note di release: ${url}/tag/${target.tag}\n`);
 
@@ -144,99 +153,96 @@ async function main() {
     if (err.code === 'EEXIST') fail(`update già in corso? lock presente: ${path.relative(projectRoot, LOCK_FILE)}\n  Se è un residuo di un run interrotto, rimuovilo e riprova.`);
     throw err;
   }
+  // Whatever the way out: a lock left behind by a failure would stop the next attempt too.
+  process.once('exit', () => { try { fs.rmSync(LOCK_FILE, { force: true }); } catch (_) {} });
+
   let movedNm = false;
   let nmRollback = null;
   const nmDir = path.join(projectRoot, 'node_modules');
 
-  try {
-    // FETCH (rete, prima dello stop)
-    process.stdout.write('\n⇩ git fetch --tags...\n');
-    try { updateEngine.fetchTags(projectRoot); }
-    catch (err) { fail(`git fetch fallito (nessuna modifica applicata): ${err.message}`); }
+  // FETCH (rete, prima dello stop)
+  process.stdout.write('\n⇩ git fetch --tags...\n');
+  try { updateEngine.fetchTags(projectRoot); }
+  catch (err) { fail(`git fetch fallito (nessuna modifica applicata): ${err.message}`); }
+  if (!updateEngine.existsAt(projectRoot, target.tag, 'package.json')) fail(`la versione ${target.tag} non esiste: nessuna modifica applicata.`);
 
-    // BACKUP
-    process.stdout.write('⇩ backup pre-update...\n');
-    const backup = backupEngine.createBackup(projectRoot, { reason: 'pre-update', label: `to-${target.version || target.tag}` });
-    process.stdout.write(`  ✓ ${path.relative(projectRoot, backup.dir)}\n`);
-    nmRollback = path.join(backup.dir, 'node_modules-rollback');
+  // BACKUP
+  process.stdout.write('⇩ backup pre-update...\n');
+  const backup = backupEngine.createBackup(projectRoot, { reason: 'pre-update', label: `to-${target.version || target.tag}` });
+  process.stdout.write(`  ✓ ${path.relative(projectRoot, backup.dir)}\n`);
+  nmRollback = path.join(backup.dir, 'node_modules-rollback');
 
-    // STOP
-    const stop = await serverControl.stopSelfManaged(projectRoot);
-    if (stop.wasRunning && !stop.stopped) {
-      fs.rmSync(LOCK_FILE, { force: true });
-      fail('il server non si è fermato entro il timeout. Fermalo a mano e riprova.');
-    }
-    if (stop.stopped) process.stdout.write('ℹ server fermato (SIGTERM).\n');
-
-    // BACK — la versione di arrivo non conosce /data/<plugin>/: cercherebbe gli
-    // account in plugins/, non li troverebbe e li ricreerebbe vuoti. Se poi
-    // l'aggiornamento fallisce e si torna qui, il prossimo avvio li riporta in /data.
-    if (!updateEngine.existsAt(projectRoot, target.tag, 'core/pluginDataFolder.js')) {
-      process.stdout.write(`⇩ ${target.tag} non conosce /data/<plugin>/: riporto i file dei plugin in plugins/...\n`);
-      const lock = acquireSingleProcessLock({ projectRoot });
-      if (!lock.acquired) { fs.rmSync(LOCK_FILE, { force: true }); fail(`il CMS è ancora in esecuzione (PID ${lock.heldBy.pid}): fermalo e riprova. Nessuna modifica applicata.`); }
-      try {
-        const back = await relocatePluginData.goBack(projectRoot);
-        process.stdout.write(`  ✓ ${back.moved} file di ${back.plugins.length} plugin${back.archive ? ` (registro in ${back.archive})` : ''}\n`);
-        if (back.discarded.length > 0) process.stdout.write(`  ℹ in plugins/ c'erano ${back.discarded.length} altre versioni di questi file: sono conservate in ${back.archive}/discarded/\n`);
-        if (back.left.length > 0) {
-          process.stdout.write('  ⚠ la cartella di prima di questi file è fuori dal progetto, dove non si scrive: restano in data/, e la versione vecchia non li vedrà\n');
-          for (const file of back.left.slice(0, 15)) process.stdout.write(`      ${file}\n`);
-          if (back.left.length > 15) process.stdout.write(`      … e altri ${back.left.length - 15}\n`);
-        }
-      } catch (err) {
-        fs.rmSync(LOCK_FILE, { force: true });
-        fail(`i file dei plugin non si possono riportare in plugins/, e senza la versione ${target.tag} partirebbe senza utenti: ${err.message}\n  Nessuna modifica applicata.`);
-      } finally {
-        releaseSingleProcessLock({ projectRoot });
-      }
-    }
-
-    // Record rollback ref + move node_modules aside (rollback offline).
-    const rollbackRef = updateEngine.currentRef(projectRoot);
-    if (fs.existsSync(nmDir)) { fs.renameSync(nmDir, nmRollback); movedNm = true; }
-
-    const rollback = () => {
-      process.stderr.write('↩ rollback in corso...\n');
-      try { updateEngine.checkout(projectRoot, rollbackRef); } catch (_) {}
-      try { fs.rmSync(nmDir, { recursive: true, force: true }); } catch (_) {}
-      if (movedNm && fs.existsSync(nmRollback)) { try { fs.renameSync(nmRollback, nmDir); } catch (_) {} }
-    };
-
-    // APPLY
-    try {
-      process.stdout.write(`⇩ git checkout ${target.tag}...\n`);
-      updateEngine.checkout(projectRoot, target.tag);
-    } catch (err) { rollback(); fs.rmSync(LOCK_FILE, { force: true }); fail(`git checkout fallito → rollback eseguito. (${err.message})`); }
-
-    // DEPS (il postinstall del target sincronizza plugin/temi + riallinea i vivi)
-    try {
-      process.stdout.write(`⇩ npm ${flags.clean ? 'ci' : 'install'}...\n`);
-      runNpm(flags.clean ? ['ci'] : ['install']);
-    } catch (err) { rollback(); fs.rmSync(LOCK_FILE, { force: true }); fail(`npm ${flags.clean ? 'ci' : 'install'} fallito → rollback eseguito. (${err.message})`); }
-
-    // SMOKE
-    try {
-      process.stdout.write('⇩ smoke test...\n');
-      execFileSync('node', ['--check', 'index.js'], { cwd: projectRoot, stdio: 'pipe' });
-      execFileSync('node', ['-e', 'require.resolve("koa");require.resolve("@koa/router");require.resolve("ejs")'], { cwd: projectRoot, stdio: 'pipe' });
-    } catch (err) {
-      rollback(); fs.rmSync(LOCK_FILE, { force: true });
-      fail(`smoke test fallito (la nuova versione non parte pulita) → rollback eseguito. (${String(err.message).split('\n')[0]})`);
-    }
-
-    // SUCCESS — libera lo spazio del node_modules vecchio.
-    if (movedNm && fs.existsSync(nmRollback)) fs.rmSync(nmRollback, { recursive: true, force: true });
-    process.stdout.write(`\n✓ aggiornato a ${target.tag}.\n`);
-    process.stdout.write('  Riavvia con: npm start\n');
-  } finally {
-    try { fs.rmSync(LOCK_FILE, { force: true }); } catch (_) {}
+  // STOP
+  const stop = await serverControl.stopSelfManaged(projectRoot);
+  if (stop.wasRunning && !stop.stopped) {
+    fail('il server non si è fermato entro il timeout. Fermalo a mano e riprova.');
   }
+  if (stop.stopped) process.stdout.write('ℹ server fermato (SIGTERM).\n');
+
+  // BACK — la versione di arrivo non conosce /data/<plugin>/: cercherebbe gli
+  // account in plugins/, non li troverebbe e li ricreerebbe vuoti. Se poi
+  // l'aggiornamento fallisce e si torna qui, il prossimo avvio li riporta in /data.
+  if (!updateEngine.existsAt(projectRoot, target.tag, 'core/pluginDataFolder.js')) {
+    process.stdout.write(`⇩ ${target.tag} non conosce /data/<plugin>/: riporto i file dei plugin in plugins/...\n`);
+    const lock = acquireSingleProcessLock({ projectRoot });
+    if (!lock.acquired) { fail(`il CMS è ancora in esecuzione (PID ${lock.heldBy.pid}): fermalo e riprova. Nessuna modifica applicata.`); }
+    try {
+      const back = await relocatePluginData.goBack(projectRoot);
+      process.stdout.write(`  ✓ ${back.moved} file di ${back.plugins.length} plugin${back.archive ? ` (registro in ${back.archive})` : ''}\n`);
+      if (back.discarded.length > 0) process.stdout.write(`  ℹ in plugins/ c'erano ${back.discarded.length} altre versioni di questi file: sono conservate in ${back.archive}/discarded/\n`);
+      if (back.left.length > 0) {
+        process.stdout.write('  ⚠ la cartella di prima di questi file è fuori dal progetto, dove non si scrive: restano in data/, e la versione vecchia non li vedrà\n');
+        for (const file of back.left.slice(0, 15)) process.stdout.write(`      ${file}\n`);
+        if (back.left.length > 15) process.stdout.write(`      … e altri ${back.left.length - 15}\n`);
+      }
+    } catch (err) {
+      fail(`i file dei plugin non si possono riportare in plugins/, e senza la versione ${target.tag} partirebbe senza utenti: ${err.message}\n  Nessuna modifica applicata.`);
+    } finally {
+      releaseSingleProcessLock({ projectRoot });
+    }
+  }
+
+  // Record rollback ref + move node_modules aside (rollback offline).
+  const rollbackRef = updateEngine.currentRef(projectRoot);
+  if (fs.existsSync(nmDir)) { fs.renameSync(nmDir, nmRollback); movedNm = true; }
+
+  const rollback = () => {
+    process.stderr.write('↩ rollback in corso...\n');
+    try { updateEngine.checkout(projectRoot, rollbackRef); } catch (_) {}
+    try { fs.rmSync(nmDir, { recursive: true, force: true }); } catch (_) {}
+    if (movedNm && fs.existsSync(nmRollback)) { try { fs.renameSync(nmRollback, nmDir); } catch (_) {} }
+  };
+
+  // APPLY
+  try {
+    process.stdout.write(`⇩ git checkout ${target.tag}...\n`);
+    updateEngine.checkout(projectRoot, target.tag);
+  } catch (err) { rollback(); fail(`git checkout fallito → rollback eseguito. (${err.message})`); }
+
+  // DEPS (il postinstall del target sincronizza plugin/temi + riallinea i vivi)
+  try {
+    process.stdout.write(`⇩ npm ${flags.clean ? 'ci' : 'install'}...\n`);
+    runNpm(flags.clean ? ['ci'] : ['install']);
+  } catch (err) { rollback(); fail(`npm ${flags.clean ? 'ci' : 'install'} fallito → rollback eseguito. (${err.message})`); }
+
+  // SMOKE
+  try {
+    process.stdout.write('⇩ smoke test...\n');
+    execFileSync('node', ['--check', 'index.js'], { cwd: projectRoot, stdio: 'pipe' });
+    execFileSync('node', ['-e', 'require.resolve("koa");require.resolve("@koa/router");require.resolve("ejs")'], { cwd: projectRoot, stdio: 'pipe' });
+  } catch (err) {
+    rollback();
+    fail(`smoke test fallito (la nuova versione non parte pulita) → rollback eseguito. (${String(err.message).split('\n')[0]})`);
+  }
+
+  // SUCCESS — libera lo spazio del node_modules vecchio.
+  if (movedNm && fs.existsSync(nmRollback)) fs.rmSync(nmRollback, { recursive: true, force: true });
+  process.stdout.write(`\n✓ aggiornato a ${target.tag}.\n`);
+  process.stdout.write('  Riavvia con: npm start\n');
   process.exit(0);
 }
 
 main().catch((err) => {
-  try { fs.rmSync(LOCK_FILE, { force: true }); } catch (_) {}
   process.stderr.write(`✗ update: ${err.message}\n`);
   process.exit(1);
 });

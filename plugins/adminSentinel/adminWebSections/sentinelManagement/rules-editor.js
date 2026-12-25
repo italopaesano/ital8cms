@@ -110,6 +110,7 @@
       $('rulesEditor').value = data.content;
       renderBackups(data.backups);
       markDirty();
+      if (data.error) setAlert(data.error, 'danger');
     } catch (err) {
       setAlert(t('networkError', { error: err.message }), 'danger');
     }

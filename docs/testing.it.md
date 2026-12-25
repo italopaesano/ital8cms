@@ -669,6 +669,8 @@ nulla, ripiega su un valore di default e tace — solo osservandola la si vede.
 
 | Test | Cosa verifica |
 |---|---|
+| `tests/integration/configEditors.test.js` | gli editor dei pannelli quando qualcosa non va: file rotto o assente, valori che non sono una configurazione, impostazioni non applicabili, salvataggi insieme |
+| `tests/e2e/unreadableConfig.spec.js` | le stesse pagine nel browser: dicono l'errore, e non offrono di salvare ciò che non hanno letto |
 | `tests/integration/pluginSkillTemplates.test.js` | i plugin che scrive la skill `ital8cms-plugin-creator`, generati dai suoi modelli, funzionano e tengono i loro file in `/data` |
 | `tests/integration/pluginDataFolder.test.js` | sito nuovo: nessuno scrive, legge o cerca dati in `plugins/`, e nessun plugin apre i file di un altro |
 | `tests/integration/pluginRelocation.test.js` | sito vecchio: i file si spostano, gli utenti entrano, nulla si perde |

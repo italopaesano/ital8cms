@@ -46,6 +46,7 @@
       if (!data.enabled) el('disabledBanner').classList.remove('d-none');
       el('btnValidate').disabled = data.content === undefined;
       el('btnSave').disabled = data.content === undefined;
+      if (data.error) renderMessages({ errors: [data.error] });
     } catch (err) {
       showAlert('Errore caricamento: ' + err.message, 'danger');
     }

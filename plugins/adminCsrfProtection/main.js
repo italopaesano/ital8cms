@@ -17,7 +17,7 @@
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
-const { sendSaveResult } = require('../../core/configStore');
+const { sendReadResult, sendSaveResult } = require('../../core/configStore');
 
 const pluginName = path.basename(__dirname);
 
@@ -156,7 +156,7 @@ module.exports = {
           }
           // enabled = servizio attivo. Spento dalla propria configurazione si può comunque
           // salvarla: è l'unico modo di riaccenderlo da questa pagina.
-          ctx.body = { enabled: !!getCsrf(), content: config.read('config').content || '{}' };
+          sendReadResult(ctx, config.read('config'), { enabled: !!getCsrf() });
         },
       },
 

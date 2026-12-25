@@ -710,6 +710,26 @@ describe('pluginSys.initialize() — persistenza di isInstalled', () => {
     expect(events).not.toContain('install:zzGiaInstallato');
   });
 
+  // Un plugin reinstallato sui suoi dati, o rimasto fermo per una dipendenza mentre il suo
+  // codice veniva aggiornato: si installa di nuovo, ma i dati sono di una versione vecchia.
+  test.each([
+    ['0.9.0', ['install:zz', 'upgrade 0.9.0→1.0.0:zz', 'load:zz']],
+    ['1.0.0', ['install:zz', 'load:zz']],
+    [undefined, ['install:zz', 'load:zz']],
+  ])('non installato, con dati della versione %s', async (version, expected) => {
+    const root = makePluginsRoot();
+    const logFile = path.join(root, 'ciclo.log');
+    const main = recordingMain('zz', logFile).replace('  getRouteArray', '  async upgradePlugin(sys, dir, from, to) { note(`upgrade ${from}→${to}`); },\n  getRouteArray');
+    const dir = writePlugin(root, 'zz', { main });
+    const live = path.join(dir, 'pluginConfig.json5');
+    if (version) fs.writeFileSync(live, JSON.stringify({ ...loadJson5(live), version }));
+
+    await new pluginSys({}, root).initialize();
+
+    expect(fs.readFileSync(logFile, 'utf8').trim().split('\n')).toEqual(expected);
+    expect(loadJson5(live)).toMatchObject({ version: '1.0.0', isInstalled: 1 });
+  });
+
   test('un plugin fresco attraversa la transizione e installPlugin() gira', async () => {
     const root = makePluginsRoot();
     const logFile = path.join(root, 'ciclo.log');

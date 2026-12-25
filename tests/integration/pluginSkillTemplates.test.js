@@ -136,7 +136,9 @@ test('every plugin of the skill works, and keeps its files in /data', async () =
   // The twin saves through the service, which refuses what is not good.
   const save = (content, more) => client.post('/api/adminSkillService/config', { content, ...more });
   const { data: before } = await client.get('/api/adminSkillService/config');
-  expect(await save('{ colour: "red" }', { knownMtime: before.mtime })).toMatchObject({ status: 200, data: { success: true } });
+  const first = await save('{ colour: "green" }', { knownMtime: before.mtime });
+  expect(first).toMatchObject({ status: 200, data: { success: true } });
+  expect(await save('{ colour: "red" }', { knownMtime: first.data.mtime })).toMatchObject({ status: 200, data: { success: true } });
   expect((await save('[1]')).status).toBe(400);
   expect((await save('{ colour: "blue" }', { knownMtime: '2000-01-01T00:00:00.000Z' })).status).toBe(409);
   expect((await client.get('/api/adminSkillService/config')).data.data).toEqual({ colour: 'red' });

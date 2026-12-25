@@ -29,7 +29,8 @@ class MailerService {
    * @param {number} debugMode    - Valore di ital8Config.debugMode
    */
   constructor(pluginFolder, debugMode) {
-    // Two folders: `templates/` is code, config + queue + log + outbox are data.
+    // Two folders: the shipped `templates/` are code; config, queue, log, outbox and the
+    // templates of who runs the site are data.
     this._pluginFolder      = pluginFolder;
     this._dataFolder        = getPluginDataFolder(pluginFolder);
     this._debugMode         = debugMode;
@@ -60,7 +61,7 @@ class MailerService {
     this._logger = new MailLogger(this._dataFolder, custom.log);
 
     // 3. Template renderer
-    this._templateRenderer = new TemplateRenderer(this._pluginFolder);
+    this._templateRenderer = new TemplateRenderer(this._pluginFolder, this._dataFolder);
 
     // 4. Transport
     this._transport = createTransport(custom, this._debugMode, this._dataFolder);

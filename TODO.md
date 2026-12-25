@@ -183,6 +183,14 @@ senza rimando sono descritte per intero qui perché non hanno una voce propria a
       `*.backup-vN-<timestamp>` che il runner crea prima di ogni step.
 - [ ] **Campo `reversible` negli step**: previsto in bozza ed escluso finché non
       esiste un meccanismo di rollback che lo onori.
+- [ ] **Una catena con un buco viene persa invece che sospesa.** Il documento dice che quel
+      pacchetto « resta alla sua `schemaVersion` » (`config-migrations.it.md`, §11); misurato,
+      non è così: `reportPendingMigrations()` non lo mette fra i `protectedLivePaths`, il merge
+      additivo lo porta all'ultima versione, e una correzione della catena pubblicata dopo non
+      lo raggiunge più. I pacchetti del progetto sono coperti da
+      `tests/unit/core/migrationChainCensus.test.js`; resta per quelli di terzi. Da decidere,
+      perché proteggerlo vuol dire anche un box `[MIGRATE]` a ogni avvio che chi usa il sito
+      non può chiudere. *(Trovato il 2026-12-25 provando l'aggiornamento dalla beta.12.)*
 
 ## 2. Ciclo di vita dei config
 

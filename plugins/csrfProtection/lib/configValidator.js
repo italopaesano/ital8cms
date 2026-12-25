@@ -18,7 +18,7 @@ function validate(custom) {
   const errors = [];
   const warnings = [];
 
-  if (!custom || typeof custom !== 'object') {
+  if (!custom || typeof custom !== 'object' || Array.isArray(custom)) {
     return { valid: false, errors: ['custom mancante o non valido'], warnings };
   }
 

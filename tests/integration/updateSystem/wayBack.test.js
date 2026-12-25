@@ -88,6 +88,43 @@ describe('back to what was before /data', () => {
     expect(fs.existsSync(inPlugins())).toBe(false);
   }, 90000);
 
+  // Everything that must be as it was after a refusal: a snapshot is the first thing an
+  // update leaves, the lock is what would stop the next one.
+  const untouched = () => ({
+    head: git('rev-parse', 'HEAD'),
+    accounts: fs.readFileSync(inData(), 'utf8'),
+    snapshots: fs.readdirSync(site.dir).includes('backups') ? fs.readdirSync(path.join(site.dir, 'backups')) : [],
+    lock: fs.existsSync(path.join(site.dir, '.update.lock')),
+  });
+
+  // Those versions do not start on the settings of today, and one of them would put a home
+  // page of its own over the site's: better to say it before touching anything.
+  test('a version too old to start on the settings of today is refused, and nothing changes', () => {
+    const before = untouched();
+    expect(script('update.js', '--tag', 'v0.0.1-beta.8', '--yes')).toMatchObject({ status: 1, said: expect.stringMatching(/v0\.0\.1-beta\.8 non partirebbe[\s\S]*v0\.0\.1-beta\.9[\s\S]*npm run restore/) });
+    expect(script('update.js', '--tag', 'v0.0.1-beta-3', '--yes').status).toBe(1); // written as the first tags were
+    expect(untouched()).toEqual({ ...before, lock: false });
+
+    expect(script('update.js', '--tag', 'v0.0.1-beta.9', '--dry-run', '--yes')).toMatchObject({ status: 0, said: expect.stringContaining('[dry-run]') });
+  });
+
+  test('a tag that does not exist stops the update before it stops the site', () => {
+    const before = untouched();
+    expect(script('update.js', '--tag', 'v1.0.00', '--yes')).toMatchObject({ status: 1, said: expect.stringContaining('la versione v1.0.00 non esiste') });
+    expect(untouched()).toEqual({ ...before, lock: false });
+  });
+
+  test('without network the update can be tried again', () => {
+    const before = untouched();
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const wrapper = path.join(site.base, 'bin', 'git');
+    fs.writeFileSync(wrapper, `#!/bin/sh\n[ "$1" = fetch ] && exit 128\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const offline = script('update.js', '--tag', 'v1.0.0', '--yes');
+    fs.rmSync(wrapper);
+    expect(offline).toMatchObject({ status: 1, said: expect.stringContaining('git fetch fallito') });
+    expect(untouched()).toEqual({ ...before, lock: false });
+  });
+
   test('an update that fails half way leaves the present version with its users', async () => {
     fs.writeFileSync(path.join(site.base, 'bin', 'npm'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     const { status, said } = script('update.js', '--tag', 'v1.0.0', '--yes');

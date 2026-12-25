@@ -25,7 +25,8 @@
  *
  * `save()` always follows the same steps, in this order:
  *   conflict → syntax → validation → backup → atomic write → afterSave
- * A rejected value never reaches the disk, and a saved one is always reloaded.
+ * A rejected value never reaches the disk, and a saved one is always in force: if
+ * `afterSave` cannot apply it, the file of before is put back and the save is refused.
  *
  * Saves on the same store are queued: two of them never interleave between reading,
  * backing up and writing. The queue lives in this process, like
@@ -125,6 +126,18 @@ function createConfigStore({ getFolder, entries }) {
     return entry.validate(parsed.value);
   }
 
+  /** What was written cannot be applied: back to the file, and to the behaviour, of before. */
+  async function undo(entry, filePath, before, err) {
+    try {
+      if (before === null) fs.rmSync(filePath, { force: true });
+      else safeConfigWrite.writeAtomic(filePath, before);
+    } catch (undoErr) {
+      return { ok: false, status: 'write-failed', error: `Il file è stato scritto ma non si può applicare (${err.message}), e non è stato possibile rimettere quello di prima: ${undoErr.message}` };
+    }
+    try { await entry.afterSave(); } catch (_) { /* it could not be applied before either */ }
+    return { ok: false, status: 'not-applied', error: `Non salvato, resta tutto com'era. Non si può applicare: ${err.message}` };
+  }
+
   async function saveNow(name, payload, { maxBackups, knownMtime } = {}) {
     const entry = entryOf(name);
     const filePath = fileOf(entry);
@@ -139,6 +152,11 @@ function createConfigStore({ getFolder, entries }) {
       }
     }
 
+    if (typeof payload === 'function') {
+      const current = read(name);
+      if (current.error) return { ok: false, status: 'write-failed', error: current.error };
+      payload = payload(current.data === undefined ? {} : current.data);
+    }
     const parsed = parse(entry, payload);
     if (!parsed.ok) return { ok: false, status: 'syntax', error: parsed.error };
 
@@ -162,13 +180,20 @@ function createConfigStore({ getFolder, entries }) {
     }
 
     let droppedComments = [];
-    let reloaded;
+    let before;
     try {
+      before = fs.existsSync(filePath) ? fs.readFileSync(filePath) : null;
       if (entry.key) droppedComments = (await editJson5(filePath, entry.key, parsed.value)).droppedComments || [];
       else safeConfigWrite.writeAtomic(filePath, payload);
-      if (entry.afterSave) reloaded = await entry.afterSave();
     } catch (err) {
       return { ok: false, status: 'write-failed', error: `Scrittura fallita: ${err.message}` };
+    }
+
+    let reloaded;
+    try {
+      if (entry.afterSave) reloaded = await entry.afterSave();
+    } catch (err) {
+      return undo(entry, filePath, before, err);
     }
 
     return { ok: true, status: 'saved', warnings, droppedComments, reloaded, backup, backupError, mtime: mtimeOf(filePath) };
@@ -178,12 +203,14 @@ function createConfigStore({ getFolder, entries }) {
    * Validates, backs up, writes and reloads.
    *
    * @param {string} name
-   * @param {string|any} payload - JSON5 text; for a `key` entry also the value itself.
+   * @param {string|any} payload - JSON5 text; for a `key` entry also the value itself, or
+   *   a function from the value in the file to the new one. Whoever changes only a part must
+   *   use the function: reading first and saving later loses what was saved in between.
    * @param {object} [options]
    * @param {number} [options.maxBackups] - Copies kept for this file (default 10).
    * @param {string} [options.knownMtime] - The `mtime` the caller read. If the file has
    *   changed since, the save is refused. Optional, like `If-Match`.
-   * @returns {Promise<{ok: boolean, status: 'saved'|'conflict'|'syntax'|'invalid'|'write-failed'}>}
+   * @returns {Promise<{ok: boolean, status: 'saved'|'conflict'|'syntax'|'invalid'|'not-applied'|'write-failed'}>}
    */
   function save(name, payload, options) {
     const run = tail.then(() => saveNow(name, payload, options));
@@ -212,8 +239,27 @@ function createConfigStore({ getFolder, entries }) {
 }
 
 /**
+ * Answers an HTTP request with what `read()` returned: the text and, if it is broken, where.
+ * Without a text there is no `content`, and the page must not offer to save: an empty editor
+ * would pass for an empty configuration.
+ *
+ * @param {object} ctx - Koa context
+ * @param {object} result - What `read()` returned
+ * @param {object} [extra] - Fields to add
+ */
+function sendReadResult(ctx, result, extra = {}) {
+  if (!result.ok) {
+    ctx.status = 500;
+    ctx.body = { ...extra, error: result.error };
+    return;
+  }
+  ctx.body = { ...extra, content: result.content, mtime: result.mtime, ...(result.error ? { error: result.error } : {}) };
+}
+
+/**
  * Answers an HTTP request with the outcome of a `save()`, in the shape the admin pages
- * expect: 400 for a refused value, 409 for a conflict, 500 for a failed write.
+ * expect: 400 for a refused value, 409 for a conflict, 500 if it could not be written or
+ * applied. The `mtime` is the one to send with the next save from the same page.
  *
  * @param {object} ctx - Koa context
  * @param {object} result - What `save()` returned
@@ -224,14 +270,15 @@ function createConfigStore({ getFolder, entries }) {
 function sendSaveResult(ctx, result, extra = {}) {
   if (result.ok) {
     const lost = 'droppedComments' in extra ? [] : (result.droppedComments || []).map(({ path: where, text }) => `Commento non conservato (${where}): ${text}`);
-    ctx.body = { success: true, warnings: [...result.warnings, ...lost], ...extra };
+    ctx.body = { success: true, mtime: result.mtime, warnings: [...result.warnings, ...lost], ...extra };
     return;
   }
-  ctx.status = { conflict: 409, 'write-failed': 500 }[result.status] || 400;
+  ctx.status = { conflict: 409, 'write-failed': 500, 'not-applied': 500 }[result.status] || 400;
   ctx.body = result.status === 'invalid'
     ? { success: false, errors: result.errors, warnings: result.warnings }
     : { success: false, error: result.error };
 }
 
 module.exports = createConfigStore;
+module.exports.sendReadResult = sendReadResult;
 module.exports.sendSaveResult = sendSaveResult;

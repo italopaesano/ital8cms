@@ -457,6 +457,7 @@
         savedContent = result.raw || '';
         editor.value = savedContent;
         updateDirtyIndicator();
+        if (result.error) showMessages([result.error], []);
       } catch (err) {
         showAlert(escapeHtml(i18n.loadError), 'danger');
       }

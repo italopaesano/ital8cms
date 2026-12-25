@@ -568,7 +568,7 @@ async function loadPlugin(pluginSys, pathPluginFolder) {
 
 ### installPlugin()
 
-Chiamata **una sola volta**, alla **transizione `isInstalled` non-1 → 1** (clone fresco, o dipendenze appena risolte che portano il plugin a `installed`). Esegue il setup iniziale. Vedi *Stati dei plugin e boot graceful* sotto per come lo stato e `isInstalled` sono calcolati e persistiti (Variante 1).
+Chiamata alla **transizione `isInstalled` non-1 → 1**: codice appena copiato o installato dal pannello, dipendenze appena risolte che portano il plugin a `installed`. Esegue il setup iniziale. **Può girare di nuovo** — dopo un `reset`, o una reinstallazione che riusa i dati — quindi crea ciò che manca e non sostituisce ciò che trova. A farla girare è sempre il boot: chi installa scarica il codice e non scrive `isInstalled`. Vedi *Stati dei plugin e boot graceful* sotto per come lo stato e `isInstalled` sono calcolati e persistiti (Variante 1).
 
 > **Deps npm dei plugin self-contained (alla stessa transizione).** Se il plugin porta un proprio `package.json` (plugin *self-contained*, con `node_modules` locale — vedi [`docs/self-update.it.md`](../docs/self-update.it.md)), alla transizione d'installazione `pluginSys` esegue `npm install` **dentro la cartella del plugin** (`core/installPluginNpmDeps.js`) **prima** di `require(main.js)`, così le dipendenze locali sono risolvibili anche se `main.js` le richiede al top-level. È best-effort (un fallimento non blocca il boot: `loadPlugin` resta l'arbitro → plugin `incomplete` come sempre) e gira **una sola volta** (ai boot successivi, con `isInstalled: 1`, è saltata). Copre il caso "plugin self-contained attivato dopo l'`npm install` iniziale", che altrimenti resterebbe `incomplete` fino a un `npm run deps-sync` manuale. No-op sui plugin *legacy* (senza `package.json`, che dichiarano `nodeModuleDependency`).
 
@@ -607,7 +607,9 @@ versione corrente. È uno stato runtime, come `isInstalled`: sta nel vivo
 Tre regole del ciclo:
 
 - **La prima installazione NON è un upgrade.** Lì gira `installPlugin()`; qui si
-  registra soltanto la versione di partenza, senza invocare l'hook.
+  registra soltanto la versione di partenza, senza invocare l'hook. « Prima » vuol dire
+  **senza una versione registrata**: chi si reinstalla sui dati di una versione vecchia
+  passa da `installPlugin()` **e poi** da `upgradePlugin()`.
 - **La `version` si persiste solo a esito riuscito** (via `setJson5Key`, chirurgico:
   una chiave, commenti e formattazione intatti). Se `upgradePlugin()` lancia, la
   versione resta indietro e l'upgrade viene ritentato al boot successivo — il

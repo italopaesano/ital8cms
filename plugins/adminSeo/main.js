@@ -123,12 +123,13 @@ module.exports = {
         handler: async (ctx) => {
           if (refuseIfServiceDown(ctx)) return;
           const rules = serviceConfig().read('pageRules');
-          if (!rules.ok || rules.data === undefined) {
+          if (!rules.ok) {
             ctx.status = 500;
             ctx.body = { success: false, error: rules.error };
             return;
           }
-          ctx.body = { success: true, data: rules.data, raw: rules.content };
+          // A file with a syntax error still opens in the editor: it is where it gets fixed.
+          ctx.body = { success: true, data: rules.data, raw: rules.content, error: rules.error };
         },
       },
 

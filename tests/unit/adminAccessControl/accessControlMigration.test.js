@@ -358,13 +358,30 @@ describe('equivalenza: il ruleset IN VIGORE non cambia', () => {
     expect(afterResolved.derived).toHaveLength(4);
   });
 
-  test('dopo la migrazione e il boot seguente, il file coincide per chiavi col `.default` spedito', async () => {
-    writeLive(V3_LIVE);
-    await migrate({ packageDir: workDir, loadJson5, logger, dryRun: false });
-    // The rules added later (root-only sections) come from the additive merge at boot.
-    await reconcileSchemaVersion(path.join(PLUGIN, 'accessControl.default.json5'), livePath());
-    expect(patternsOf(loadJson5(livePath())).sort())
-      .toEqual(patternsOf(loadJson5(path.join(PLUGIN, 'accessControl.default.json5'))).sort());
+  // The whole way of an installation of 0.0.1-beta.7: the command, then the boot. Calling the
+  // script and the merge one after the other, everything arrived; with the command, which moves
+  // the version in between, the rules that reserve the server's pages to root never did.
+  test('migrata col comando e riavviata, l\'installazione ha tutte e sole le regole del `.default` spedito', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    fs.symlinkSync(path.join(REPO, 'core'), path.join(workDir, 'core'), 'dir');
+    const code = path.join(workDir, 'plugins/adminAccessControl');
+    const data = path.join(workDir, 'data/adminAccessControl');
+    for (const dir of [code, data]) fs.mkdirSync(dir, { recursive: true });
+    for (const part of ['migrations', 'pluginConfig.default.json5', 'accessControl.default.json5', 'pluginDescription.json5']) fs.cpSync(path.join(PLUGIN, part), path.join(code, part), { recursive: true });
+    const live = path.join(data, 'accessControl.json5');
+    fs.writeFileSync(live, V3_LIVE);
+    fs.writeFileSync(path.join(data, 'pluginConfig.json5'), fs.readFileSync(path.join(PLUGIN, 'pluginConfig.default.json5'), 'utf8').replace(/("schemaVersion": )\d+/, '$13'));
+
+    const migrationRunner = require('../../../core/migrationRunner');
+    const { errors, applied } = await migrationRunner.runMigrations(migrationRunner.resolveTarget(workDir, 'adminAccessControl'));
+    expect({ errors, applied: applied.map(({ step }) => step) }).toEqual({ errors: [], applied: ['from-v3-to-v4'] });
+    await reconcileSchemaVersion(path.join(code, 'accessControl.default.json5'), live);
+
+    const { hardcodedRules, customRules } = loadJson5(live);
+    const shipped = loadJson5(path.join(PLUGIN, 'accessControl.default.json5'));
+    expect(hardcodedRules).toEqual(shipped.hardcodedRules);
+    expect(Object.keys(customRules).sort()).toEqual(Object.keys(shipped.customRules).sort());
+    jest.restoreAllMocks();
   });
 });
 

@@ -74,6 +74,8 @@ const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const setJson5Key = require('../../core/setJson5Key');
+const removeJson5Key = require('../../core/removeJson5Key');
 
 // Percorso alla cartella plugins
 const PLUGINS_PATH = path.join(__dirname, '../../plugins');
@@ -204,9 +206,9 @@ function getPluginDetails(pluginName) {
  * Attiva o disattiva un plugin
  * @param {string} pluginName - Nome del plugin
  * @param {number} active - 0 = disattivo, 1 = attivo
- * @returns {Object} Risultato operazione {success: boolean, message: string}
+ * @returns {Promise<Object>} Risultato operazione {success: boolean, message: string}
  */
-function togglePlugin(pluginName, active) {
+async function togglePlugin(pluginName, active) {
     try {
         const configPath = path.join(getPluginDataFolder(path.join(PLUGINS_PATH, pluginName)), 'pluginConfig.json5');
 
@@ -217,16 +219,8 @@ function togglePlugin(pluginName, active) {
             };
         }
 
-        // Leggi configurazione attuale
-        const config = loadJson5(configPath);
-
-        // Aggiorna stato attivo
-        config.active = active;
-
-        // Salva configurazione (atomic write)
-        const tempPath = configPath + '.tmp';
-        fs.writeFileSync(tempPath, JSON.stringify(config, null, 2), 'utf8');
-        fs.renameSync(tempPath, configPath);
+        // Una chiave sola: il resto del file, commenti compresi, resta com'è
+        await setJson5Key(configPath, 'active', active, { afterKey: 'schemaVersion' });
 
         return {
             success: true,
@@ -243,12 +237,31 @@ function togglePlugin(pluginName, active) {
 }
 
 /**
+ * Porta un file .json5 al contenuto dato cambiando solo le chiavi diverse, così i commenti
+ * delle altre restano. Lavora su una copia e la rinomina alla fine: chi legge vede il file
+ * di prima o quello nuovo, mai uno a metà.
+ */
+async function replaceKeyByKey(filePath, wanted) {
+    const copy = `${filePath}.edit`;
+    fs.copyFileSync(filePath, copy);
+    try {
+        for (const key of Object.keys(loadJson5(copy))) {
+            if (!Object.hasOwn(wanted, key)) await removeJson5Key(copy, key);
+        }
+        for (const [key, value] of Object.entries(wanted)) await setJson5Key(copy, key, value);
+        fs.renameSync(copy, filePath);
+    } finally {
+        fs.rmSync(copy, { force: true });
+    }
+}
+
+/**
  * Aggiorna la configurazione di un plugin
  * @param {string} pluginName - Nome del plugin
  * @param {Object} newConfig - Nuova configurazione
- * @returns {Object} Risultato operazione {success: boolean, message: string}
+ * @returns {Promise<Object>} Risultato operazione {success: boolean, message: string}
  */
-function updatePluginConfig(pluginName, newConfig) {
+async function updatePluginConfig(pluginName, newConfig) {
     try {
         const configPath = path.join(getPluginDataFolder(path.join(PLUGINS_PATH, pluginName)), 'pluginConfig.json5');
 
@@ -276,10 +289,7 @@ function updatePluginConfig(pluginName, newConfig) {
             newConfig.nodeModuleDependency = {};
         }
 
-        // Salva nuova configurazione (atomic write)
-        const tempPath = configPath + '.tmp';
-        fs.writeFileSync(tempPath, JSON.stringify(newConfig, null, 2), 'utf8');
-        fs.renameSync(tempPath, configPath);
+        await replaceKeyByKey(configPath, newConfig);
 
         return {
             success: true,
@@ -380,7 +390,7 @@ function getRoutes(router, pluginSys, pathPluginFolder) {
                     return;
                 }
 
-                const result = togglePlugin(pluginName, active);
+                const result = await togglePlugin(pluginName, active);
 
                 if (result.success) {
                     ctx.body = result;
@@ -417,7 +427,7 @@ function getRoutes(router, pluginSys, pathPluginFolder) {
                     return;
                 }
 
-                const result = updatePluginConfig(pluginName, config);
+                const result = await updatePluginConfig(pluginName, config);
 
                 if (result.success) {
                     ctx.body = result;

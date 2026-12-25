@@ -378,7 +378,7 @@ async function runMigrations(targetObj, options = {}) {
 
   const reconcileSchemaVersion = require('./reconcileSchemaVersion');
 
-  for (const step of plan.pending) {
+  for (const [index, step] of plan.pending.entries()) {
     const stepLabel = `from-v${step.from}-to-v${step.to}`;
 
     if (!step.automatic && !confirmManual) {
@@ -428,7 +428,7 @@ async function runMigrations(targetObj, options = {}) {
         // portata al target del default; qui si riallinea allo step, così una
         // catena interrotta a metà resta ripartibile dal punto giusto.
         await setJson5Key(targetObj.livePath, 'schemaVersion', step.to);
-        await alignTouchedSchemaVersions(targetObj, step);
+        added = added.concat(await settleTouchedFiles(targetObj, step, plan.pending.slice(index + 1)));
       }
 
       report.applied.push({ step: stepLabel, title: step.title, added, backups });
@@ -444,19 +444,27 @@ async function runMigrations(targetObj, options = {}) {
   return report;
 }
 
-// Lo step che gira è responsabile di TUTTI i file che dichiara in `touches`:
-// allinea anche le loro schemaVersion, così il merge additivo che passa dopo li
-// trova a posto e non interviene una seconda volta sugli stessi file.
-async function alignTouchedSchemaVersions(targetObj, step) {
+// Lo step che gira è responsabile di TUTTI i file che dichiara in `touches`: anche ai
+// secondari dà le chiavi che il loro default ha guadagnato nel frattempo, e solo allora
+// la versione. La versione da sola direbbe al merge del boot che lì non c'è più nulla da
+// aggiungere, e quelle chiavi non arriverebbero mai: è successo alle regole di
+// `adminAccessControl` che riservano a root le pagine del server.
+//
+// Un file che uno step SUCCESSIVO deve ancora cambiare resta com'è: riceverebbe col valore
+// di fabbrica la chiave che quello step sta per rinominare.
+async function settleTouchedFiles(targetObj, step, laterSteps) {
+  const reconcileSchemaVersion = require('./reconcileSchemaVersion');
+  const added = [];
   for (const relative of step.touches) {
     const livePath = path.join(targetObj.packageDir, relative);
-    if (livePath === targetObj.livePath) continue; // già allineato dal chiamante
+    if (livePath === targetObj.livePath) continue; // già fatto dal chiamante
+    if (laterSteps.some((later) => later.touches.includes(relative))) continue;
     const defaultPath = path.join(targetObj.defaultsDir, relative.replace(/\.json5$/, '.default.json5'));
     if (!fs.existsSync(livePath) || !fs.existsSync(defaultPath)) continue;
-    const defaultVersion = readClock(defaultPath);
-    if (defaultVersion === null) continue;
-    await setJson5Key(livePath, 'schemaVersion', defaultVersion);
+    const merge = await reconcileSchemaVersion(defaultPath, livePath);
+    added.push(...(merge.added || []).map((key) => `${relative}: ${key}`));
   }
+  return added;
 }
 
 // Esegue la sola verify() di uno step manuale, se lo script la espone.
@@ -562,12 +570,17 @@ function printMigrateBox(summary) {
     }
   }
   if (summary.pending.length > 0) {
-    const first = summary.pending[0].label.split('/').pop();
+    out.push('[MIGRATE]', '[MIGRATE]  Esegui, poi riavvia (con --dry-run: vedi cosa farebbe, senza farlo):');
+    for (const { label } of summary.pending) {
+      const [container, name] = label.split('/');
+      out.push(`[MIGRATE]    npm run cli -- migrate ${name}${container === 'themes' ? ' --theme' : ''}`);
+    }
+  }
+  if (summary.pending.some(({ allAutomatic }) => !allAutomatic)) {
     out.push(
       '[MIGRATE]',
-      `[MIGRATE]  Esegui:  npm run cli -- migrate ${first}     (aggiungi --dry-run per`,
-      '[MIGRATE]  vedere cosa verrebbe fatto). Gli step [manual] richiedono un intervento',
-      '[MIGRATE]  guidato dal .md dello step; la catena si ferma lì finché non è risolto.',
+      '[MIGRATE]  Gli step [manual] richiedono un intervento guidato dal .md dello step;',
+      '[MIGRATE]  la catena si ferma lì finché non è risolto.',
     );
   }
   if (summary.invalid.length > 0) {

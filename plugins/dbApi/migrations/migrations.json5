@@ -18,6 +18,15 @@
 {
   steps: [
     {
+      from: 1,
+      to: 2,
+      title: "Il plugin è stato riscritto: nasce il blocco custom",
+      automatic: true,
+      touches: ["pluginConfig.json5"],
+      reason:
+        "Sole aggiunte: la v1 era un segnaposto senza impostazioni, e il blocco `custom` lo crea per intero il merge additivo. Ciò che andava TOLTO lo toglie lo step successivo. È dichiarato, pur non facendo nulla di suo, perché la catena non ammette buchi: tutte le versioni pubblicate fino alla 0.0.1-beta.12 hanno la v1, e senza questa voce chi aggiornava da lì perdeva l'INTERA migrazione. MISURATO: il boot scartava la catena, il merge portava comunque il vivo a v3, e better-sqlite3 restava dichiarata — dbApi, acceso, non partiva, e dal secondo avvio nessun avviso lo spiegava più.",
+    },
+    {
       from: 2,
       to: 3,
       title: "better-sqlite3 esce da nodeModuleDependency",
