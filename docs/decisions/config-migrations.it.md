@@ -194,6 +194,11 @@ dichiarato**. Oggi un `.default` con `schemaVersion` bumpata non distingue "bast
 merge" da "l'autore ha dimenticato la migrazione"; dichiarare lo step anche quando è
 banale elimina l'ambiguità, ed è la sua *assenza* a diventare un difetto rilevabile.
 
+**Vale anche all'indietro.** Chi dichiara la sua prima migrazione su un pacchetto che
+era già a v2 dichiara pure il salto `1 → 2`, che allora non ne aveva avuto bisogno: chi
+aggiorna da una versione vecchia parte da lì, e una catena con un buco viene scartata
+**per intero**. È successo a `dbApi`. Presidio: `tests/unit/core/migrationChainCensus.test.js`.
+
 ### 5. Contratto dello script
 
 ```javascript

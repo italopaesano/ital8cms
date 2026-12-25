@@ -600,6 +600,10 @@ plugins/<name>/migrations/
 }
 ```
 
+The chain starts at `1` and has no holes: when the first migration is declared on a plugin that
+is already at `2`, the `1 → 2` jump is declared too, even if it had needed nothing. A chain
+with a hole is discarded **whole** for whoever updates from before it.
+
 Three strategies, derived with no extra fields: `automatic: true` **without**
 `script` → the recursive additive merge is enough (added keys only — the common
 case); `automatic: true` **with** `script` → renames, removals, changed values;
@@ -680,7 +684,7 @@ For the **legacy** model instead, skip the `package.json` and declare the packag
 ## Standalone use (outside an ital8cms repo)
 
 If the current directory does not look like an ital8cms project, still scaffold the plugin folder (do not require any specific surrounding structure). Tell the user explicitly that they need to:
-- Copy the generated folder into the `plugins/` directory of their ital8cms installation (v4.0.0 or later: before, `core/pluginDataFolder.js` does not exist)
+- Copy the generated folder into the `plugins/` directory of their ital8cms installation (`0.0.1-beta.13` or later: before, `core/pluginDataFolder.js` does not exist)
 - `active: 1` is already set in `pluginConfig.default.json5`; on restart the server materializes the live `pluginConfig.json5` from it, in `/data/<name>/`, and writes `isInstalled` — no manual file step needed
 - If the plugin is **self-contained** (has its own `package.json`), run `npm install` inside the plugin folder (or root `npm install` / `npm run deps-sync`) so its `node_modules` is populated before the plugin loads
 
