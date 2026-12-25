@@ -40,6 +40,10 @@
 </div>
 
 <script>
+    // The API gives its texts already escaped for HTML. Read back once, here: whoever shows
+    // them escapes them again, and a form must hold « l'area », not « l&#39;area ».
+    const plain = (html) => Object.assign(document.createElement('textarea'), { innerHTML: html }).value;
+
     const queryParams = new URLSearchParams(window.location.search);
     const username = queryParams.get('username');
 
@@ -53,7 +57,7 @@
                 // Controllo aggiornato per sistema multi-role
                 if (userInfo && userInfo.roleIds && Array.isArray(userInfo.roleIds)) {
                     document.getElementById('username').innerText = username || 'N/A';
-                    document.getElementById('email').innerText = userInfo.email || 'N/A';
+                    document.getElementById('email').innerText = plain(userInfo.email || 'N/A');
 
                     // Carica lista ruoli e mostra tutti i ruoli dell'utente
                     fetch(`/${apiPrefix}/adminUsers/roleList`)
@@ -75,8 +79,8 @@
                                             '🛡️';
                                         const badgeClass = role.isHardcoded ? 'bg-primary' : 'bg-success';
                                         return `
-                                            <span class="badge ${badgeClass} me-2 mb-2" style="font-size: 0.9rem;" title="${escapeHtml(role.description || 'Nessuna descrizione')}">
-                                                ${icon} ${escapeHtml(role.name)} (ID: ${escapeHtml(String(roleId))})
+                                            <span class="badge ${badgeClass} me-2 mb-2" style="font-size: 0.9rem;" title="${escapeHtml(plain(role.description || 'Nessuna descrizione'))}">
+                                                ${icon} ${escapeHtml(plain(role.name))} (ID: ${escapeHtml(String(roleId))})
                                             </span>
                                         `;
                                     } else {

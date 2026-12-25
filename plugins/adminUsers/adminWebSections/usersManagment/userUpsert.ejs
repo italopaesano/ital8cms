@@ -91,6 +91,10 @@
 </div>
 
 <script>
+    // The API gives its texts already escaped for HTML. Read back once, here: whoever shows
+    // them escapes them again, and a form must hold « l'area », not « l&#39;area ».
+    const plain = (html) => Object.assign(document.createElement('textarea'), { innerHTML: html }).value;
+
     let allRoles = {};  // Mappa ID → role object
     // Solo un root può assegnare o togliere il ruolo root: il server lo verifica comunque
     const currentUserIsRoot = <%= (passData.ctx.session?.user?.roleIds || []).includes(0) %>;
@@ -117,8 +121,8 @@
                 const title = locked ? 'Il ruolo root può essere assegnato solo da un utente root' : '';
 
                 const safeId = escapeHtml(String(role.id));
-                const safeName = escapeHtml(role.name);
-                const safeDesc = escapeHtml(role.description);
+                const safeName = escapeHtml(plain(role.name));
+                const safeDesc = escapeHtml(plain(role.description));
                 checkbox.innerHTML = `
                     <input class="form-check-input role-checkbox"
                            type="checkbox"
@@ -166,8 +170,8 @@
                 const checkbox = document.createElement('div');
                 checkbox.className = 'form-check mb-2';
                 const safeId = escapeHtml(String(role.id));
-                const safeName = escapeHtml(role.name);
-                const safeDesc = escapeHtml(role.description);
+                const safeName = escapeHtml(plain(role.name));
+                const safeDesc = escapeHtml(plain(role.description));
                 checkbox.innerHTML = `
                     <input class="form-check-input role-checkbox"
                            type="checkbox"
@@ -190,7 +194,7 @@
     // Aggiorna il summary dei ruoli selezionati
     function updateSelectedSummary() {
         const checkboxes = document.querySelectorAll('.role-checkbox:checked');
-        const selectedNames = Array.from(checkboxes).map(cb => allRoles[cb.value].name);
+        const selectedNames = Array.from(checkboxes).map(cb => plain(allRoles[cb.value].name));
 
         const summary = document.getElementById('selectedRolesSummary');
         if (selectedNames.length === 0) {
@@ -221,7 +225,7 @@
             const userInfo = await response.json();
 
             // Popola i campi
-            document.getElementById('email').value = userInfo.email || '';
+            document.getElementById('email').value = plain(userInfo.email || '');
             document.getElementById('password').value = '';  // Non mostrare password
 
             // Seleziona i ruoli dell'utente

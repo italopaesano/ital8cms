@@ -124,6 +124,10 @@
 </div>
 
 <script>
+    // The API gives its texts already escaped for HTML. Read back once, here: whoever shows
+    // them escapes them again, and a form must hold « l'area », not « l&#39;area ».
+    const plain = (html) => Object.assign(document.createElement('textarea'), { innerHTML: html }).value;
+
     // Carica le liste al caricamento della pagina
     document.addEventListener('DOMContentLoaded', function() {
         loadHardcodedRoles();
@@ -156,8 +160,8 @@
 
             roles.forEach(role => {
                 const safeId = escapeHtml(String(role.id));
-                const safeName = escapeHtml(role.name);
-                const safeDesc = escapeHtml(role.description);
+                const safeName = escapeHtml(plain(role.name));
+                const safeDesc = escapeHtml(plain(role.description));
                 const row = `
                     <tr>
                         <td><strong>${safeId}</strong></td>
@@ -192,8 +196,8 @@
                 tbody.innerHTML = '';
                 roles.forEach(role => {
                     const safeId = escapeHtml(String(role.id));
-                    const safeName = escapeHtml(role.name);
-                    const safeDesc = escapeHtml(role.description);
+                    const safeName = escapeHtml(plain(role.name));
+                    const safeDesc = escapeHtml(plain(role.description));
                     // Uso data-attributes per evitare XSS via onclick con stringhe non sanitizzate
                     const row = `
                         <tr>

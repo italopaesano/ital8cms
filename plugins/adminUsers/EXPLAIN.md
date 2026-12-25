@@ -6,22 +6,19 @@ essendo la sua filosofia minimale non implemento neanche un database ma i dati d
 
 # nota sul redirezione della pagina dopo il login 
 
-Quando un utente accede alla pagina di login, l’indirizzo della pagina di origine (cioè quella da cui è arrivato) viene recuperato leggendo l’header HTTP Referer, che in Koa.js è disponibile tramite ctx.headers.referer.
+Se il login ha successo l'utente torna alla pagina che voleva (`redirectToHttpReferer: true`, com'è spedito). Nell'ordine:
 
-Questo indirizzo viene passato nel form come parametro nascosto referrerTo, in modo da poterlo usare per la redirezione dopo un login riuscito.
+1. quella che aveva chiesto e gli è stata rifiutata perché riservata: `adminAccessControl` manda al login con `?referrerTo=/pagina/chiesta`;
+2. altrimenti la pagina di questo sito da cui è arrivato (l'header HTTP `Referer`), se non è una di quelle del login stesso: login, logout, accesso negato;
+3. altrimenti la home.
 
-Se il login ha successo, l’utente viene reindirizzato a referrerTo, tornando così automaticamente alla pagina da cui era partito.
+Lo decide `returnUrl(passData)`, che i template trovano in `passData.plugin.adminUsers`. `login.ejs` lo mette nel form come parametro nascosto `referrerTo`; se il login fallisce la pagina viene ricaricata con un messaggio d'errore e lo stesso `referrerTo` nella query string, quindi vale anche per il tentativo successivo:
 
-Se invece il login fallisce, la pagina di login viene semplicemente ricaricata con un messaggio d’errore, ma conservando ancora referrerTo nella query string, così da mantenerlo anche per il tentativo successivo.
+    /pluginPages/adminUsers/login.ejs?error=invalid&referrerTo=%2Fadmin%2F
 
-quindi se presente nei paramenti delle querystring un paramentro referrerTo viene usanto questo per sapere dove reindirizzare la pagina 
-se non esiste questo paramentro nella query sting allora viene usato l'header httom refere che in koa.js viene contenuto in ctx.headers.referer.
-questo per fare in modo che dopo il login si venga reindirizzati correttamente alla pagina di origin anche se vi è stato qualche tentativo di login fallito 
+Sono ammesse solo pagine di questo sito, scritte come percorsi (`/pagina`): `getSafeRedirectUrl` rifiuta tutto il resto, quando si scrive il form e di nuovo quando torna.
 
-esempio di URL che viene ricaricato quando un login fallisce http://localhost:3003/login?error=invalid&referrerTo=http://localhost:3003/
-error=invali -> mostra il messaggio di errore 
-referrerTo=http://localhost:3003/ --> è l'url dove rediriggere la pagina in caso dilogin riuscito 
-se l'utente insrisce correttamente i dati al primo colpo , allora l'url di redirezione sara l'header refer che si trova in ctx.headers.referer.
+Con `redirectToHttpReferer: false` si va sempre a `defaultLoginRedirectURL`.
 
 # i dati degli utenti vengono immagazinatinel file:
 ## userAccount.json5
@@ -30,20 +27,15 @@ se l'utente insrisce correttamente i dati al primo colpo , allora l'url di redir
 //ATTENZIONE PIÙ È BASSO L'ID DEL RUOLO E PIÒ PERMESSI HA UN iD = 0 --> utente Root di defoult ha accesso a tutto
 {
   "users": {
-      "oxtor": {
-        "email": "italopaesano@gmail.com",
-        "hashPassword": "$2b$10$pkmDu0mjqASXk14REJGLl.rpJzSNzKLtUNEfI2N2wlppFtK6vA1Lu",
-        "roleId": 1
+      "utente1": {
+        "email": "utente1@example.com",
+        "hashPassword": "hash_della_password",
+        "roleIds": [1]
       },
       "utente2": {
         "email": "utente2@example.com",
         "hashPassword": "hash_della_password",
-        "roleId": 2
-      },
-      "utente3": {
-        "email": "utente2@example.com",
-        "hashPassword": "hash_della_password",
-        "roleId": 3
+        "roleIds": [2, 100]
       }
     }
 }
@@ -138,15 +130,9 @@ A session is a signed cookie that lives up to 24 hours. It carries a copy of the
 
 ---
 
-## Where a login leads
+## Deleting an account
 
-With `redirectToHttpReferer: true` (as shipped), to the page the visitor wanted:
-
-1. the one that was asked for and refused: `adminAccessControl` sends to the login page with `?referrerTo=<address>`;
-2. otherwise the page of this site the visitor comes from, if it is not one of the login itself (login, logout, access denied);
-3. otherwise the home.
-
-`returnUrl(passData)`, shared with the templates as `passData.plugin.adminUsers.returnUrl`, decides it, and `login.ejs` carries it in its form through the failed attempts too. It only gives paths of this site: `getSafeRedirectUrl` refuses anything else, there and again when the form arrives. With `redirectToHttpReferer: false` a login always leads to `defaultLoginRedirectURL`.
+`deleteUser(username, actor)` in `userManagement.js`, from the page « Elimina » or `POST /api/adminUsers/deleteUser`. A root is deleted only by another root, the last root by nobody, and nobody deletes the account they are using. Whoever was logged in with it is out at the next request. The checks run inside the queue of the file, on its fresh content: two roots deleting each other at the same moment leave one, and an account deleted while somebody was editing it does not come back.
 
 ---
 

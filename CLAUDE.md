@@ -990,6 +990,7 @@ GET  /api/adminUsers/logged        # Check login status (JSON)
 GET  /api/adminUsers/userList      # List all users (protected)
 GET  /api/adminUsers/userInfo      # Get user details (protected)
 POST /api/adminUsers/usertUser     # Create/update user (protected)
+POST /api/adminUsers/deleteUser    # Delete user (protected; a root only by another root, never oneself)
 GET  /api/adminUsers/getCurrentUser     # Own data (any authenticated user)
 POST /api/adminUsers/updateUserProfile  # Update own profile (any authenticated user)
 ```

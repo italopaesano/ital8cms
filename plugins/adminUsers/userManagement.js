@@ -25,6 +25,10 @@ function isValidEmail(email) {
 const ROOT_ROLE_ID = 0;
 const hasRootRole = (ids) => Array.isArray(ids) && ids.map(Number).includes(ROOT_ROLE_ID);
 
+/** Without a root nobody could manage pages, plugins and settings any more. */
+const isLastRoot = (users, username) => hasRootRole(users[username]?.roleIds)
+    && !Object.entries(users).some(([name, user]) => name !== username && hasRootRole(user.roleIds));
+
 // roleIds DEVE essere un array di numeri [1,2] o [1]
 // actorRoleIds: roles of whoever is asking. Omitted = not root.
 async function userUsert(username, password, email, roleIds, isNewUser = true, actorRoleIds = []) {
@@ -138,33 +142,70 @@ async function userUsert(username, password, email, roleIds, isNewUser = true, a
     // lettura, quindi lettura e scrittura erano contigue. Un equilibrio che
     // dipendeva dall'ordine delle righe e che nessun commento segnalava.
     // The root checks live here, on the fresh content: a check on an earlier copy
-    // could be overtaken by another write.
+    // could be overtaken by another write. So does the last look at whether the account
+    // exists: one deleted a moment ago must not come back because somebody was editing it.
     let refusal = null;
+    let errorType = 'roleIds';
     await updateJson5Serialized(usersFilePath, (fresh) => {
         if (!fresh.users) fresh.users = {};
-        const targetIsRoot = hasRootRole(fresh.users[username]?.roleIds);
+        const exists = Object.hasOwn(fresh.users, username);
         const targetWillBeRoot = hasRootRole(roleIds);
 
-        if ((targetIsRoot || targetWillBeRoot) && !hasRootRole(actorRoleIds)) {
+        if (exists === Boolean(isNewUser)) {
+            refusal = exists ? `L'utente "${username}" esiste già.` : `L'utente "${username}" non esiste più.`;
+            errorType = 'username';
+        } else if ((hasRootRole(fresh.users[username]?.roleIds) || targetWillBeRoot) && !hasRootRole(actorRoleIds)) {
             refusal = 'Solo un utente root può creare, modificare o promuovere un utente root.';
-            return null;
-        }
-        // Without a root nobody could manage pages, plugins and settings any more.
-        if (targetIsRoot && !targetWillBeRoot
-            && !Object.entries(fresh.users).some(([name, user]) => name !== String(username) && hasRootRole(user.roleIds))) {
+        } else if (!targetWillBeRoot && isLastRoot(fresh.users, String(username))) {
             refusal = 'È l\'ultimo utente root: assegna prima il ruolo root a un altro utente.';
-            return null;
         }
+        if (refusal) return null;
 
         fresh.users[username] = { hashPassword: hashedPassword, email, roleIds };
         return fresh;
     });
 
-    if (refusal) return { error: `Errore: ${refusal}`, errorType: 'roleIds' };
+    if (refusal) return { error: `Errore: ${refusal}`, errorType };
 
     return { success: `Utente "${username}" creato con successo.` };
 }
 
+/**
+ * Deletes an account. Whoever is using it is out at the next request, because sessions
+ * follow the accounts (lib/libAccess.js).
+ *
+ * @param {string} username
+ * @param {{username: string, roleIds: number[]}} actor - who is asking
+ * @returns {Promise<{success: string}|{error: string, errorType: string}>}
+ */
+async function deleteUser(username, actor) {
+    const name = String(username ?? '');
+    let refusal = null;
+    await updateJson5Serialized(usersFilePath, (fresh) => {
+        const users = fresh.users || {};
+        if (!Object.hasOwn(users, name)) {
+            refusal = `L'utente "${name}" non esiste.`;
+        } else if (name === actor.username) {
+            // Nobody locks themselves out by mistake.
+            refusal = 'Non puoi eliminare l\'account con cui sei collegato: può farlo un altro amministratore.';
+        } else if (hasRootRole(users[name].roleIds) && !hasRootRole(actor.roleIds)) {
+            refusal = 'Solo un utente root può eliminare un utente root.';
+        } else if (isLastRoot(users, name)) {
+            refusal = 'È l\'ultimo utente root: assegna prima il ruolo root a un altro utente.';
+        }
+        if (refusal) return null;
+
+        delete users[name];
+        return fresh;
+    });
+
+    if (refusal) return { error: `Errore: ${refusal}`, errorType: 'username' };
+
+    console.log(`[adminUsers] utente "${name}" eliminato da "${actor.username}"`);
+    return { success: `Utente "${name}" eliminato.` };
+}
+
 module.exports = {
-    userUsert: userUsert
+    userUsert: userUsert,
+    deleteUser,
 }

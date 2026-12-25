@@ -17,6 +17,10 @@
 </div>
 
 <script>
+    // The API gives its texts already escaped for HTML. Read back once, here: whoever shows
+    // them escapes them again, and a form must hold « l'area », not « l&#39;area ».
+    const plain = (html) => Object.assign(document.createElement('textarea'), { innerHTML: html }).value;
+
     async function loadUserList() {
         const userList = document.getElementById('userList');
         userList.innerHTML = ''; // Clear the list before populating
@@ -85,7 +89,7 @@
                                     (roleId === 0 ? '🔴' : roleId === 1 ? '👑' : roleId === 2 ? '✏️' : '📝') :
                                     '🛡️';
                                 const badgeClass = role.isHardcoded ? 'bg-primary' : 'bg-success';
-                                return `<span class="badge ${badgeClass} me-1" title="${escapeHtml(role.description || '')}">${icon} ${escapeHtml(role.name)}</span>`;
+                                return `<span class="badge ${badgeClass} me-1" title="${escapeHtml(plain(role.description || ''))}">${icon} ${escapeHtml(plain(role.name))}</span>`;
                             } else {
                                 return `<span class="badge bg-danger me-1">⚠️ ID:${escapeHtml(String(roleId))}</span>`;
                             }
@@ -95,8 +99,8 @@
                         rolesHTML = '<span class="text-muted">Nessun ruolo</span>';
                     }
 
-                    const safeUsername = escapeHtml(user.username);
-                    const encodedUsername = encodeURIComponent(user.username);
+                    const safeUsername = escapeHtml(plain(user.username));
+                    const encodedUsername = encodeURIComponent(plain(user.username));
                     userContainer.innerHTML = `
                         <p><strong>Username:</strong> ${safeUsername}</p>
                         <p><strong>Ruoli:</strong> ${rolesHTML}</p>

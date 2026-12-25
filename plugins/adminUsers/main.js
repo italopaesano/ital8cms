@@ -383,6 +383,17 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
 
        }
     },
+    { // POST /deleteUser - Elimina un utente (solo admin)
+      method: 'POST',
+      path: '/deleteUser',
+      access: {
+        requiresAuth: true,
+        allowedRoles: [0, 1] // Solo root e admin; un root lo elimina solo un root
+      },
+      handler: async (ctx) => {
+        ctx.body = await userManagement.deleteUser(ctx.request.body.username, ctx.session.user);
+      }
+    },
     //START GESTIONE RUOLI CUSTOM
     { // GET /customRoleList - Lista ruoli custom (solo admin)
       method: 'GET',
