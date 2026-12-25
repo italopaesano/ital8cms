@@ -28,7 +28,7 @@
 
 'use strict';
 
-const { buildSubject, appliesToSubject } = require('./ruleMatcher');
+const { buildSubject, appliesToSubject, pathMatches } = require('./ruleMatcher');
 const { buildFingerprint, fpClassMatches } = require('./requestFingerprint');
 const { ipMatchesAny } = require('./ipMatcher');
 const { findCanary } = require('./canaryRegistry');
@@ -136,8 +136,9 @@ function traceLeaf(leaf, node, subject, matcher) {
   switch (leaf) {
     case 'path': {
       const patterns = Array.isArray(node.path) ? node.path : [node.path];
-      const hit = patterns.find((p) => matcher.matches(subject.path, p));
-      return entry(!!hit, patterns, subject.path);
+      const hit = patterns.find((p) => pathMatches(subject, p, matcher));
+      const seen = hit && !matcher.matches(subject.path, hit) ? subject.writtenPath : subject.path;
+      return entry(!!hit, patterns, seen);
     }
     case 'extension':
       return entry(!!subject.extension && node.extension.has(subject.extension),

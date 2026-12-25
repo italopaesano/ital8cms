@@ -548,6 +548,23 @@ describe('createReservedGate', () => {
     expect(ctx.status).toBe(404);
   });
 
+  // `/pluginPages/adminUsers/logi%6e.ejs` was served with the surface closed: the gate
+  // compared the address as it was written, the file server reads it.
+  test.each([
+    ['/%61dmin/', '', 'text/html; charset=utf-8'],
+    ['/x/../admin/index.ejs', '', 'text/html; charset=utf-8'],
+    ['/%61pi/adminUsers/lo%67in/', '', 'text/plain; charset=utf-8'],
+    ['/cms/%61dmin/', '/cms', 'text/html; charset=utf-8'],
+    ['/x/%2e%2e/cms/api/adminUsers/login', '/cms', 'text/plain; charset=utf-8'],
+  ])('stopped: closes %s, with the 404 of its family', async (address, globalPrefix, type) => {
+    const gate = createReservedGate({ ital8Conf: { ...conf, globalPrefix }, initialState: 'stopped' });
+    gate.setReservedRoutePaths([`${globalPrefix}/api/adminUsers/login`]);
+    const ctx = fakeCtx(address);
+    let nextCalled = false;
+    await gate.middleware(ctx, async () => { nextCalled = true; });
+    expect([nextCalled, ctx.status, ctx.type]).toEqual([false, 404, type]);
+  });
+
   test('stopped: a public route path is not in the index and passes', async () => {
     const gate = createReservedGate({ ital8Conf: conf, initialState: 'stopped' });
     gate.setReservedRoutePaths(new Set(['/api/adminUsers/login']));

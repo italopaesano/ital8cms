@@ -1316,9 +1316,11 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
 > l'hanno. Le due sole funzioni che passano da uno spazio all'altro stanno in
 > `core/pathZoneResolver.js`: `pathWithoutPrefix(ctx.path, globalPrefix)` prima di un
 > confronto, `pathWithPrefix(url, globalPrefix)` per un link letto dalla
-> configurazione. Dimenticare la prima fa fallire il confronto **in silenzio**: una
-> regola che protegge smette di proteggere. Presidio:
-> `tests/integration/globalPrefix.test.js`.
+> configurazione. La prima **legge** anche l'indirizzo come fa il server dei file
+> (`/riservat%61/x` è `/riservata/x`): `ctx.path` non si confronta mai così com'è.
+> Dimenticarla fa fallire il confronto **in silenzio**: una regola che protegge smette
+> di proteggere. Presidio: `tests/integration/globalPrefix.test.js` e
+> `pathSpellings.test.js`.
 
 ### Uso comune di passData
 

@@ -16,7 +16,6 @@ const AccessDeniedError = require('../../../core/accessDeniedError');
 const { sessionUser } = require('../../../core/isAuthenticated');
 const loadJson5 = require('../../../core/loadJson5');
 const getPluginDataFolder = require('../../../core/pluginDataFolder');
-const { canonicalizePath } = require('../../../core/pathCanonicalizer');
 const {
   resolvePathZones,
   resolveRuleset,
@@ -180,7 +179,7 @@ class AccessManager {
       this.rulesetProblems = [];
 
       console.log(`[AccessManager] Rules loaded: ${Object.keys(this.rules).length} patterns`
-        + (resolved.derived.length > 0 ? ` (${resolved.derived.length} derivate da hideExtension)` : '')
+        + (resolved.derived.length > 0 ? ` (${resolved.derived.length} derivate)` : '')
         + ` · ${invariants.probed} invarianti verificate`);
 
       return { accepted: true, problems: [] };
@@ -314,8 +313,60 @@ class AccessManager {
   }
 
   /**
+   * Every rule that decides for a page, whatever name the visitor called it by.
+   *
+   * A page has more than one name: `/area/` is `/area/index.ejs`, and with hideExtension
+   * `/x` is `/x.ejs`. A rule on one of them is a rule on the page: otherwise it protects a
+   * way of writing the address. So, for each FILE the path may open, the strongest rule
+   * among those that match any of its names; and all of them must let the visitor in.
+   *
+   * @param {string} url - logical path
+   * @param {object} zone - its zone
+   * @param {object} rules
+   * @returns {Array<object|null>} one or more; `null` = a file that no rule names
+   */
+  _decidingRules(url, zone, rules) {
+    const { indexFiles = [], ext = null } = zone || {};
+    const isFolder = url.endsWith('/');
+    const files = isFolder ? indexFiles.map((name) => url + name) : [url];
+    if (ext && !isFolder && path.posix.extname(url) === '') files.push(url + ext);
+    if (files.length === 0) files.push(url);
+
+    const deciding = [];
+    for (const file of files) {
+      const folder = file.slice(0, file.lastIndexOf('/') + 1);
+      const names = [url, file];
+      if (ext && file.endsWith(ext)) names.push(file.slice(0, -ext.length));
+      if (indexFiles.includes(file.slice(folder.length))) names.push(folder);
+      // Encoded too: a `regex:` may describe the address as browsers send it.
+      deciding.push(...this._strongestRules([...names, ...names.map(encodeURI)], rules));
+
+      // A rule on `/area`, with no final slash, is meant for the folder. It can only add
+      // a protection: with hideExtension that is the name of a page, `/area.ejs`.
+      const bareFolder = folder.slice(0, -1);
+      if (!ext && names.includes(folder) && Object.prototype.hasOwnProperty.call(rules, bareFolder)) deciding.push(rules[bareFolder]);
+    }
+    return deciding;
+  }
+
+  /** The rules of highest priority among those matching any of the names, or `[null]`. */
+  _strongestRules(names, rules) {
+    let strongest = [null];
+    let highest = -Infinity;
+    for (const name of new Set(names)) {
+      const rule = this.patternMatcher.findMatchingRule(name, rules);
+      if (!rule) continue;
+      const priority = rule.priority ?? this.patternMatcher.getPatternInfo(rule.pattern).priority;
+      if (priority > highest) strongest = [];
+      if (priority >= highest) strongest.push(rule);
+      highest = Math.max(highest, priority);
+    }
+    return strongest;
+  }
+
+  /**
    * Verifica se un utente può accedere a un URL
-   * @param {string} url - URL richiesto
+   * @param {string} url - path LOGICO: quello che `pathWithoutPrefix` ricava dalla richiesta
    * @param {object} user - Oggetto user da ctx.session.user (o null se non autenticato)
    * @returns {object} - { allowed: boolean, redirect: string|null, status: number|null, reason: string }
    */
@@ -332,18 +383,21 @@ class AccessManager {
     const pathZones = context ? context.pathZones : this.pathZones;
     const defaultPolicy = context ? context.defaultPolicy : this.defaultPolicy;
 
-    // 1. Trova regola matching
-    const rule = this.patternMatcher.findMatchingRule(url, rules);
-
-    // 2. Il `baseline` della ZONA a cui la URL appartiene (D3).
-    //
-    // La zona si ricava dalla URL RICHIESTA, non dal pattern: così il minimo
-    // d'accesso vale anche dove il controllo al caricamento non arriva (una regola
-    // `regex:`, di cui non si sa la zona leggendone il testo).
+    // La ZONA a cui la URL appartiene (D3). Si ricava dalla URL RICHIESTA, non dal
+    // pattern: così il minimo d'accesso vale anche dove il controllo al caricamento non
+    // arriva (una regola `regex:`, di cui non si sa la zona leggendone il testo).
     const zone = zoneForPath(url, pathZones.zones);
+
+    // Tutte le regole che decidono devono consentire: il primo rifiuto vale per tutte.
+    const verdicts = this._decidingRules(url, zone, rules).map((rule) => this._applyRule(rule, zone, user, defaultPolicy));
+    return verdicts.find((verdict) => !verdict.allowed) || verdicts[0];
+  }
+
+  /** The verdict of ONE rule (or of none) on a user, never looser than the zone's baseline. */
+  _applyRule(rule, zone, user, defaultPolicy) {
     const baseline = zone ? zone.baseline : null;
 
-    // 3. Nessuna regola E nessun minimo da imporre → `defaultPolicy`, come sempre.
+    // Nessuna regola E nessun minimo da imporre → `defaultPolicy`, come sempre.
     //
     // È il punto in cui le zone APERTE restano identiche a prima: sul sito pubblico,
     // su pluginPages e sulle risorse del tema continua a decidere la `defaultPolicy`
@@ -355,15 +409,15 @@ class AccessManager {
       return this.applyDefaultPolicy(user, defaultPolicy);
     }
 
-    // 4. Requisito EFFETTIVO: il più stretto fra la regola e il baseline (D4,
-    //    monotonia). Una regola può solo stringere; se allenta, vince il baseline —
-    //    e il tentativo è già stato segnalato al caricamento.
+    // Requisito EFFETTIVO: il più stretto fra la regola e il baseline (D4,
+    // monotonia). Una regola può solo stringere; se allenta, vince il baseline —
+    // e il tentativo è già stato segnalato al caricamento.
     const effective = tightenAccess(
       rule || { requiresAuth: false, allowedRoles: [] },
       baseline
     );
 
-    // 5. Verifica autenticazione
+    // Verifica autenticazione
     if (effective.requiresAuth && !user) {
       return {
         allowed: false,
@@ -373,7 +427,7 @@ class AccessManager {
       };
     }
 
-    // 6. Verifica ruoli
+    // Verifica ruoli
     if (effective.requiresAuth && effective.allowedRoles && effective.allowedRoles.length > 0) {
       // Gestisci sia roleIds (array) che roleId (singolo) per backward compatibility
       const userRoles = user.roleIds ||
@@ -391,7 +445,7 @@ class AccessManager {
       }
     }
 
-    // 7. Accesso consentito
+    // Accesso consentito
     return {
       allowed: true,
       redirect: null,
@@ -460,17 +514,11 @@ class AccessManager {
    */
   createMiddleware() {
     return async (ctx, next) => {
-      // LAYER A (OBBLIGATORIO) — canonicalizza il path PRIMA del match, così la
-      // guardia decide sulla stessa forma con cui il file server statico risolve
-      // il file. Chiude il bypass via path non canonico (`/./admin/...`,
-      // `/x/../admin/...`, `//admin/...`) indipendentemente dal gate opzionale B
-      // (rejectNonCanonicalPaths). Vedi core/pathCanonicalizer.js.
-      let url = canonicalizePath(ctx.path);
-
-      // Normalizza il path togliendo il globalPrefix prima del match: i pattern in
-      // accessControl.json5 sono logici (senza prefix), così funzionano identici con
-      // o senza deploy-prefix. Senza globalPrefix è un no-op.
-      url = pathWithoutPrefix(url, this.globalPrefix);
+      // LAYER A (OBBLIGATORIO): la guardia decide sullo stesso path che aprirà il file
+      // server, cioè decodificato, ripulito e senza globalPrefix. Chiude gli indirizzi
+      // scritti in altro modo (`/riservat%61/x`, `/x/../admin/`, `//admin/`) anche senza
+      // il gate opzionale B (rejectNonCanonicalPaths). Vedi core/pathZoneResolver.js.
+      const url = pathWithoutPrefix(ctx.path, this.globalPrefix);
       // `sessionUser` e non `ctx.session?.user`: quella forma restituisce
       // l'oggetto anche senza il flag `authenticated`, che è la divergenza di
       // REVIEW.md → C5.
@@ -489,8 +537,8 @@ class AccessManager {
         ? this.pluginSys.getReservedGate()
         : null;
       if (reservedGate && reservedGate.isClosed()) {
-        const reservedRule = this.patternMatcher.findMatchingRule(url, this.rules);
-        if (reservedRule && (reservedRule.requiresAuth || reservedRule.isAuthEntryPoint)) {
+        const deciding = this._decidingRules(url, zoneForPath(url, this.pathZones.zones), this.rules);
+        if (deciding.some((rule) => rule && (rule.requiresAuth || rule.isAuthEntryPoint))) {
           reservedGate.deny(ctx);
           return;
         }
@@ -571,7 +619,7 @@ class AccessManager {
     // consentito, e questo controllo può solo aggiungere restrizioni. Resta una
     // trappola: basterebbe usare la guardia su un percorso che il middleware non
     // copre perché applicasse una decisione priva del minimo di zona.
-    const zone = zoneForPath(pathWithoutPrefix(canonicalizePath(ctx.path || ''), this.globalPrefix), this.pathZones.zones);
+    const zone = zoneForPath(pathWithoutPrefix(ctx.path || '', this.globalPrefix), this.pathZones.zones);
     const effective = tightenAccess(
       {
         requiresAuth: requirements.requiresAuth === true,

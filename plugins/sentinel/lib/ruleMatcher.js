@@ -77,7 +77,12 @@ function buildSubject(ctx, deps) {
   // maintenance.exemptPaths in runtimeGate.js. Se il confronto avvenisse sul path
   // completo, su un'istanza con globalPrefix valorizzato TUTTE le regole
   // smetterebbero di matchare in silenzio.
+  //
+  // Two forms of it: the page the visitor reaches (`/wp-%6cogin.php` is /wp-login.php,
+  // and must not get past a rule), and the address as it was written, for the rules that
+  // look for the disguise itself (`%2e%2e`).
   const comparablePath = pathWithoutPrefix(ctx.path, globalPrefix);
+  const writtenPath = pathWithoutPrefix(ctx.path, globalPrefix, { asWritten: true });
 
   const lastSegment = comparablePath.split('/').pop() || '';
   const dotIndex = lastSegment.lastIndexOf('.');
@@ -91,6 +96,7 @@ function buildSubject(ctx, deps) {
     // testa al file. Tagliare la coda regalerebbe un'evasione a chiunque, e non
     // fermerebbe comunque la classe di pattern che fa danno.
     path: comparablePath,
+    writtenPath,
     method: (ctx.method || '').toUpperCase(),
     extension,
     // L'UA sì: 512 caratteri sono il doppio del più lungo UA legittimo, e la
@@ -123,7 +129,13 @@ function buildSubject(ctx, deps) {
 
 function matchPath(subject, value, matcher) {
   const patterns = Array.isArray(value) ? value : [value];
-  return patterns.some((p) => typeof p === 'string' && matcher.matches(subject.path, p));
+  return patterns.some((p) => typeof p === 'string' && pathMatches(subject, p, matcher));
+}
+
+/** One pattern against the two forms of the path. Shared with the tracer. */
+function pathMatches(subject, pattern, matcher) {
+  return matcher.matches(subject.path, pattern)
+    || (subject.writtenPath !== undefined && matcher.matches(subject.writtenPath, pattern));
 }
 
 function matchExtension(subject, compiledSet) {
@@ -367,6 +379,7 @@ module.exports = {
   evaluateNode,
   findFirstMatch,
   appliesToSubject,
+  pathMatches,
   hasAnyCondition,
   CONDITION_KEYS,
 };

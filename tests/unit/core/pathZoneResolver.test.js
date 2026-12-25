@@ -1153,6 +1153,30 @@ describe('pathWithoutPrefix / pathWithPrefix — i due soli passaggi fra spazio 
     expect(pathWithoutPrefix(served, prefix)).toBe(logical);
   });
 
+  // The logical path is the one the file server opens. That it is so for EVERY address is
+  // proved against the module itself: tests/integration/addressReading.test.js.
+  test.each([
+    ['/riservat%61/x', '', '/riservata/x'],
+    ['/perch%C3%A9/i%20miei%20file', '', '/perché/i miei file'],
+    ['/perche%CC%81', '', '/perché'], // the accent apart, as a Mac writes it
+    ['/./a/../b//c/', '', '/b/c/'],
+    ['/a%2F%2E%2e%2Fb', '', '/b'],
+    ['/a\\b', '', '/a/b'],
+    ['/100%25', '', '/100%'],
+    ['/%2561', '', '/%61'], // decoded once, not twice
+    ['/x/../cms/priv%61te', '/cms', '/private'],
+    ['/%63ms/x', '/cms', '/x'],
+    ['/%', '', '/%'], // cannot be decoded: the first gate answers 400 (priorityMiddlewares.js)
+    ['', '', ''],
+  ])('pathWithoutPrefix(%s, %s) reads %s', (served, prefix, logical) => {
+    expect(pathWithoutPrefix(served, prefix)).toBe(logical);
+  });
+
+  test('asWritten: only the prefix goes away', () => {
+    expect(pathWithoutPrefix('/cms/a%2e%2e//b', '/cms', { asWritten: true })).toBe('/a%2e%2e//b');
+    expect(pathWithoutPrefix('/%61', '', { asWritten: true })).toBe('/%61');
+  });
+
   test.each([
     ['/contatti', '/cms', '/cms/contatti'],
     ['/', '/cms', '/cms/'],

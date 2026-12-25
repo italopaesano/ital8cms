@@ -206,13 +206,14 @@ module.exports = {
   },
 
   /**
-   * Trova la regola SEO matchante per un URL, usando PatternMatcher.
-   * @param {string} urlPath - Path URL (es. "/about.ejs")
+   * Trova la regola SEO matchante per un URL, usando PatternMatcher. A rule may be
+   * written `/perché.ejs` or, copied from the address bar, `/perch%C3%A9.ejs`.
+   * @param {string} urlPath - Path URL (es. "/about.ejs"), come lo legge pathWithoutPrefix
    * @returns {object|null} - Regola matchata o null
    */
   _findPageRule(urlPath) {
     if (!this.seoPages || Object.keys(this.seoPages).length === 0) return null;
-    return matcher.findMatchingRule(urlPath, this.seoPages);
+    return matcher.findMatchingRule([urlPath, encodeURI(urlPath)], this.seoPages);
   },
 
   /**

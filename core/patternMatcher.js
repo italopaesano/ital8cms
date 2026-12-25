@@ -239,16 +239,17 @@ class PatternMatcher {
 
   /**
    * Trova la regola con priorità più alta che matcha l'URL
-   * @param {string} url - URL da testare
+   * @param {string|string[]} url - URL da testare, o i diversi nomi di una stessa pagina
    * @param {object} rules - Oggetto con regole (es: { "/admin/**": {...}, "/dashboard.ejs": {...} })
    * @returns {object|null} - Regola matchata con campo "pattern" aggiunto, o null se nessun match
    */
   findMatchingRule(url, rules) {
     let bestMatch = null;
-    let highestPriority = -1;
+    let highestPriority = -Infinity; // or a rule with a negative priority never counts
 
+    const names = [].concat(url);
     for (const [pattern, rule] of Object.entries(rules)) {
-      if (this.matches(url, pattern)) {
+      if (names.some((name) => this.matches(name, pattern))) {
         const { priority } = this.getPatternInfo(pattern);
         const rulePriority = rule.priority !== undefined ? rule.priority : priority;
 
@@ -288,7 +289,7 @@ class PatternMatcher {
 
     // Pattern URL non deve contenere spazi o caratteri invalidi
     if (/\s/.test(pattern)) {
-      return { valid: false, error: 'Pattern cannot contain whitespace' };
+      return { valid: false, error: 'Pattern cannot contain whitespace (write a space as %20)' };
     }
 
     return { valid: true, error: null };

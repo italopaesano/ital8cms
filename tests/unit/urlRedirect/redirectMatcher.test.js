@@ -428,3 +428,57 @@ describe('followRedirects', () => {
     expect(result.hops).toHaveLength(10);
   });
 });
+
+// ══════════════════════════════════════════
+// Addresses with accents, spaces and symbols
+// ══════════════════════════════════════════
+
+describe('an address the browser has to encode', () => {
+  const { pathWithoutPrefix } = require('../../../core/pathZoneResolver');
+  const go = (from, to, address) => findMatch(pathWithoutPrefix(address), [{ from, to, type: 301 }], defaultConfig())?.destination ?? null;
+
+  // Until v4.0.4 only the encoded form of a rule worked: "/città" never matched.
+  test.each([
+    ['/città', '/nuova', '/citt%C3%A0', '/nuova'],
+    ['/citt%C3%A0', '/nuova', '/citt%C3%A0', '/nuova'],
+    ['/citt%c3%a0', '/nuova', '/citt%C3%A0', '/nuova'],
+    ['/i%20miei file', '/nuova', '/i%20miei%20file', '/nuova'],
+    ['/vecchia', '/nuova', '/v%65cchia', '/nuova'],
+    ['regex:^/città/(.+)$', '/nuova/$1', '/citt%C3%A0/pagina', '/nuova/pagina'],
+    ['regex:^/citt%C3%A0/(.+)$', '/nuova/$1', '/citt%C3%A0/pagina', '/nuova/pagina'],
+    ['/pagina?id=1', '/nuova', '/pagina', null], // a query never takes part, today as before
+  ])('from %s to %s: %s goes to %s', (from, to, address, expected) => {
+    expect(go(from, to, address)).toBe(expected);
+  });
+
+  // What was captured goes back into an address, so it is encoded again.
+  test.each([
+    ['/blog/*', '/articoli/*', '/blog/perch%C3%A9%20no', '/articoli/perch%C3%A9%20no'],
+    ['/blog/**', '/articoli/**', '/blog/2026/50%25%3F%23x', '/articoli/2026/50%25%3F%23x'],
+    ['/blog/*', '/articoli/*', '/blog/a+b,c&d=e', '/articoli/a+b,c&d=e'],
+    ['/blog/*', '/articoli/*', '/blog/costa$&', '/articoli/costa$&'], // "$&" means nothing here
+    ['regex:^/blog/(.+)$', '/articoli/$1', '/blog/caff%C3%A8', '/articoli/caff%C3%A8'],
+    ['regex:^/caffè/(.+)$', '/bar/$1', '/caff%C3%A8/caff%C3%A8%3F', '/bar/caff%C3%A8%3F'],
+  ])('from %s to %s: %s goes to %s', (from, to, address, expected) => {
+    expect(go(from, to, address)).toBe(expected);
+  });
+
+  test('a captured piece never leads to another site', () => {
+    expect(go('/en**', '/**', '/en/evil.example')).toBe('/evil.example');
+    expect(go('regex:^/en(.*)$', '/$1', '/en/evil.example')).toBe('/evil.example');
+    expect(go('/en**', '**', '/en//evil.example/x')).toBe('/evil.example/x');
+    // Whoever writes the destination may choose another site: that is another question.
+    expect(go('/fuori/*', '//altro.example/*', '/fuori/x')).toBe('//altro.example/x');
+  });
+
+  test('the walk through the rules follows both forms, as a browser would', () => {
+    const rules = [
+      { from: '/a', to: '/città', type: 301 },
+      { from: '/citt%C3%A0', to: '/perché no', type: 301 },
+      { from: '/perché%20no', to: '/a', type: 301 },
+    ];
+    const walk = followRedirects('/%61', rules, defaultConfig());
+    expect(walk.endedBecause).toBe('loop');
+    expect(walk.hops.map((hop) => hop.destination)).toEqual(['/città', '/perché no', '/a']);
+  });
+});

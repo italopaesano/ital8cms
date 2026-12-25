@@ -7,6 +7,7 @@
  */
 
 const { hasWildcard, isRegexPattern, isExternalUrl } = require('./configValidator');
+const { pathWithoutPrefix } = require('../../../core/pathZoneResolver');
 
 const LOG_PREFIX = '[urlRedirect]';
 
@@ -44,7 +45,13 @@ function normalizeFrom(from, config) {
     return from;
   }
 
-  return normalizePath(from, config);
+  // Whoever copies the old address from the browser writes "/citt%C3%A0": it is "/città".
+  return normalizePath(/[?#]/.test(from) ? from : pathWithoutPrefix(from), config);
+}
+
+/** A path as an address carries it: what the browser sent, and what goes in a Location. */
+function encodePath(path) {
+  return encodeURI(path).replace(/[?#]/g, encodeURIComponent);
 }
 
 /**
@@ -142,14 +149,9 @@ function buildDestination(toPattern, captured, matchType) {
   }
 
   if (matchType === 'wildcard') {
-    // Replace * or ** in the "to" pattern with the captured segment
-    if (toPattern.includes('**')) {
-      return toPattern.replace('**', captured);
-    }
-    if (toPattern.includes('*')) {
-      return toPattern.replace('*', captured);
-    }
-    return toPattern;
+    // Replace * or ** in the "to" pattern with the captured segment. A function, because
+    // in a replacement string "$&" and "$1" have a meaning, and here they are an address.
+    return keepInternal(toPattern, toPattern.replace(/\*\*?/, () => captured));
   }
 
   if (matchType === 'regex') {
@@ -160,17 +162,25 @@ function buildDestination(toPattern, captured, matchType) {
       const index = parseInt(num, 10);
       return (index < captured.length) ? (captured[index] || '') : '';
     });
-    return result;
+    return keepInternal(toPattern, result);
   }
 
   return toPattern;
 }
 
 /**
+ * A captured piece must not turn an internal destination into another site: with
+ * "/old**" → "/**", "/old/evil.com" would become "//evil.com".
+ */
+function keepInternal(toPattern, destination) {
+  return toPattern.startsWith('//') ? destination : destination.replace(/^[/\\]{2,}/, '/');
+}
+
+/**
  * Finds the first matching redirect rule for a given URL path.
  * Evaluation order: first-match-wins (array order).
  *
- * @param {string} urlPath - The request URL pathname
+ * @param {string} urlPath - The request path, as `pathWithoutPrefix` reads it
  * @param {Array} rules - Array of validated redirect rules
  * @param {object} config - Plugin custom config
  * @returns {{ rule: object, destination: string, matchType: string }|null}
@@ -183,7 +193,9 @@ function findMatch(urlPath, rules, config) {
     if (isRegexPattern(rule.from)) {
       if (!config.enableRegex) continue;
 
-      const regexMatch = matchRegex(urlPath, rule.from, config);
+      // First on the address as the browser sends it, then on the path as one reads it.
+      const regexMatch = matchRegex(encodePath(urlPath), rule.from, config)
+        || matchRegex(urlPath, rule.from, config)?.map((piece) => piece && encodePath(piece));
       if (regexMatch) {
         const destination = buildDestination(rule.to, regexMatch, 'regex');
         return { rule, destination, matchType: 'regex' };
@@ -199,7 +211,7 @@ function findMatch(urlPath, rules, config) {
 
       const captured = matchWildcard(normalizedUrl, normalizedFrom);
       if (captured !== null) {
-        const destination = buildDestination(rule.to, captured, 'wildcard');
+        const destination = buildDestination(rule.to, encodePath(captured), 'wildcard');
         return { rule, destination, matchType: 'wildcard' };
       }
       continue;
@@ -255,7 +267,7 @@ function pathOfDestination(destination) {
 function followRedirects(urlPath, rules, config, maxHops = 10) {
   const hops = [];
   const visited = new Set();
-  let current = urlPath;
+  let current = pathWithoutPrefix(urlPath);
 
   for (;;) {
     if (visited.has(current)) {
@@ -291,7 +303,7 @@ function followRedirects(urlPath, rules, config, maxHops = 10) {
       return { hops, endedBecause: 'external', finalPath: match.destination };
     }
 
-    current = pathOfDestination(match.destination);
+    current = pathWithoutPrefix(pathOfDestination(match.destination));
 
     if (hops.length >= maxHops) {
       // A cycle whose length equals exactly maxHops would otherwise be

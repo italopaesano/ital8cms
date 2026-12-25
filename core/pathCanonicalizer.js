@@ -5,12 +5,11 @@
  * che difendono ital8cms dal "path/URL normalization mismatch" (audit sicurezza,
  * voce #1 — bypass del controllo accessi admin via path non canonico):
  *
- *   • Layer A (OBBLIGATORIO) — la guardia di adminAccessControl usa
- *     `canonicalizePath()` su `ctx.path` PRIMA del pattern-matching, così la
- *     regola (es. `/admin/**`) matcha anche quando il path arriva in forma non
- *     pulita (`/./admin/...`, `/x/../admin/...`, `//admin/...`). Senza questo, la
- *     guardia decide su una rappresentazione diversa da quella con cui il file
- *     server statico risolve il file → bypass.
+ *   • Layer A (OBBLIGATORIO) — chi confronta un indirizzo con una regola lo legge
+ *     prima con `pathZoneResolver.pathWithoutPrefix()`, che lo decodifica e poi usa
+ *     `canonicalizePath()`: la regola (es. `/admin/**`) matcha anche quando arriva
+ *     scritto in altro modo (`/./admin/...`, `//admin/...`, `/%61dmin/...`). Senza,
+ *     la guardia decide su un path diverso da quello che il file server apre → bypass.
  *
  *   • Layer B (OPZIONALE, default on) — un gate globale early usa
  *     `isCanonicalPath()` per RIFIUTARE con 400 le richieste il cui path non è già
@@ -19,10 +18,9 @@
  * INVARIANTE DI SICUREZZA: A è sempre attiva e chiude la vulnerabilità da sola;
  * B è difesa in profondità aggiuntiva. Disattivare B NON riapre il bypass.
  *
- * NOTA: la canonicalizzazione qui è puramente sintattica e NON decodifica le
- * percent-encoding (non "indovina" la semantica del file server). Le forme
- * percent-encoded ambigue (`%2e`, `%2f`, `%5c`) sono trattate come non-canoniche
- * da `isCanonicalPath()` (→ rifiutate da B), non normalizzate da A.
+ * NOTA: `canonicalizePath()` da sola è puramente sintattica e NON decodifica: a farlo
+ * è `pathWithoutPrefix()`, con gli stessi passi del file server. Le forme ambigue
+ * (`%2e`, `%2f`, `%5c`) sono comunque rifiutate da B.
  *
  * @module core/pathCanonicalizer
  */

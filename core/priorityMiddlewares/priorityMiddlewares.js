@@ -35,6 +35,10 @@ const { createMaintenanceGate, createReservedGate, createSentinelGate } = requir
 // plus an optional port. Never empty.
 const VALID_HOST = /^[A-Za-z0-9._:[\]-]+$/;
 
+function decodes(urlPath) {
+    try { decodeURIComponent(urlPath); return true; } catch (_) { return false; }
+}
+
 function priorityMiddleware(app, ital8Conf, options = {}){
 
     // Leggi configurazione priority middlewares (default: vuoto)
@@ -46,9 +50,11 @@ function priorityMiddleware(app, ital8Conf, options = {}){
     // only checks that the header is there. The request target must be a path, too:
     // the absolute form ("GET http://...") is meant for proxies, and the file
     // servers already answered 404 to it.
-    // First of all, because everything downstream trusts these two values.
+    // A path that does not decode ("/%", "/%E0%A4%A") names no page: the file servers
+    // answer 400, the access rules could only guess which page it means.
+    // First of all, because everything downstream trusts these values.
     app.use(async (ctx, next) => {
-        if (!ctx.req.url.startsWith('/') || !VALID_HOST.test(ctx.host)) {
+        if (!ctx.req.url.startsWith('/') || !VALID_HOST.test(ctx.host) || !decodes(ctx.path)) {
             ctx.status = 400;
             ctx.body = 'Bad Request';
             return;

@@ -72,6 +72,8 @@
 
 'use strict';
 
+const { canonicalizePath } = require('./pathCanonicalizer');
+
 // ─── Definizione delle zone ──────────────────────────────────────────────────
 //
 // `prefixKey`       chiave di ital8Config da cui viene il prefisso concreto
@@ -178,26 +180,51 @@ function pathIsUnderSegment(candidate, prefix) {
 /**
  * The two path spaces, and the ONLY two functions that cross them.
  *
- *   SERVED path  — what the browser sees and `ctx.path` carries: /cms/private/x
- *   LOGICAL path — what every config file is written in:          /private/x
+ *   SERVED path  — what the browser sends and `ctx.path` carries: /cms/perch%C3%A9/x
+ *   LOGICAL path — what every config file is written in:          /perché/x
  *
- * Rule: whoever COMPARES removes the prefix, whoever EMITS adds it. Forgetting the
- * first makes a rule miss its target in silence — with `globalPrefix: "/cms"` the
- * folders reserved to logged-in users were served to anyone. Forgetting the second
+ * Rule: whoever COMPARES goes from the first to the second, whoever EMITS goes back.
+ * Forgetting the first makes a rule miss its target in silence — with
+ * `globalPrefix: "/cms"` the folders reserved to logged-in users were served to anyone,
+ * and `/riservat%61/x` walked past a rule on `/riservata/**`. Forgetting the second
  * makes links and requests leave the instance.
  *
  * Both work by SEGMENT: with "/my", "/mysite/x" is not under the prefix.
  */
 
+/** What makes an address different from the path it names. Nearly none has any of it. */
+const NEEDS_READING = /[%\\]|\/[./]|[^\x21-\x7e]/;
+
 /**
- * Served path → logical path. A path outside the prefix is returned unchanged.
+ * An address read the way the file server reads it, so that a page has ONE path however
+ * its address was written. Same steps and same order as koa-classic-server: URL parser,
+ * percent-decoding (once), dot segments. An address that cannot be decoded stays encoded;
+ * a request never gets here with one (priorityMiddlewares.js answers 400).
+ */
+function readAddress(servedPath) {
+  if (typeof servedPath !== 'string' || !servedPath.startsWith('/') || !NEEDS_READING.test(servedPath)) return servedPath;
+  try {
+    const { pathname } = new URL(`http://localhost${servedPath}`);
+    return canonicalizePath(decodeURIComponent(pathname)).normalize('NFC');
+  } catch (_) {
+    return canonicalizePath(servedPath);
+  }
+}
+
+/**
+ * Served path → logical path. A path outside the prefix keeps it. Never apply it to a
+ * path that is already logical: it would be decoded twice.
  * @param {string} servedPath
  * @param {string} [globalPrefix]
+ * @param {{asWritten?: boolean}} [options] - `asWritten`: only the prefix goes away, the
+ *   address stays as the visitor wrote it. For rules that look at the WRITING (the
+ *   `%2e%2e` of an attack) or that worked on it before v4.0.4; never for a protection.
  * @returns {string}
  */
-function pathWithoutPrefix(servedPath, globalPrefix) {
-  if (!globalPrefix || !pathIsUnderSegment(servedPath, globalPrefix)) return servedPath;
-  return servedPath.slice(globalPrefix.length) || '/';
+function pathWithoutPrefix(servedPath, globalPrefix, { asWritten = false } = {}) {
+  const read = asWritten ? servedPath : readAddress(servedPath);
+  if (!globalPrefix || !pathIsUnderSegment(read, globalPrefix)) return read;
+  return read.slice(globalPrefix.length) || '/';
 }
 
 /**
@@ -234,6 +261,22 @@ function sameRule(a, b) {
     return rest;
   };
   return stableStringify(strip(a)) === stableStringify(strip(b));
+}
+
+/**
+ * A pattern in the space of logical paths. Whoever copies an address from the browser
+ * writes `/perch%C3%A9/**`, and a space can only be written `%20` (patterns have none).
+ * Stays as it is what cannot be decoded, and an encoded asterisk: decoded, it would
+ * become a wildcard.
+ */
+function decodePattern(pattern) {
+  const isRegex = pattern.startsWith(REGEX_PREFIX);
+  return pattern.replace(/(?:%[0-9a-f]{2})+/gi, (written) => {
+    let text;
+    try { text = decodeURIComponent(written); } catch (_) { return written; }
+    if (isRegex) return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return text.includes('*') ? written : text;
+  }).normalize('NFC');
 }
 
 function isPlainObject(value) {
@@ -324,6 +367,7 @@ function resolvePathZones(ital8Conf) {
   }
 
   const hideExtension = isPlainObject(ital8Conf.hideExtension) ? ital8Conf.hideExtension : {};
+  const indexFiles = isPlainObject(ital8Conf.indexFiles) ? ital8Conf.indexFiles : {};
 
   const zones = ZONE_DEFINITIONS.map((def) => {
     // Prefisso concreto. Una chiave assente o vuota ricade sul valore documentato,
@@ -351,6 +395,8 @@ function resolvePathZones(ital8Conf) {
       prefixKey: def.prefixKey,
       ext,
       hideExtensionKey: def.hideExtensionKey,
+      // The files a folder address stands for: same three contexts as hideExtension.
+      indexFiles: Object.freeze([].concat(indexFiles[def.hideExtensionKey] || []).filter((name) => typeof name === 'string')),
       baseline: def.baseline === null ? null : Object.freeze({
         requiresAuth: def.baseline.requiresAuth,
         allowedRoles: Object.freeze([...def.baseline.allowedRoles]),
@@ -698,8 +744,9 @@ function resolvePatternList(patterns, zoneMap) {
  *      assorbiti in silenzio, diversi → problema (le regole sono un oggetto keyed by
  *      pattern, e `{...customRules, ...hardcodedRules}` oggi le schiaccerebbe senza
  *      un fiato);
- *   3. **derivazione** della forma senza estensione, quando `hideExtension` è acceso per
- *      la zona del pattern (D5). Si DERIVA, non si sostituisce: la forma estesa resta
+ *   3. **derivazione** della forma decodificata di un pattern scritto con `%C3%A9`, e
+ *      della forma senza estensione, quando `hideExtension` è acceso per la zona del
+ *      pattern (D5). Si DERIVA, non si sostituisce: la forma estesa resta
  *      attiva perché a valle risponde con un redirect, e una forma estesa non protetta
  *      regalerebbe a un anonimo la conferma che la pagina esiste.
  *
@@ -759,7 +806,18 @@ function resolveRuleset(rules, zoneMap) {
     sourceOf.set(resolved, rawPattern);
   }
 
-  // ── 3. Derivazione fra forma ESTESA e forma PULITA, nelle due direzioni ──
+  // ── 3a. Derivation of the decoded form: a rule copied from the address bar, or half
+  // encoded, protects the page all the same. A form somebody wrote by hand wins, and if
+  // the two disagree `accessManager` applies the stricter one.
+  for (const resolved of Object.keys(out)) {
+    const twin = decodePattern(resolved);
+    if (Object.prototype.hasOwnProperty.call(out, twin)) continue;
+    out[twin] = Object.freeze({ ...out[resolved], derivedFrom: resolved });
+    sourceOf.set(twin, `${sourceOf.get(resolved)} (derivata)`);
+    derived.push(twin);
+  }
+
+  // ── 3b. Derivazione fra forma ESTESA e forma PULITA, nelle due direzioni ──
   //
   // Entrambe servono, perché con `hideExtension` acceso i due URL servono la stessa
   // pagina e lasciarne uno scoperto è una fuga: la forma estesa non protetta risponde
@@ -815,8 +873,10 @@ function resolveRuleset(rules, zoneMap) {
       // Già presente: se è la stessa regola è il config non ancora migrato che porta
       // entrambe le forme → assorbito. Se è diversa, con `hideExtension` acceso i due
       // URL servono la stessa pagina con regole diverse: è un difetto, va detto.
+      // A decoded form derived above is nobody's writing: it has nothing to report.
       const pairKey = [resolved, twin].sort().join('\u0000');
-      if (!sameRule(out[twin], out[resolved]) && !reportedTwinPairs.has(pairKey)) {
+      const bothWritten = out[twin].derivedFrom === undefined && out[resolved].derivedFrom === undefined;
+      if (bothWritten && !sameRule(out[twin], out[resolved]) && !reportedTwinPairs.has(pairKey)) {
         reportedTwinPairs.add(pairKey);
         problems.push(Object.freeze({
           kind: 'collision',

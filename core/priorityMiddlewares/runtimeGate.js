@@ -8,6 +8,10 @@ const ejs = require('ejs');
 // consolidato; fino alla v3.38.0 il confronto per segmenti era REPLICATO dentro
 // `pathZoneResolver` proprio in attesa di questo passaggio.
 // → docs/decisions/path-zones.it.md
+//
+// Every address goes through `pathWithoutPrefix(ctx.path)` first: read the way the file
+// server reads it, or `/pluginPages/adminUsers/logi%6e.ejs` was served with the reserved
+// surface closed. Called without a prefix it removes none: these gates compare with it.
 const { resolvePathZones, zoneForPath, pathIsUnderSegment, pathWithoutPrefix } = require('../pathZoneResolver');
 
 // Percorsi pubblici esenti dal gate quando `maintenance.exemptPaths` è ASSENTE.
@@ -120,7 +124,7 @@ function createMaintenanceGate(options) {
   async function middleware(ctx, next) {
     if (publicState === 'running') return next();
     if (exemptionsAreUseful() &&
-        isExemptPath(ctx.path, adminPrefix, adminThemeResourcesPrefix, globalPrefix, exemptPaths)) {
+        isExemptPath(pathWithoutPrefix(ctx.path), adminPrefix, adminThemeResourcesPrefix, globalPrefix, exemptPaths)) {
       return next();
     }
     await renderMaintenance(ctx);
@@ -261,30 +265,22 @@ const NOT_FOUND_HEADERS = {
 // sotto `apiPrefix` convivono rotte pubbliche e protette, e la copertura viene
 // dall'indice dei path riservati più il route-wrap, non da un prefisso cieco.
 //
-// @param {string} reqPath - path SERVITO (quello di `ctx.path`, con globalPrefix)
+// @param {string} address - l'indirizzo già letto, con globalPrefix
 // @param {object[]} zones - `zones` di `resolvePathZones`, già ordinate
 // @param {string} globalPrefix
-function isReservedPrefixPath(reqPath, zones, globalPrefix) {
-  // I due spazi di path: chi COMPARA toglie `globalPrefix`, chi EMETTE lo
-  // antepone. La mappa lavora in spazio LOGICO, quindi qui si toglie.
-  //
-  // Il confronto è per SEGMENTO anche qui: con `globalPrefix: "/my"` uno
-  // `startsWith` nudo taglierebbe `/mysite/x` in `site/x`. È la stessa famiglia di
-  // B5 (prefisso senza separatore). La rimozione è in `pathWithoutPrefix`, unica
-  // per tutto il progetto.
+function isReservedPrefixPath(address, zones, globalPrefix) {
+  // Un path che NON sta sotto `globalPrefix` è fuori dallo spazio servito da
+  // questa istanza: non ha una controparte logica, quindi non appartiene ad
+  // alcuna zona. Senza questo ritorno, su un'istanza montata sotto `/mysite`
+  // un `/admin/x` sarebbe stato letto come se fosse `/admin/x` logico — cioè
+  // riservato — mentre prima della derivazione era libero. Trovato
+  // confrontando il perimetro nuovo col vecchio caso per caso, non leggendo
+  // il codice. Il confronto è per SEGMENTO: con `globalPrefix: "/my"`, `/mysite/x`
+  // non sta sotto il prefisso.
   const base = globalPrefix || '';
-  if (base) {
-    // Un path che NON sta sotto `globalPrefix` è fuori dallo spazio servito da
-    // questa istanza: non ha una controparte logica, quindi non appartiene ad
-    // alcuna zona. Senza questo ritorno, su un'istanza montata sotto `/mysite`
-    // un `/admin/x` sarebbe stato letto come se fosse `/admin/x` logico — cioè
-    // riservato — mentre prima della derivazione era libero. Trovato
-    // confrontando il perimetro nuovo col vecchio caso per caso, non leggendo
-    // il codice.
-    if (!pathIsUnderSegment(reqPath, base)) return false;
-  }
+  if (base && !pathIsUnderSegment(address, base)) return false;
 
-  const zone = zoneForPath(pathWithoutPrefix(reqPath, base), zones);
+  const zone = zoneForPath(address.slice(base.length) || '/', zones);
   return !!(zone && zone.baseline && zone.baseline.requiresAuth === true);
 }
 
@@ -334,7 +330,7 @@ function createReservedGate(options) {
   function deny(ctx) {
     ctx.status = 404;
 
-    if (pathIsUnderSegment(ctx.path, `${globalPrefix || ''}/${apiPrefix}`)) {
+    if (pathIsUnderSegment(pathWithoutPrefix(ctx.path), `${globalPrefix || ''}/${apiPrefix}`)) {
       // Nessuno static server serve /api/*: qui il 404 lo emette Koa.
       ctx.type = 'text/plain; charset=utf-8';
       ctx.body = 'Not Found';
@@ -348,9 +344,11 @@ function createReservedGate(options) {
     ctx.body = NOT_FOUND_HTML;
   }
 
-  function isReservedPath(reqPath) {
-    return isReservedPrefixPath(reqPath, zones, globalPrefix) ||
-      reservedRoutePaths.has(normalizeReservedPath(reqPath));
+  /** @param {string} servedPath - `ctx.path`, as the visitor wrote it */
+  function isReservedPath(servedPath) {
+    const address = pathWithoutPrefix(servedPath);
+    return isReservedPrefixPath(address, zones, globalPrefix) ||
+      reservedRoutePaths.has(normalizeReservedPath(address));
   }
 
   async function middleware(ctx, next) {
@@ -532,7 +530,7 @@ function createSentinelGate(options) {
   async function middleware(ctx, next) {
     if (gateState === 'stopped') return next();
     if (!engine) return next();
-    if (isHardExempt(ctx.path)) return next();
+    if (isHardExempt(pathWithoutPrefix(ctx.path))) return next();
 
     const verdict = await evaluateSafely(ctx);
 

@@ -21,22 +21,11 @@ function generatePreview(testUrl, config, pageRules) {
   const { generateMetaTags, escapeAttr, resolveValue } = require('../../seo/lib/metaTagGenerator');
   const { generateStructuredData } = require('../../seo/lib/structuredData');
 
-  // Find matching rule
-  let matchedPattern = null;
-  let pageRule = null;
-
-  if (pageRules && typeof pageRules === 'object') {
-    pageRule = localMatcher.findMatchingRule(testUrl, pageRules);
-    if (pageRule) {
-      // Find which pattern matched
-      for (const [pattern, rule] of Object.entries(pageRules)) {
-        if (localMatcher.testPattern(pattern, testUrl)) {
-          matchedPattern = pattern;
-          break;
-        }
-      }
-    }
-  }
+  // The rule of that page, found the way seo finds it (seo/main.js → _findPageRule).
+  const { pathWithoutPrefix } = require('../../../core/pathZoneResolver');
+  const urlPath = pathWithoutPrefix(testUrl);
+  const pageRule = localMatcher.findMatchingRule([urlPath, encodeURI(urlPath)], pageRules || {});
+  const matchedPattern = pageRule ? pageRule.pattern : null;
 
   // Build a mock passData for meta tag generation
   const mockPassData = {

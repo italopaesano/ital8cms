@@ -225,6 +225,10 @@ espliciti: `all`, `any`, `not`.
 > colleziona 404», la risposta di oggi sono i sospetti scanner, non questa
 > foglia.
 
+**Una regola su `path` si confronta con due forme dell'indirizzo:** la pagina che il
+visitatore raggiunge (`/wp-%6cogin.php` è `/wp-login.php`) e il testo che ha scritto, per
+chi cerca proprio il travestimento (`regex:.*%2e%2e.*`).
+
 **I path si scrivono senza `globalPrefix`**, che il codice toglie dal path prima
 del confronto — stessa convenzione di `maintenance.exemptPaths` e, da v3.31.0, di
 `rateLimiter.exemptPaths`.

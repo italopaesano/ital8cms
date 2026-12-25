@@ -9,7 +9,6 @@ const { isAuthenticated, sessionUser } = require('../../core/isAuthenticated');
 const { validatePassword } = require('../../core/passwordPolicy');
 const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
 const escapeHtml = require('../../core/escapeHtml');
-const { canonicalizePath } = require('../../core/pathCanonicalizer');
 const { pathWithoutPrefix, pathWithPrefix } = require('../../core/pathZoneResolver');
 
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));// questo serve a caricare le impostazioni generali del modulo ed in particolare lìapi Prefix
@@ -69,13 +68,16 @@ function getMiddlewareToAdd( app ){// qui saranno elencati i Middleware che poi 
 
   const middlewareArray = Array();
 
+  // Both sides are read the same way: a folder can be written "/perch%C3%A9" here too.
+  const reservedPrefixes = pluginConfig.custom.loggedReservedPrefix.map((prefix) => pathWithoutPrefix(prefix));
+
   middlewareArray.push( // ritorna un array di midlware
 
     async (ctx, next) => {// questo midlware permette laccessp a determinati prefix solo a gli utenti loggati
-      // The reserved prefixes are LOGICAL paths: with a globalPrefix, comparing the
-      // raw ctx.path never matched and /cms/private was served to anyone.
-      const logicalPath = pathWithoutPrefix(canonicalizePath(ctx.path), ital8Conf.globalPrefix);
-      if (pluginConfig.custom.loggedReservedPrefix.some(prefix => logicalPath.startsWith(prefix))) {
+      // The reserved prefixes are LOGICAL paths: comparing the raw ctx.path, they never
+      // matched under a globalPrefix, and /privat%65/ was served to anyone.
+      const logicalPath = pathWithoutPrefix(ctx.path, ital8Conf.globalPrefix);
+      if (reservedPrefixes.some(prefix => logicalPath.startsWith(prefix))) {
         if (!isAuthenticated(ctx)) {
           ctx.status = 401;
           ctx.body = { message: 'Accesso negato. Effettua il login per accedere a questa risorsa.' };
