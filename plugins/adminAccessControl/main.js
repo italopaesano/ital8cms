@@ -28,6 +28,18 @@ let ruleValidator = null;
 let pluginSys = null;
 let pathPluginFolder = null;
 
+/**
+ * The sitemap lists only the pages anybody can read: when the rules change, so does it.
+ * Also at boot, for a site where seo is loaded first and did not have the rules yet.
+ */
+function refreshSitemap() {
+  try {
+    pluginSys.getSharedObject('seo', 'adminAccessControl')?.regenerate();
+  } catch (err) {
+    console.warn(`[adminAccessControl] Sitemap not updated with the new rules: ${err.message}`);
+  }
+}
+
 module.exports = {
   /**
    * Caricamento plugin
@@ -58,6 +70,7 @@ module.exports = {
     }
 
     console.log('[adminAccessControl] ✓ Configuration validated successfully');
+    refreshSitemap();
     console.log('[adminAccessControl] ✓ Plugin loaded');
   },
 
@@ -210,6 +223,8 @@ module.exports = {
               };
               return;
             }
+
+            refreshSitemap();
 
             ctx.body = {
               success: true,

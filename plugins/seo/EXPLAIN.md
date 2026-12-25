@@ -46,6 +46,9 @@ Al caricamento del plugin (`loadPlugin`):
 4. Esegue validazione al boot di `seoPages.json5` (warning in console, non blocca il server)
 5. Genera `sitemap.xml` e `robots.txt` come file fisici in `wwwPath`
 
+I due file si rigenerano anche dal pannello (« Rigenera ») e quando `adminAccessControl`
+salva regole nuove: una pagina appena riservata esce subito dalla sitemap.
+
 ---
 
 ## Feature toggles
@@ -76,9 +79,13 @@ Il blocco `custom` contiene tutte le impostazioni del plugin, divise in sezioni:
 
 ### Canonical URL
 ```json5
-"canonicalCleanUrl": true  // true = rimuove .ejs dall'URL canonical (/about.ejs → /about)
-                           // Attivare quando hideExtension è attivo in ital8Config.json5
+"canonicalCleanUrl": true  // true = canonical e sitemap senza .ejs (/about.ejs → /about)
 ```
+
+Vale solo dove il sito risponde davvero a quell'indirizzo, cioè con `hideExtension` attivo
+in `ital8Config.json5` per quella parte del sito. Altrove la chiave non ha effetto: `/about`
+è un 404, e fino alla v4.0.4 era proprio l'indirizzo che, con le impostazioni di partenza,
+ogni pagina dichiarava a motori di ricerca e social.
 
 ### Valori di default
 Usati per le pagine che non hanno una regola in `seoPages.json5`:
@@ -251,13 +258,20 @@ Entrambi i file vengono scritti con **scrittura atomica** (file `.tmp` + `rename
 
 Generata in `{wwwPath}/sitemap.xml`. Il processo di generazione:
 
-1. **Auto-scan** — scansiona ricorsivamente `wwwPath` per file `.ejs`
+1. **Auto-scan** — scansiona ricorsivamente `wwwPath` per file `.ejs`, saltando file e cartelle nascosti (`.nome`)
 2. **Esclusione** — applica i pattern in `sitemapExclude`
-3. **Override da seoPages** — legge `sitemap.priority` e `sitemap.changefreq` per ogni pagina
-4. **Esclusione esplicita** — se una regola ha `sitemap: false`, la pagina è esclusa
-5. **Index files** — `index.ejs` viene mappato alla directory (`/navbarExamples/index.ejs` → `/navbarExamples/`)
-6. **Clean URL** — rimuove `.ejs` se `canonicalCleanUrl: true`
-7. **Pagine extra** — aggiunge le voci di `sitemapExtraPages`
+3. **Solo pagine pubbliche** — esclude quelle che chiedono il login: un motore di ricerca non le apre, e il loro nome non è da pubblicare. Lo chiede ad `adminAccessControl` (`checkAccess`) e ad `adminUsers` (`needsLogin`, le cartelle di `loggedReservedPrefix`), se ci sono
+4. **Override da seoPages** — legge `sitemap.priority` e `sitemap.changefreq` per ogni pagina
+5. **Esclusione esplicita** — se una regola ha `sitemap: false`, la pagina è esclusa
+6. **Index files** — `index.ejs` viene mappato alla directory (`/navbarExamples/index.ejs` → `/navbarExamples/`)
+7. **Clean URL** — rimuove `.ejs` se `canonicalCleanUrl: true` e il sito nasconde l'estensione
+8. **Pagine extra** — aggiunge le voci di `sitemapExtraPages` così come sono scritte, anche se riservate: le ha scelte una persona
+
+Una pagina protetta **dentro il template**, con `adminAccessControl.check()`, non si
+riconosce da fuori: le si dà `"sitemap": false` in `seoPages.json5`.
+
+Che ogni indirizzo della sitemap si apra davvero, e a chiunque, lo verifica
+`tests/integration/sitemap.test.js` su un sito vero, aprendoli tutti.
 
 ### robots.txt
 
@@ -364,7 +378,8 @@ Accessibile via `pluginSys.getSharedObject('seo', 'adminSeo')`:
 | `getConfig()` | Copia del blocco `custom` di `pluginConfig.json5` |
 | `getSeoPages()` | Copia delle regole da `seoPages.json5` |
 | `regenerate()` | Avvia la rigenerazione dei file fisici |
-| `findPageRule(urlPath)` | Trova la regola matchante per un URL dato |
+| `findPageRule(page, rules?)` | La regola di una pagina, comunque la si chiami; `rules` = regole non ancora salvate |
+| `configForPage(page, config?)` | Le impostazioni che valgono per una pagina (oggi: se il suo indirizzo è senza estensione) |
 
 ### Con i template EJS (passData.plugin.seo)
 
@@ -390,7 +405,8 @@ Il plugin `adminSeo` (separato) fornisce l'interfaccia admin per gestire questo 
 ## Dipendenze
 
 ### Plugin
-Nessuna. Zero dipendenze da altri plugin.
+Nessuna obbligatoria. Se ci sono, `adminAccessControl` e `adminUsers` dicono quali pagine
+sono pubbliche (per la sitemap): senza di loro lo sono tutte.
 
 ### Utility core condivise
 - `/core/loadJson5.js` — lettura file di configurazione

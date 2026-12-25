@@ -62,22 +62,24 @@ function upgradePlugin(){
 
 };
 
+/** Is this logical path under a `loggedReservedPrefix`, where only logged users go? */
+function needsLogin(logicalPath) {
+  // Both sides are read the same way: a folder can be written "/perch%C3%A9" here too.
+  return pluginConfig.custom.loggedReservedPrefix.some((prefix) => logicalPath.startsWith(pathWithoutPrefix(prefix)));
+}
+
 function getMiddlewareToAdd( app ){// qui saranno elencati i Middleware che poi verranno aggiunti all'instanza di koa.js, app è l'istanza : const app = new koa();
 
   //const koaSession = require('koa-session').default || require('koa-session');;// dipendenza di questo plugin
 
   const middlewareArray = Array();
 
-  // Both sides are read the same way: a folder can be written "/perch%C3%A9" here too.
-  const reservedPrefixes = pluginConfig.custom.loggedReservedPrefix.map((prefix) => pathWithoutPrefix(prefix));
-
   middlewareArray.push( // ritorna un array di midlware
 
     async (ctx, next) => {// questo midlware permette laccessp a determinati prefix solo a gli utenti loggati
       // The reserved prefixes are LOGICAL paths: comparing the raw ctx.path, they never
       // matched under a globalPrefix, and /privat%65/ was served to anyone.
-      const logicalPath = pathWithoutPrefix(ctx.path, ital8Conf.globalPrefix);
-      if (reservedPrefixes.some(prefix => logicalPath.startsWith(prefix))) {
+      if (needsLogin(pathWithoutPrefix(ctx.path, ital8Conf.globalPrefix))) {
         if (!isAuthenticated(ctx)) {
           ctx.status = 401;
           ctx.body = { message: 'Accesso negato. Effettua il login per accedere a questa risorsa.' };
@@ -105,6 +107,7 @@ function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'
     // Role ids and names, for whoever validates `allowedRoles`: nobody else opens
     // userRole.json5. Throws if the file cannot be read.
     getRoles: () => loadJson5(path.join(getPluginDataFolder(__dirname), 'userRole.json5')).roles || {},
+    needsLogin, // for whoever publishes the addresses of the pages
   };
 }
 

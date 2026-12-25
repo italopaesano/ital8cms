@@ -167,7 +167,7 @@ plugins/adminUsers/
 └── userRole.json5             # Role definitions
 ```
 
-No other plugin opens these files: roles are given by `getRoles()` of the shared object.
+No other plugin opens these files: roles are given by `getRoles()` of the shared object, and `needsLogin(page)` says whether a page is in a folder of `loggedReservedPrefix`.
 
 ### Why webPages/ Directory?
 

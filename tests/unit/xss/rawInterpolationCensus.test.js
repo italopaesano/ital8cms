@@ -77,7 +77,6 @@ const ESENZIONI = {
   'plugins/media/lib/pictureRenderer.js  ::  srcsetFor(byFormat[fmt])': 'srcsetFor() escapa ogni URL che compone',
   'plugins/media/lib/pictureRenderer.js  ::  dims': 'width/height numerici, da un manifest generato dal plugin',
   'plugins/media/lib/pictureRenderer.js  ::  MIME_BY_FORMAT[fmt]': 'lettura di una tabella costante del modulo',
-  'plugins/seo/lib/sitemapGenerator.js  ::  entry.priority': 'numero, normalizzato dal generatore prima di arrivare qui',
 
   // ── Valori di configurazione, scritti da chi già controlla il server
   'plugins/admin/pluginsInstall.js  ::  repoPrefix': 'prefisso di repo da ital8Config, scrivibile solo dal ruolo [0,1]',
