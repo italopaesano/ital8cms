@@ -14,7 +14,7 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
-- v4.0.5 (2026-12-26): **Correzioni nate dalla revisione di tutto il codice** - Escono anche queste con la `0.0.1-beta.14`. Nessuna configurazione è da cambiare per aggiornare.
+- v4.0.5 (2026-12-26): **Correzioni nate dalla revisione di tutto il codice** - Escono anche queste con la `0.0.1-beta.14`. Al primo avvio il box `[MIGRATE]` propone un comando per `rateLimiter`, che gli aggiunge la chiave `trustedProxyCount`.
   - **⚠️ Che cosa può comportarsi in modo diverso:**
     - **Una regola di accesso vale per la pagina, comunque la si chiami:** `/area/` è anche `/area/index.ejs`, `/pagina` è anche `/pagina.ejs` dove l'estensione è nascosta, e una regola su `/area` protegge la cartella. Una pagina che per questo era rimasta aperta ora chiede il login; il collaudo in « Controllo Accessi » dice chi vede che cosa.
     - **Dietro un proxy**, `rateLimiter` va avvisato come `sentinel`: `trustProxy: true`, e `trustedProxyCount` se i proxy sono più d'uno (nginx dietro un CDN). Finché non lo si fa, il log e il pannello lo ricordano. → [`docs/https.it.md`](./docs/https.it.md)
