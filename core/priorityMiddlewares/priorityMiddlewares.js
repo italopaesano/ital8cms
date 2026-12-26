@@ -35,6 +35,10 @@ const { createMaintenanceGate, createReservedGate, createSentinelGate } = requir
 // plus an optional port. Never empty.
 const VALID_HOST = /^[A-Za-z0-9._:[\]-]+$/;
 
+function decodes(urlPath) {
+    try { decodeURIComponent(urlPath); return true; } catch (_) { return false; }
+}
+
 function priorityMiddleware(app, ital8Conf, options = {}){
 
     // Leggi configurazione priority middlewares (default: vuoto)
@@ -46,9 +50,11 @@ function priorityMiddleware(app, ital8Conf, options = {}){
     // only checks that the header is there. The request target must be a path, too:
     // the absolute form ("GET http://...") is meant for proxies, and the file
     // servers already answered 404 to it.
-    // First of all, because everything downstream trusts these two values.
+    // A path that does not decode ("/%", "/%E0%A4%A") names no page: the file servers
+    // answer 400, the access rules could only guess which page it means.
+    // First of all, because everything downstream trusts these values.
     app.use(async (ctx, next) => {
-        if (!ctx.req.url.startsWith('/') || !VALID_HOST.test(ctx.host)) {
+        if (!ctx.req.url.startsWith('/') || !VALID_HOST.test(ctx.host) || !decodes(ctx.path)) {
             ctx.status = 400;
             ctx.body = 'Bad Request';
             return;
@@ -114,27 +120,13 @@ function priorityMiddleware(app, ital8Conf, options = {}){
         // Se globalPrefix è vuoto, usa "/" come default (root)
         koaSessionConfig.CONFIG.path = ital8Conf.globalPrefix || '/';
 
-        // `secure: "auto"` → booleano, deciso da https.enabled (REVIEW.md → A5).
+        // `secure: "auto"` non arriva così a `koa-session`: la 7 valida le proprie opzioni
+        // e rifiuta la stringa, e il CMS non partirebbe (misurato, REVIEW.md → A5). Lo
+        // traduce resolveSecureCookieFlag(), una volta sola al montaggio.
         //
-        // ⚠️ La traduzione non è zucchero sintattico: `koa-session` 7 valida le
-        // proprie opzioni con zod e `secure` DEVE essere un booleano. Misurato:
-        // passandogli la stringa "auto" il boot muore con uno ZodError
-        // (« Expected boolean, received string ») e il CMS non parte. La scheda A5
-        // proponeva proprio `"secure": "auto"` dicendo che koa-session lo
-        // supporta: era vero per versioni precedenti, non per questa.
-        //
-        // Il sentinella "auto" resta nel file di configurazione perché dice a chi
-        // legge cosa accade — il cookie è `secure` quando il sito è su HTTPS — e
-        // qui viene risolto una volta sola al montaggio.
-        //
-        // Conseguenza da conoscere, nello scenario « HTTPS e HTTP in parallelo »
-        // (https.enabled con AutoRedirect a false): il cookie di sessione viaggia
-        // solo sul lato HTTPS, quindi il login funziona solo là. È il
-        // comportamento voluto — un cookie di sessione non deve passare in chiaro
-        // — ma è un cambiamento rispetto a prima.
         // Chiave assente = `"auto"`: il default del CODICE deve essere quello
         // sicuro, perché un'installazione che si aggiorna legge il vivo PRIMA che
-        // il merge additivo gli aggiunga la chiave (vedi la nota sotto).
+        // il merge additivo gli aggiunga la chiave.
         const secureConfigurato = koaSessionConfig.CONFIG.secure === undefined
             ? 'auto'
             : koaSessionConfig.CONFIG.secure;
@@ -260,38 +252,34 @@ function priorityMiddleware(app, ital8Conf, options = {}){
 /**
  * Decide se il cookie di sessione va marcato `secure`.
  *
- * ⚠️ `secure: true` NON significa « il login funziona solo su HTTPS », come un
- * commento di questo file affermava: significa che la libreria `cookies`
- * **LANCIA** se le si chiede un cookie secure su una connessione in chiaro.
- * Misurato: `Error: Cannot send secure cookie over unencrypted connection` →
- * status **500** su ogni scrittura di sessione via HTTP, pagina di login
- * compresa.
+ * ⚠️ `secure: true` NON significa « il login funziona solo su HTTPS »: significa che la
+ * libreria `cookies` LANCIA se le si chiede un cookie secure su una connessione in chiaro,
+ * cioè 500 su ogni scrittura di sessione, pagina di login compresa.
  *
- * Quindi si marca `secure` solo quando l'applicazione **non è raggiungibile in
- * chiaro**: con `https.enabled` E il redirect attivo, la porta HTTP è servita
- * dal server di redirect, che non tocca le sessioni. Nello scenario « HTTPS e
- * HTTP in parallelo » il cookie resta non-secure — più debole, ma funzionante —
- * e il boot lo dice invece di lasciarlo scoprire da un 500.
+ *   HTTPS e redirect  → `undefined`: decide la libreria, richiesta per richiesta. Su HTTPS
+ *                       il cookie è `secure`. In chiaro l'app si raggiunge solo se HTTPS
+ *                       non è partito (certificato mancante o illeggibile) e il CMS ha
+ *                       ripiegato su HTTP: con `true`, nel momento in cui serviva entrare
+ *                       per rimediare, il login rispondeva 500.
+ *   HTTPS e HTTP      → `false`, e il boot lo dice. Lasciar decidere alla libreria non va:
+ *   in parallelo        un browser che ha un cookie `secure` non lo sostituisce con uno
+ *                       normale, quindi chi passa da HTTPS poi non entra più in HTTP.
+ *   solo HTTP         → `false`.
  *
  * @param {object} ital8Conf
- * @returns {{secure: boolean, warning: string|null}}
+ * @returns {{secure: boolean|undefined, warning: string|null}}
  */
 function resolveSecureCookieFlag(ital8Conf) {
-    const httpsAttivo = ital8Conf?.https?.enabled === true;
-    const redirectAttivo = ital8Conf?.https?.AutoRedirectHttpPortToHttpsPort === true;
-    const soloHttps = httpsAttivo && redirectAttivo;
+    if (ital8Conf?.https?.enabled !== true) return { secure: false, warning: null };
+    if (ital8Conf.https.AutoRedirectHttpPortToHttpsPort === true) return { secure: undefined, warning: null };
 
-    if (httpsAttivo && !soloHttps) {
-        return {
-            secure: false,
-            warning: '[PriorityMiddleware] \u26a0  cookie di sessione NON marcato `secure`: '
-                + "l'app è servita anche in chiaro (https.enabled con "
-                + 'AutoRedirectHttpPortToHttpsPort: false). Marcarlo farebbe fallire con 500 '
-                + 'ogni richiesta HTTP. Attiva il redirect per chiudere il punto.',
-        };
-    }
-
-    return { secure: soloHttps, warning: null };
+    return {
+        secure: false,
+        warning: '[PriorityMiddleware] \u26a0  cookie di sessione NON marcato `secure`: '
+            + "l'app è servita anche in chiaro (https.enabled con "
+            + 'AutoRedirectHttpPortToHttpsPort: false). Marcarlo farebbe fallire con 500 '
+            + 'ogni richiesta HTTP. Attiva il redirect per chiudere il punto.',
+    };
 }
 
 module.exports = priorityMiddleware;

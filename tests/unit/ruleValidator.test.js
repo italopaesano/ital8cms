@@ -24,7 +24,10 @@ function createMockPluginSys(options = {}) {
   return {
     getPlugin: (name) => plugins.get(name) || null,
     getSharedObject: (name) => (plugins.get(name) || {}).shared || null,
-    getAllPlugins: () => plugins,
+    // The real shape (core/pluginSys.js): an ARRAY, each plugin with its own name. This
+    // mock returned the Map, and so the check on plugin routes passed here for months
+    // while on a real site it never found anything.
+    getAllPlugins: () => [...plugins].map(([pluginName, plugin]) => Object.assign(plugin, { pluginName })),
   };
 }
 
@@ -444,82 +447,79 @@ describe('RuleValidator', () => {
   // ─── checkPluginRouteConflicts ────────────────────────────────────────────
 
   describe('checkPluginRouteConflicts', () => {
-    test('returns no errors when no plugins have routes', () => {
-      const errors = validator.checkPluginRouteConflicts({
-        '/my-page': { requiresAuth: false, allowedRoles: [] },
-      });
-      expect(errors).toHaveLength(0);
+    const RULE = { requiresAuth: true, allowedRoles: [0] };
+    const check = (pattern, conf = {}) => new RuleValidator(createMockPluginSys(), conf).checkPluginRouteConflicts({ [pattern]: RULE });
+
+    test.each([
+      '/api/myPlugin/endpoint', '/api/myPlugin/**', '/api/*', '/api', '{{api}}/myPlugin/*',
+      'regex:^/api/user/\\d+$', 'regex:/api/.*', 'regex:^{{api}}/x$',
+    ])('%s would protect nothing: said, with the reason', (pattern) => {
+      const errors = check(pattern);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(`"${pattern}"`);
+      expect(errors[0]).toContain('would protect nothing');
     });
 
-    test('detects conflict with plugin route', () => {
-      const plugins = new Map([
-        ['myPlugin', {
-          getRouteArray: () => [{ path: '/endpoint', method: 'get' }],
-        }],
-      ]);
-      const ps = createMockPluginSys({ plugins });
-      const v = new RuleValidator(ps, { apiPrefix: 'api' });
-
-      const errors = v.checkPluginRouteConflicts({
-        '/api/myPlugin/endpoint': { requiresAuth: true, allowedRoles: [0] },
-      });
-      expect(errors).toContainEqual(expect.stringContaining('FATAL'));
-      expect(errors).toContainEqual(expect.stringContaining('myPlugin'));
+    test.each([
+      '/my-page', '/**', '/*', '/apiario/**', '/api*', '/{{x', 'regex:.*', 'regex:/api|/area', 'regex:/(api|area)/.*',
+      '{{pluginPages}}/x/**',
+    ])('%s covers pages: accepted', (pattern) => {
+      expect(check(pattern)).toEqual([]);
     });
 
-    test('detects conflict with wildcard pattern matching plugin route', () => {
-      const plugins = new Map([
-        ['myPlugin', {
-          getRouteArray: () => [{ path: '/users', method: 'get' }],
-        }],
-      ]);
-      const ps = createMockPluginSys({ plugins });
-      const v = new RuleValidator(ps, { apiPrefix: 'api' });
-
-      const errors = v.checkPluginRouteConflicts({
-        '/api/myPlugin/**': { requiresAuth: true, allowedRoles: [0] },
-      });
-      expect(errors.length).toBeGreaterThan(0);
-      expect(errors[0]).toContain('FATAL');
+    test('follows apiPrefix', () => {
+      expect(check('/servizi/x/**', { apiPrefix: 'servizi' })).toHaveLength(1);
+      expect(check('/api/x/**', { apiPrefix: 'servizi' })).toEqual([]);
     });
 
-    test('no conflict when custom rule does not match plugin routes', () => {
-      const plugins = new Map([
-        ['myPlugin', {
-          getRouteArray: () => [{ path: '/endpoint', method: 'get' }],
-        }],
-      ]);
-      const ps = createMockPluginSys({ plugins });
-      const v = new RuleValidator(ps, { apiPrefix: 'api' });
+    test('from the panel it is an error, at boot only a warning: a site that has one must start', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const v = new RuleValidator(createMockPluginSys(), {});
+      const config = validConfig({ customRules: { '/api/x/**': { requiresAuth: true, allowedRoles: [] } } });
+      expect(v.validateConfig(config, true).errors.join()).toContain('would protect nothing');
+      expect(v.validateConfig(config, false).valid).toBe(true);
+      expect(warn.mock.calls.join()).toContain('would protect nothing');
+      warn.mockRestore();
+    });
+  });
 
-      const errors = v.checkPluginRouteConflicts({
-        '/my-page': { requiresAuth: false, allowedRoles: [] },
-      });
-      expect(errors).toHaveLength(0);
+  // ─── checkRouteAccess ─────────────────────────────────────────────────────
+
+  describe('checkRouteAccess: what the tester says of a plugin route', () => {
+    const v = new RuleValidator(createMockPluginSys({ plugins: new Map([
+      ['shop', { getRouteArray: () => [
+        { method: 'GET', path: '/list', access: { requiresAuth: false, allowedRoles: [] } },
+        { method: 'POST', path: '/list', access: { requiresAuth: true, allowedRoles: [0, 1] } },
+        { method: 'GET', path: '/orders/:id/state', access: { requiresAuth: true, allowedRoles: [] } },
+        { method: 'GET', path: '/a.b', access: { requiresAuth: false, allowedRoles: [] } },
+      ] }],
+      ['broken', { getRouteArray: () => { throw new Error('broken'); } }],
+      ['simple', {}],
+    ]) }), {});
+    beforeAll(() => jest.spyOn(console, 'warn').mockImplementation(() => {}));
+    afterAll(() => jest.restoreAllMocks());
+
+    test.each([
+      ['/api/shop/orders/7/state', null, false, 401],
+      ['/api/shop/orders/7/state/', { roleIds: [5] }, true, null],
+      ['/API/Shop/a.b', null, true, null],
+      ['/api/shop/aXb', null, false, 404],
+      ['/api/shop/list', null, false, 401], // one of its two methods is reserved
+      ['/api/shop/list', { roleIds: [5] }, false, 403],
+      ['/api/shop/list', { roleIds: [1] }, true, null],
+      ['/api/nothing', { roleIds: [0] }, false, 404],
+    ])('%s for %j', (address, user, allowed, status) => {
+      expect(v.checkRouteAccess(address, user)).toMatchObject({ allowed, status, redirect: null });
     });
 
-    test('handles plugin that throws in getRouteArray', () => {
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
-      const plugins = new Map([
-        ['broken', {
-          getRouteArray: () => { throw new Error('broken'); },
-        }],
-      ]);
-      const ps = createMockPluginSys({ plugins });
-      const v = new RuleValidator(ps, { apiPrefix: 'api' });
-
-      const errors = v.checkPluginRouteConflicts({});
-      expect(errors).toHaveLength(0);
-      warnSpy.mockRestore();
+    test('it names the plugin and what each method asks', () => {
+      expect(v.checkRouteAccess('/api/shop/list', null).reason)
+        .toBe('GET: open to everyone, as declared by the plugin "shop" · POST: roles 0, 1, as declared by the plugin "shop"');
     });
 
-    test('handles plugin without getRouteArray', () => {
-      const plugins = new Map([['simple', {}]]);
-      const ps = createMockPluginSys({ plugins });
-      const v = new RuleValidator(ps, { apiPrefix: 'api' });
-
-      const errors = v.checkPluginRouteConflicts({});
-      expect(errors).toHaveLength(0);
+    test('a page is not its business', () => {
+      expect(v.checkRouteAccess('/area/x', null)).toBeNull();
+      expect(v.checkRouteAccess('/apiario', null)).toBeNull();
     });
   });
 
@@ -535,26 +535,18 @@ describe('RuleValidator', () => {
       const plugins = new Map([
         ['users', {
           getRouteArray: () => [
-            { path: '/list', method: 'get' },
-            { path: '/create', method: 'post' },
+            { path: '/list', method: 'GET', access: { requiresAuth: false, allowedRoles: [] } },
+            { path: '/create', method: 'POST', access: { requiresAuth: true, allowedRoles: [0] } },
           ],
         }],
       ]);
       const ps = createMockPluginSys({ plugins });
       const v = new RuleValidator(ps, { apiPrefix: 'api' });
 
-      const routes = v.getPluginRoutes();
-      expect(routes).toHaveLength(2);
-      expect(routes[0]).toEqual({
-        plugin: 'users',
-        path: '/list',
-        fullPath: '/api/users/list',
-      });
-      expect(routes[1]).toEqual({
-        plugin: 'users',
-        path: '/create',
-        fullPath: '/api/users/create',
-      });
+      expect(v.getPluginRoutes()).toEqual([
+        { plugin: 'users', method: 'GET', fullPath: '/api/users/list', access: { requiresAuth: false, allowedRoles: [] } },
+        { plugin: 'users', method: 'POST', fullPath: '/api/users/create', access: { requiresAuth: true, allowedRoles: [0] } },
+      ]);
     });
 
     test('uses custom apiPrefix', () => {
@@ -631,24 +623,6 @@ describe('RuleValidator', () => {
       const result = v.validateConfig(config, true);
       // Should be valid (no conflict check from UI)
       expect(result.errors.filter(e => e.includes('FATAL'))).toHaveLength(0);
-    });
-
-    test('checks plugin route conflicts when fromUI is false', () => {
-      const plugins = new Map([
-        ['myPlugin', {
-          getRouteArray: () => [{ path: '/endpoint', method: 'get' }],
-        }],
-      ]);
-      const ps = createMockPluginSys({ plugins });
-      const v = new RuleValidator(ps, { apiPrefix: 'api' });
-
-      const config = validConfig({
-        customRules: {
-          '/api/myPlugin/endpoint': { requiresAuth: true, allowedRoles: [0] },
-        },
-      });
-      const result = v.validateConfig(config, false);
-      expect(result.errors).toContainEqual(expect.stringContaining('FATAL'));
     });
   });
 

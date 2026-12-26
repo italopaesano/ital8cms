@@ -94,16 +94,18 @@ Senza questa chiave il cookie di sessione — compreso quello di **root** — vi
 in chiaro anche su un'installazione interamente HTTPS: bastava una singola
 richiesta HTTP (un link vecchio, un redirect, una risorsa mista).
 
-`"auto"` è un **sentinella** risolto in codice al montaggio: diventa `true` se
-`https.enabled` è true, `false` altrimenti. Non è zucchero sintattico —
-`koa-session` 7 valida le proprie opzioni con zod e `secure` **deve** essere un
-booleano: passandogli la stringa, il boot muore con uno `ZodError` e il CMS non
-parte (misurato).
+`"auto"` si traduce al montaggio, secondo come è raggiungibile il sito
+(`priorityMiddlewares.js → resolveSecureCookieFlag`):
 
-> **Conseguenza nello scenario « HTTPS e HTTP in parallelo »** (`https.enabled`
-> con `AutoRedirectHttpPortToHttpsPort: false`): il cookie di sessione viaggia
-> solo sul lato HTTPS, quindi il login funziona solo là. È il comportamento voluto
-> — un cookie di sessione non deve passare in chiaro — ma è un cambiamento.
+| `https` in `ital8Config.json5` | Cookie |
+|---|---|
+| acceso, con il redirect da HTTP | `secure` su ogni connessione HTTPS. Se il certificato manca e il CMS ripiega su HTTP, il cookie è normale e si può entrare per rimediare |
+| acceso, con HTTP servito **in parallelo** | normale, e il boot lo dice: marcarlo farebbe rispondere 500 a ogni richiesta HTTP |
+| spento | normale |
+
+La stringa non si può passare a `koa-session`: la 7 valida le proprie opzioni e il CMS non
+partirebbe (misurato). `true` scritto a mano è ammesso, ma allora il login risponde 500 su
+ogni connessione in chiaro, ripiego compreso.
 
 ## La CSP: perché è spenta, e come accenderla
 

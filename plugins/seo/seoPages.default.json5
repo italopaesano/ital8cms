@@ -4,7 +4,9 @@
 // SEO PAGES — Regole SEO per pagina
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //
-// Ogni chiave è un pattern URL che matcha una o più pagine.
+// Ogni chiave è un pattern URL che matcha una o più pagine. Una pagina può avere più
+// nomi, e la regola vale comunque la si chiami: "/blog/" è "/blog/index.ejs", e
+// "/about.ejs" è "/about" dove l'estensione è nascosta (hideExtension).
 //
 // PATTERN SUPPORTATI (stessa logica di adminAccessControl):
 //   - Match esatto:         "/about.ejs"            → solo quella pagina

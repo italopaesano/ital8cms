@@ -3,10 +3,9 @@
   "schemaVersion": 1,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
   "weight": 100,
 
-  // Custom www path configuration
-  // - wwwCustomPath: 0 = usa /www standard (root progetto)
-  //                  1 = usa themes/[nomeDelTema]/www (cartella www nella root del tema)
-  // IMPORTANTE: Solo queste due location sono ammesse per motivi di sicurezza
+  // Riservato: oggi il CMS non lo legge. Le pagine servite sono quelle di `wwwPath`
+  // (ital8Config.json5), qualunque sia il tema. Per servire la cartella di un tema:
+  // "wwwPath": "/themes/<tema>/www".
   "wwwCustomPath": 0,
 
   // Tema pubblico (false) o amministrativo (true)

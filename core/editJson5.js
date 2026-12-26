@@ -357,7 +357,7 @@ function replaceValueInSpan(source, span, oldValue, newValue, reportPath, filePa
         { openBrace: 0, blockEnd: fragment.length - 1, parentIndent: baseIndent },
         i > 0 ? newKeys[i - 1] : null, filePath
       );
-      let insertion = `\n${point.indent}"${key}": ${formatNewValue(newValue[key], point.indent)},`;
+      let insertion = `\n${point.indent}${JSON.stringify(key)}: ${formatNewValue(newValue[key], point.indent)},`;
       if (point.blockIsEmpty) insertion += `\n${point.parentIndent}`;
       fragment = fragment.substring(0, point.offset)
         + (point.needsComma ? ',' : '')
@@ -431,7 +431,7 @@ function replaceValueInSpan(source, span, oldValue, newValue, reportPath, filePa
   // chiave non si tocca, perché « la formattazione delle parti non toccate non
   // è normalizzata ».
   if (span.keyStart === undefined) return formatted;
-  return `"${reportPath[reportPath.length - 1]}": ${formatted}`;
+  return `${JSON.stringify(reportPath[reportPath.length - 1])}: ${formatted}`;
 }
 
 /**

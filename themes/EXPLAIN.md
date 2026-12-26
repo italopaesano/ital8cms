@@ -80,8 +80,8 @@ themes/nomeDelTema/
 │           ├── template.ejs      # Template personalizzato
 │           └── style.css         # CSS personalizzato
 │
-└── www/                           # OPZIONALE - Solo se wwwCustomPath: 1
-    └── index.ejs                 # Pagine create dai template
+└── www/                           # OPZIONALE - servita solo se wwwPath punta qui (vedi wwwCustomPath)
+    └── index.ejs
 ```
 
 ---
@@ -101,8 +101,8 @@ File di configurazione del tema.
   // Standard Globale
   "followsGlobalStandard": "1.0",  // "1.0" = rispetta standard | false = custom
 
-  // Path salvaggio pagine
-  "wwwCustomPath": 0,  // 0 = /www/ root | 1 = themes/tema/www/
+  // Riservato: oggi il CMS non lo legge (vedi sotto)
+  "wwwCustomPath": 0,
 
   // Dipendenze plugin (semantic versioning)
   "pluginDependency": {
@@ -123,58 +123,37 @@ File di configurazione del tema.
 | `isInstalled` | number | Stato installazione (tema pronto per l'attivazione: dipendenze e file presenti) |
 | `weight` | number | Priorità caricamento (più basso = prima) |
 | `followsGlobalStandard` | string/boolean | Versione standard rispettato (`"1.0"`) o `false` |
-| `wwwCustomPath` | number | 0 = pagine in `/www/`, 1 = pagine in `themes/tema/www/` |
+| `wwwCustomPath` | number | Riservato: oggi non ha effetto |
 | `pluginDependency` | object | Plugin richiesti (nome: versione semver) |
 | `nodeModuleDependency` | object | Moduli NPM richiesti (nome: versione semver) |
 
 #### followsGlobalStandard
 
 **Valore `"1.0"`** - Tema rispetta lo standard globale:
-- Le pagine create vanno in `/www/` (se `wwwCustomPath: 0`)
 - Compatibilità garantita con altri temi standard
 - I template seguono la struttura standard
 
 **Valore `false`** - Tema custom:
-- Le pagine create vanno in `themes/nomeDelTema/www/` (raccomandato `wwwCustomPath: 1`)
 - Compatibilità NON garantita con altri temi
 - Migrazione manuale necessaria se si cambia tema
 
 #### wwwCustomPath
 
-**Valore `0`** - Pagine in `/www/` root:
-- Tutte le pagine create dai template vanno nella cartella globale
-- Utile per temi standard-compliant
-- Cambiare tema non "perde" le pagine
+**Oggi non ha effetto**, qualunque valore abbia: il CMS serve le pagine di `wwwPath`
+(`ital8Config.json5`, di serie `/www`) qualunque sia il tema attivo, e lì le crea e le
+modifica anche il pannello.
 
-**Valore `1`** - Pagine in `themes/nomeDelTema/www/`:
-- Pagine isolate nella cartella del tema
-- Utile per temi custom con strutture specifiche
-- Cambiare tema richiede migrazione manuale
-- **Importante:** All'attivazione, viene creato `/www/README.txt` nella root che avvisa che le pagine sono ora in `themes/nomeTema/www/`
+Per servire la cartella di un tema si cambia `wwwPath`, e tutto il resto la segue (media,
+sitemap, navbar, editor delle pagine):
 
-#### README.txt Automatico
-
-Quando si attiva un tema con `wwwCustomPath: 1`, il sistema crea automaticamente un file `/www/README.txt` nella root del progetto con questo contenuto:
-
-```
-ATTENZIONE: Cartella www/ root non più utilizzata
-=================================================
-
-Il tema attualmente attivo utilizza una cartella www/ personalizzata.
-
-Tema attivo: [nomeDelTema]
-Cartella pagine: themes/[nomeDelTema]/www/
-
-Tutte le pagine web create dall'admin si trovano in:
-/themes/[nomeDelTema]/www/
-
-Questa cartella (/www/ nella root del progetto) NON è più utilizzata
-finché rimane attivo un tema con wwwCustomPath: 1.
-
-Per tornare alla cartella /www/ root, attivare un tema con wwwCustomPath: 0.
+```json5
+// ital8Config.json5
+"wwwPath": "/themes/mioTema/www",
 ```
 
-Questo evita confusione su dove cercare le pagine del sito.
+> Fino alla v4.0.4 questa guida descriveva `wwwCustomPath: 1` come funzionante. Lo leggeva
+> solo l'editor del pannello, non il server: le pagine finivano in una cartella che nessuno
+> serviva. Se realizzarlo o toglierlo è una decisione aperta → [`TODO.md`](../TODO.md).
 
 ---
 
@@ -417,7 +396,6 @@ Lo standard è volutamente **minimale e flessibile**. Non impone strutture dati 
 È **responsabilità dello sviluppatore del tema** scegliere:
 
 - ✅ Se rispettare lo standard (`followsGlobalStandard: "1.0"`)
-- ✅ Dove salvare le pagine (`wwwCustomPath: 0` o `1`)
 - ✅ Documentare eventuali requisiti specifici del tema
 
 ### 4.3 Warning in Amministrazione
@@ -485,7 +463,7 @@ Continuare?
 1. Admin crea nuova pagina
 2. Sceglie un template dalla lista
 3. Sistema genera file .ejs basato sul template
-4. File salvato in `/www/` o `themes/tema/www/` (dipende da `wwwCustomPath`)
+4. File salvato nella cartella del sito (`wwwPath` di `ital8Config.json5`, di serie `/www/`)
 
 **Icone template (opzionali):**
 - Nome: `nomeTemplate-icon.svg`
@@ -648,13 +626,10 @@ pluginsEndpointsMarkup/
 
 ---
 
-### 5.5 www/ - Pagine Generate (Opzionale)
+### 5.5 www/ - Pagine del tema (Opzionale)
 
-**Presente solo se:** `wwwCustomPath: 1` in `config-theme.json5`
-
-**Scopo:** Contenere le pagine web create dai template, isolate per questo tema.
-
-Se `wwwCustomPath: 0`, le pagine vanno in `/www/` nella root del progetto.
+Un sito che viaggia col tema. È servita solo se `wwwPath` di `ital8Config.json5` punta qui:
+vedi *wwwCustomPath*.
 
 ---
 
@@ -1033,7 +1008,6 @@ themes/shop/
 - [ ] Creare `views/footer.ejs` con hook "footer" e "script"
 - [ ] Creare almeno 1 template in `templates/`
 - [ ] Decidere `followsGlobalStandard` (true o false)
-- [ ] Decidere `wwwCustomPath` (0 o 1)
 - [ ] Testare che i partials includano correttamente gli hook
 - [ ] Attivare tema in `ital8Config.json5`
 - [ ] Riavviare server e verificare caricamento

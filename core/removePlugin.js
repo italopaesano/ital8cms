@@ -67,7 +67,8 @@ function onlyHere(code) {
 
 /** The active plugins that declare they need it. */
 function activeDependents(root, plugin) {
-  return fs.readdirSync(path.join(root, 'plugins')).filter((name) => {
+  const folders = fs.readdirSync(path.join(root, 'plugins'), { withFileTypes: true }).filter((entry) => !entry.isFile());
+  return folders.map((entry) => entry.name).filter((name) => {
     try {
       const { active, dependency } = loadJson5(path.join(getPluginDataFolder(codeOf(root, name)), 'pluginConfig.json5'));
       return name !== plugin && Number(active) === 1 && Object.hasOwn(dependency || {}, plugin);
@@ -87,16 +88,25 @@ function startsActive(code) {
 
 const configIn = (root, ...parts) => { try { return loadJson5(path.join(root, ...parts)) || {}; } catch (_) { return {}; } };
 
-/** Whoever, outside `plugins/`, cannot do without it: after the removal the CMS would not start, or would lose its theme. */
+/**
+ * Whoever cannot do without it: without this plugin the CMS would not start, or would lose
+ * its theme, or other active plugins would stop too. The panel asks it before switching a
+ * plugin off, the commands before removing it.
+ *
+ * @returns {{essential: string[], others: string[]}} the reasons, to be shown as they are;
+ *   both empty means that nobody needs it
+ */
 function whoElseNeedsIt(root, plugin) {
   const { essentialPlugins = [], globalFunctionsWhitelist = {}, activeTheme, adminActiveTheme } = loadJson5(path.join(root, 'ital8Config.json5'));
   const wantedBy = (entries) => Object.entries(entries || {}).filter(([, entry]) => entry && entry.plugin === plugin && entry.required).map(([name]) => name);
   const functions = wantedBy(globalFunctionsWhitelist);
   const services = wantedBy(configIn(root, 'core/admin/adminConfig.json5').services);
   const themes = [...new Set([activeTheme, adminActiveTheme])].filter((theme) => theme && Object.hasOwn(configIn(root, 'themes', theme, 'themeConfig.json5').pluginDependency || {}, plugin));
+  const dependents = activeDependents(root, plugin);
   return {
-    essential: essentialPlugins.includes(plugin),
-    reasons: [
+    essential: essentialPlugins.includes(plugin) ? ['è fra gli essentialPlugins di ital8Config.json5: il CMS non può farne a meno'] : [],
+    others: [
+      ...(dependents.length > 0 ? [`è necessario ad altri plugin attivi: ${dependents.join(', ')}. Prima vanno disattivati`] : []),
       ...(functions.length > 0 ? [`globalFunctionsWhitelist di ital8Config.json5 pretende ${functions.map((f) => `${f}()`).join(', ')} da questo plugin: senza, il CMS non parte`] : []),
       ...(services.length > 0 ? [`core/admin/adminConfig.json5 pretende il servizio ${services.join(', ')} da questo plugin: senza, il CMS non parte`] : []),
       ...(themes.length > 0 ? [`è necessario al tema in uso: ${themes.join(', ')}`] : []),
@@ -152,8 +162,8 @@ async function inspectRemoval(root, plugin, { data }) {
   else if (!isThere(code) && !(data && isThere(dataFolder))) obstacles.push(`non esiste${isThere(dataFolder) ? `: restano solo i suoi dati, in data/${plugin}/. Per cancellarli: npm run cli -- purge ${plugin}` : ''}`);
   if (obstacles.length > 0) return result;
 
-  const { essential, reasons } = whoElseNeedsIt(root, plugin);
-  if (essential) obstacles.push('è fra gli essentialPlugins di ital8Config.json5: il CMS non può farne a meno');
+  const neededBy = whoElseNeedsIt(root, plugin);
+  obstacles.push(...neededBy.essential);
 
   const bundled = isThere(code) && comesWithTheCms(root, plugin);
   if (isThere(code)) {
@@ -164,11 +174,7 @@ async function inspectRemoval(root, plugin, { data }) {
     else if (hasConfigsAmongTheCode(code)) obstacles.push(`non tutti i suoi file sono in data/${plugin}/: avvia il CMS una volta, che li sposta`);
 
     if (result.code) obstacles.push(...obstaclesToCode(root, plugin, code));
-    if (result.code || !startsActive(code)) {
-      const dependents = activeDependents(root, plugin);
-      if (dependents.length > 0) obstacles.push(`è necessario ad altri plugin attivi: ${dependents.join(', ')}. Prima vanno disattivati`);
-      obstacles.push(...reasons);
-    }
+    if (result.code || !startsActive(code)) obstacles.push(...neededBy.others);
   }
 
   if (data) result.copies = copiesOf(root, plugin);
@@ -256,4 +262,4 @@ function leftoverData(root) {
     .map(({ name }) => ({ plugin: name, ...sizeOf(path.join(data, name)) }));
 }
 
-module.exports = { inspectRemoval, leftoverData, removePlugin, sizeOf };
+module.exports = { inspectRemoval, leftoverData, removePlugin, sizeOf, whoElseNeedsIt };

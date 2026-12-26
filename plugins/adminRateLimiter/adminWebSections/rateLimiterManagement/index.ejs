@@ -39,6 +39,14 @@
     }, passData.ctx) %>
   </div>
 
+  <!-- Banner: a proxy in front, not declared -->
+  <div id="proxyBanner" class="alert alert-warning d-none">
+    <%= __({
+      it: 'Davanti al sito c\'è un proxy, ma il rate limiter non lo sa: per lui i visitatori hanno tutti lo stesso indirizzo, e chi sbaglia la password più volte ferma l\'accesso a tutti per qualche minuto. Se il proxy è tuo e scrive X-Forwarded-For, metti "trustProxy": true nelle Impostazioni.',
+      en: 'There is a proxy in front of this site and the rate limiter does not know it: to it all visitors have the same address, and whoever gets the password wrong several times stops everybody from logging in for some minutes. If the proxy is yours and writes X-Forwarded-For, set "trustProxy": true in the Settings.'
+    }, passData.ctx) %>
+  </div>
+
   <!-- KPI cards (Vista Dati) -->
   <div class="row g-3 mb-3">
     <div class="col-6 col-md-4 col-xl-2">

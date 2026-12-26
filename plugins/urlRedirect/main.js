@@ -280,7 +280,7 @@ module.exports = {
         // Log redirect
         if (config.enableLogging) {
           const typeLabel = matchType !== 'exact' ? ` (${matchType})` : '';
-          console.log(`${LOG_PREFIX} ${rule.type} ${urlPath} → ${finalUrl}${typeLabel}`);
+          console.log(`${LOG_PREFIX} ${rule.type} ${ctx.path} → ${finalUrl}${typeLabel}`);
         }
 
         // Perform redirect
@@ -393,7 +393,7 @@ module.exports = {
        */
       testPath: (urlPath, queryString, maxHops) => {
         const rules = loadRules();
-        const match = findMatch(urlPath, rules, pluginConfig);
+        const match = findMatch(pathWithoutPrefix(urlPath), rules, pluginConfig);
         const chain = followRedirects(urlPath, rules, pluginConfig, maxHops);
 
         if (!match) {

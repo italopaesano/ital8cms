@@ -48,8 +48,8 @@ disabilita le azioni.
 
 - **Azioni live** (sblocca/ban): effetto immediato sull'engine in memoria.
 - **Regole** (`protectedRoutes.json5`): salvataggio + `reloadRules()` → **a caldo**.
-- **Impostazioni** (`defaults`, `enforcement`): salvataggio + `reloadConfig()` → **a caldo**.
-- **Parametri infrastrutturali** (`trustProxy`, `state.flushIntervalSeconds`, `log.*`,
+- **Impostazioni** (`trustProxy`, `defaults`, `enforcement`): salvataggio + `reloadConfig()` → **a caldo**.
+- **Parametri infrastrutturali** (`state.flushIntervalSeconds`, `log.*`,
   `sweepIntervalSeconds`): creati al boot → richiedono **riavvio** ("Salva e riavvia").
   Sicuro perché i blocchi attivi sopravvivono al restart (stateStore di `rateLimiter`).
 

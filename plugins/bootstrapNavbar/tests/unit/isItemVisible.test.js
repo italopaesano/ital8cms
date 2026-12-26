@@ -274,4 +274,9 @@ describe('isItemVisible', () => {
       expect(isItemVisible(item, CTX_MULTI)).toBe(true);
     });
   });
+
+  test('un ruolo scritto senza parentesi vale come un elenco di uno', () => {
+    const as = (roleIds) => isItemVisible({ requiresAuth: true, allowedRoles: 1 }, { session: { authenticated: true, user: { roleIds } } });
+    expect([as([1]), as([2]), as([])]).toEqual([true, false, false]);
+  });
 });

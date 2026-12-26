@@ -42,7 +42,7 @@ navbarRenderer.render()
   2. Resolves config directory:
      - Default: same dir as the calling template
      - configDir: resolved relative to serving root (with path traversal protection)
-  3. Loads navbar.{name}.json5 (cached in production, re-read in debug)
+  3. Loads navbar.{name}.json5 (in production only when it changes, in debug always)
   4. Merges settings: defaults < file < settingsOverrides
   5. Dispatches to type-specific renderer:
      - renderHorizontal()  →  standard collapse navbar
@@ -366,11 +366,13 @@ Toggle: [≡]     ┌───────────────┐
 | Mode | Behavior | Use Case |
 |------|----------|----------|
 | Debug (`debugMode >= 1`) | Re-reads JSON5 on **every** request | Development |
-| Production (`debugMode = 0`) | Reads once, caches in `Map` | Production |
+| Production (`debugMode = 0`) | Reads again only when the file **changes** (time, size or inode) | Production |
 
 - Cache key = absolute file path
 - Different `configDir` values produce different cache keys
-- Cache never invalidated (server restart required for production changes)
+- A menu saved from the panel, or edited by hand, is on the site at the next page view: no restart
+- A file that does not parse does not take away the menu in use: the previous version stays, and the log says why
+- An entry that is not an item (`null`, a number) is left out; if drawing fails, `render()` returns an empty string and the page is served without the menu
 
 ## XSS Protection
 

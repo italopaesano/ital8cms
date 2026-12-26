@@ -78,7 +78,9 @@
 
   "debugMode": 0,
   "httpPort": 3000,
-  "shutdownTimeout": 10000, // Timeout in ms per il graceful shutdown dei server HTTP/HTTPS (default 10s, dopo scatta process.exit forzato)
+  // Quanto può durare lo spegnimento, in millisecondi: finiscono le richieste in
+  // lavorazione, i plugin salvano, chi sta scaricando ha il tempo che resta.
+  "shutdownTimeout": 10000,
 
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // HTTPS CONFIGURATION
@@ -128,7 +130,7 @@
     // Utile dopo certbot renew: ital8cms rileva la modifica e chiama setSecureContext()
     "hotReload": {
       "enabled": true,
-      "debounceMs": 2000,                     // attesa dopo l'ultimo evento fs prima di ricaricare (evita reload su scritture parziali)
+      "debounceMs": 2000,                     // ogni quanto si guardano i file; si ricarica quando sono fermi da un intervallo
     },
 
     // Endpoint ACME HTTP-01 challenge per rinnovo automatico Let's Encrypt

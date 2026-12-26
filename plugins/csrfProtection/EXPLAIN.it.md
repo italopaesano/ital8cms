@@ -91,7 +91,7 @@ Anche con token + controllo Origin, impostare `sameSite: 'lax'` esplicitamente s
 
 - Token a 256-bit da `crypto`, confronto a tempo costante (`tokenManager.safeEqual`) → niente timing leak.
 - Cookie di sessione firmato → il token non è falsificabile né leggibile cross-origin.
-- Origin/Referer ricostruito dall'Host (proxy-aware solo se `trustProxy`).
+- Origin/Referer ricostruito dall'Host (proxy-aware solo se `trustProxy`). Se il CMS si vede in `http` è accettato anche lo stesso host in `https`: è ciò che dice il browser quando HTTPS finisce sul proxy. Il contrario no.
 
 ## Test
 

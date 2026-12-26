@@ -35,6 +35,10 @@ GUI di gestione: il plugin gemello [`adminUrlRedirect`](../adminUrlRedirect/READ
 > `/vecchia` → `/nuova` risponde a `/cms/vecchia` e porta a `/cms/nuova`. Le
 > destinazioni esterne restano intatte.
 
+`from` si scrive in chiaro (`/città vecchia`) o come lo copia il browser
+(`/citt%C3%A0%20vecchia`): è lo stesso indirizzo. Ciò che `*`, `**` e `$1` catturano
+torna codificato nella destinazione, e non può portare su un altro sito.
+
 `type` è opzionale e vale **301** se omesso. Sono ammessi solo 301 e 302.
 
 > ⚠️ **L'ordine dell'array è il comportamento del sito.** Vince la **prima** regola che corrisponde, quindi una regola generica messa in alto copre tutte quelle sotto di lei. Per riordinare senza contare le righe a mano, la GUI del twin ha le frecce ↑↓.

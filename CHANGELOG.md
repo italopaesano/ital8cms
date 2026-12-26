@@ -14,6 +14,50 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.5 (2026-12-26): **Correzioni nate dalla revisione di tutto il codice** - Escono anche queste con la `0.0.1-beta.14`. Al primo avvio il box `[MIGRATE]` propone un comando per `rateLimiter`, che gli aggiunge la chiave `trustedProxyCount`.
+  - **⚠️ Che cosa può comportarsi in modo diverso:**
+    - **Una regola di accesso vale per la pagina, comunque la si chiami:** `/area/` è anche `/area/index.ejs`, `/pagina` è anche `/pagina.ejs` dove l'estensione è nascosta, e una regola su `/area` protegge la cartella. Una pagina che per questo era rimasta aperta ora chiede il login; il collaudo in « Controllo Accessi » dice chi vede che cosa.
+    - **`loggedReservedPrefix` di `adminUsers` non c'è più:** chi vede una pagina lo decidono solo le regole di « Controllo Accessi », che in più portano al login e scelgono i ruoli. Di partenza riservava `/reserved`, `/private` e `/lib`, indirizzi di prova; e `/lib` chiudeva anche `/libri/`. Se una tua cartella era chiusa così, scrivi una regola: `"/cartella/**": { "requiresAuth": true, "allowedRoles": [] }`.
+    - **Dietro un proxy**, `rateLimiter` va avvisato come `sentinel`: `trustProxy: true`, e `trustedProxyCount` se i proxy sono più d'uno (nginx dietro un CDN). Finché non lo si fa, il log e il pannello lo ricordano. → [`docs/https.it.md`](./docs/https.it.md)
+    - **Il pannello rifiuta, dicendo perché,** di spegnere un plugin senza cui il CMS non riparte, di salvare una navbar che romperebbe le pagine, e di salvare una regola scritta solo per rotte `/api/…`, che non proteggerebbe nulla: chi può chiamare una rotta lo decide il suo plugin.
+    - **La sitemap si riscrive al primo avvio:** escono le pagine che chiedono il login, e gli indirizzi senza estensione che il sito non serve.
+    - **Le email già inviate spariscono dal file della coda** al primo avvio. La traccia degli invii resta in `mailerLog.json5`.
+  - **🔒 Accessi e sessioni:**
+    - Le regole di accesso, le cartelle riservate, i redirect e le regole SEO leggono un indirizzo come lo legge il server dei file: accenti, spazi e lettere codificate compresi. Una regola su `/perché/**` prima non valeva. Un indirizzo che non si può decodificare riceve 400.
+    - Il limite di password sbagliate vale anche se i tentativi arrivano tutti insieme, e l'indirizzo del visitatore non lo può più scegliere il visitatore.
+    - Un indirizzo locale, che può essere di tutti i visitatori, riceve solo blocchi brevi: qualche password sbagliata non chiude più il sito a tutti.
+    - Un logout chiude la sessione, e non solo il browser: una copia del cookie apriva l'account fino a 24 ore. Le altre sessioni dello stesso utente restano aperte.
+    - Il testo dei ruoli, nell'anteprima delle navbar, poteva portare codice nel browser di chi la apriva.
+    - Una regola di accesso con priorità negativa non veniva mai applicata, e un ruolo scritto senza parentesi in una navbar non contava: la voce la vedevano tutti.
+  - **Login e utenti:**
+    - Dopo il login si torna alla pagina chiesta. Si finiva sempre sulla home.
+    - « Elimina », nella lista degli utenti, elimina davvero. Un root lo elimina solo un altro root, e nessuno sé stesso.
+    - Un'email o la descrizione di un ruolo con un apostrofo diventava `l&#39;area`, e peggiorava a ogni salvataggio.
+    - Dietro un proxy HTTPS il login rispondeva 403 a chi aveva seguito la guida; senza il file del certificato, 500.
+  - **Avvio e spegnimento:**
+    - Dopo un blackout il sito poteva non ripartire: `ital8cms.lock` indicava un numero di processo che nel frattempo era di un altro programma.
+    - Uno scaricamento lento faceva scadere il tempo dello spegnimento, e visite, blocchi e contatori non venivano salvati. Con pm2 conviene `--kill-timeout 15000`: i dati si salvano comunque, una richiesta lunga ha il tempo di finire.
+    - Una regola di accesso su `/**`, salvata dal pannello, impediva il riavvio.
+    - Il certificato rinnovato da certbot si carica senza riavviare. `https.hotReload.debounceMs` è ora ogni quanto si guarda il file.
+  - **Pannello:**
+    - Una navbar salvata si vede subito, non al riavvio; un file che si rompe non toglie il menu in uso. Un `divider` fuori da un menu a tendina era un link a niente: ora è una riga.
+    - L'editor delle pagine lavora nella cartella che il sito serve (`wwwPath`), e cambia solo il segnaposto chiesto: un testo come `$100` rovinava la pagina.
+    - Rinominare un file di `media` con soli caratteri non latini lo faceva sparire dall'elenco.
+    - L'anteprima SEO dava errore per le pagine con una regola.
+  - **SEO:** con le impostazioni di partenza ogni pagina dichiarava ai motori di ricerca e ai social il proprio indirizzo senza `.ejs`, che risponde 404. `canonicalCleanUrl` vale ora solo dove il sito nasconde davvero l'estensione. Le regole di una pagina valgono anche per la sitemap: quella su `/` non ci arrivava.
+  - **`wwwCustomPath`, nei temi, non ha mai avuto effetto:** il server non lo legge, e la documentazione diceva il contrario. Per servire le pagine di un tema si imposta `wwwPath`. Se realizzarlo o toglierlo è fra le decisioni aperte in [`TODO.md`](./TODO.md).
+  - **Per chi scrive plugin:**
+    - `adminUsers` condivide anche `closeSession(ctx)`, l'unico modo per scollegare qualcuno davvero.
+    - L'indirizzo di un visitatore si chiede a `core/resolveClientIp.js`; il percorso di una richiesta, prima di un confronto, a `pathWithoutPrefix()`.
+    - `setJson5Key` ed `editJson5` scrivono bene anche una chiave con barre rovesciate o virgolette.
+    - Allo spegnimento, `shutdownPlugin()` parte appena finiscono le richieste in lavorazione, senza aspettare chi sta scaricando.
+  - **Test:** ogni difetto ha il suo, visto diventare rosso rimettendo il difetto. I più larghi non elencano casi ma li generano, su un sito vero: ogni modo di scrivere l'indirizzo di una pagina protetta, ogni plugin spento uno per uno, ogni indirizzo della sitemap aperto da chi non è entrato, ogni testo ostile in ogni campo di una navbar. I censimenti nuovi: chi legge `X-Forwarded-For`, chi confronta un indirizzo, chi scrive `www` a mano, chi apre o chiude una sessione.
+
+- v4.0.4 (2026-12-25): **Versione `0.0.1-beta.14`: `koa-classic-server` 5.3.4** - Tre correzioni nel modulo che serve i file del sito. La `0.0.1-beta.13` è uscita con la 5.3.3.
+  - **Una pipa, un socket o un dispositivo sotto `/www` bloccava il sito:** dopo poche richieste a quell'indirizzo non rispondeva più nessuna pagina. Ora riceve 404.
+  - **Un file che cresce mentre lo si scarica**, per esempio un log, arrivava più lungo di quanto dichiarato, e i byte in più finivano nella risposta successiva. Ora ne arrivano quanti dichiarati.
+  - **L'elenco di una cartella aperta con due barre** (`//cartella/`) aveva link verso un altro sito. Qui quell'indirizzo riceveva già 400, a meno di aver spento `rejectNonCanonicalPaths`.
+
 - v4.0.3 (2026-12-25): **Versione `0.0.1-beta.13`** - È il numero con cui si pubblica tutto ciò che è elencato da qui fino alla v3.67.0. L'ultima pubblicata era la `0.0.1-beta.12`, del 13 dicembre.
   - **⚠️ Prima di aggiornare** serve Node 24.15 o successivo. Chi aveva installato con Node 22 può vedersi rifiutare `npm run update` per « modifiche locali » a `package-lock.json`: le ha fatte npm, e si tolgono con `git checkout HEAD -- '*package-lock.json'`.
   - **⚠️ Chi è alla beta.7** ha la home fra i file del progetto: va messa da parte prima di aggiornare e rimessa dopo. Il `git reset --hard` proposto dalle note della beta.11 la cancella, e il ri-clone che chiedevano non serve: `npm run update` basta, dalla beta.3 in poi. → [`docs/self-update.it.md`](./docs/self-update.it.md)

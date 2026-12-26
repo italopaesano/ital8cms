@@ -252,24 +252,29 @@ describe('libAccess — la sessione segue l\'account', () => {
   const fs = require('fs');
   const os = require('os');
 
-  /** libAccess on a real temporary file: what is under test is also the re-reading. */
+  const dirs = [];
+  afterAll(() => dirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+
+  /** The plugin as after a start, on the files of a folder: what is under test is also the re-reading. */
+  function start(dir) {
+    jest.resetModules();
+    const reads = jest.fn((file) => jest.requireActual('json5').parse(fs.readFileSync(file, 'utf8')));
+    jest.doMock('../../core/loadJson5', () => reads);
+    jest.doMock('../../core/pluginDataFolder', () => () => dir);
+    jest.spyOn(fs.promises, 'stat');
+    return { reads, lib: require('../../plugins/adminUsers/lib/libAccess') };
+  }
+
   function setup(users) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-access-'));
+    dirs.push(dir);
     const file = path.join(dir, 'userAccount.json5');
     const save = (content) => {
       fs.writeFileSync(`${file}.tmp`, typeof content === 'string' ? content : JSON.stringify({ users: content }));
       fs.renameSync(`${file}.tmp`, file);
     };
     save(users);
-
-    jest.resetModules();
-    const reads = jest.fn(() => jest.requireActual('json5').parse(fs.readFileSync(file, 'utf8')));
-    jest.doMock('../../core/loadJson5', () => reads);
-    const realStat = fs.promises.stat.bind(fs.promises);
-    jest.spyOn(fs.promises, 'stat').mockImplementation((target, options) =>
-      realStat(String(target).endsWith('userAccount.json5') ? file : target, options));
-    const lib = require('../../plugins/adminUsers/lib/libAccess');
-    return { lib, save, reads };
+    return { dir, save, ...start(dir) };
   }
 
   const ANNA = { email: 'anna@example.com', hashPassword: 'HASH-1', roleIds: [1] };
@@ -285,7 +290,7 @@ describe('libAccess — la sessione segue l\'account', () => {
     const { lib } = setup({ anna: ANNA });
     const ctx = await loggedIn(lib);
     expect(ctx.session).toEqual({
-      csrfToken: 'T', authenticated: true, credentials: expect.stringMatching(/^[\w-]{22}$/),
+      csrfToken: 'T', authenticated: true, credentials: expect.stringMatching(/^[\w-]{22}$/), id: expect.stringMatching(/^[\w-]{22}$/),
       user: { username: 'anna', email: 'anna@example.com', roleIds: [1] },
     });
     expect(JSON.stringify(ctx.session)).not.toContain('HASH');
@@ -352,9 +357,113 @@ describe('libAccess — la sessione segue l\'account', () => {
     expect(ctx.session.authenticated).toBeUndefined();
   });
 
-  test('nessun altro file collega un utente scrivendo la sessione a mano', () => {
+  // Until v4.0.4 a logout only emptied the browser: a copy of the cookie, made before, went
+  // on opening the account for up to 24 hours.
+  describe('dopo un logout le copie del cookie non aprono più', () => {
+    const copyOf = (ctx) => ({ session: JSON.parse(JSON.stringify(ctx.session)) });
+    const isOpen = async (lib, ctx) => {
+      await lib.revalidateSession(ctx);
+      return ctx.session.authenticated === true;
+    };
+    const onDisk = (dir) => jest.requireActual('json5').parse(fs.readFileSync(path.join(dir, 'closedSessions.json5'), 'utf8')).closed;
+    beforeEach(() => { jest.spyOn(console, 'log').mockImplementation(() => {}); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    test('subito, e anche dopo un riavvio; gli altri dispositivi restano collegati', async () => {
+      const { lib, dir } = setup({ anna: ANNA });
+      const [browser, phone] = [await loggedIn(lib), await loggedIn(lib)];
+      const [stolen, kept, alsoStolen] = [copyOf(browser), copyOf(browser), copyOf(browser)];
+      expect(await isOpen(lib, stolen)).toBe(true);
+
+      await lib.closeSession(browser);
+      expect(browser.session).toBeNull();
+      expect(await isOpen(lib, stolen)).toBe(false);
+      expect(stolen.session).toEqual({ csrfToken: 'T' });
+      expect(await isOpen(lib, phone)).toBe(true);
+
+      const restarted = start(dir).lib;
+      expect(await isOpen(restarted, kept)).toBe(false);
+      expect(await isOpen(restarted, phone)).toBe(true);
+      // The logout of the phone, after the restart, does not forget the first one.
+      await restarted.closeSession(phone);
+      expect(await isOpen(start(dir).lib, alsoStolen)).toBe(false);
+    });
+
+    test('un secondo login dallo stesso browser: il logout chiude anche le copie del primo', async () => {
+      const { lib } = setup({ anna: ANNA });
+      const browser = await loggedIn(lib);
+      const stolen = copyOf(browser);
+      await lib.openSession(browser, 'anna');
+      await lib.closeSession(browser);
+      expect(await isOpen(lib, stolen)).toBe(false);
+    });
+
+    test('chi rientra dopo un logout, anche dalla stessa sessione, è collegato', async () => {
+      const { lib } = setup({ anna: ANNA });
+      const browser = await loggedIn(lib);
+      const other = copyOf(browser);
+      await lib.closeSession(browser);
+      await lib.revalidateSession(other); // the copy is now an anonymous session...
+      await lib.openSession(other, 'anna'); // ...whose owner logs in
+      expect(await isOpen(lib, other)).toBe(true);
+    });
+
+    test('l\'elenco tiene solo ciò che potrebbe ancora servire', async () => {
+      const { lib, dir } = setup({ anna: ANNA });
+      jest.useFakeTimers({ now: Date.UTC(2026, 0, 1), doNotFake: ['nextTick', 'setImmediate'] });
+      const close = async (maxAge) => {
+        const ctx = await loggedIn(lib);
+        const { id } = ctx.session;
+        await lib.closeSession({ session: { ...ctx.session, maxAge } });
+        return id;
+      };
+      const [oneHour, tenDays, never, byDefault] = [await close(3600e3), await close(864e6), await close('session'), await close(undefined)];
+      expect(onDisk(dir)).toEqual({ [oneHour]: Date.now() + 3600e3, [tenDays]: Date.now() + 864e6, [never]: null, [byDefault]: Date.now() + 864e5 });
+
+      jest.setSystemTime(Date.now() + 2 * 864e5);
+      const last = await close(3600e3);
+      expect(Object.keys(onDisk(dir)).sort()).toEqual([tenDays, never, last].sort());
+    });
+
+    test('se il disco rifiuta, il logout riesce lo stesso', async () => {
+      const { lib, dir } = setup({ anna: ANNA });
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const browser = await loggedIn(lib);
+      const stolen = copyOf(browser);
+      fs.mkdirSync(path.join(dir, 'closedSessions.json5.tmp')); // nothing can be written there
+      await lib.closeSession(browser);
+      expect(browser.session).toBeNull();
+      expect(await isOpen(lib, stolen)).toBe(false);
+      expect(error.mock.calls.flat().join('\n')).toContain('non registrata su disco');
+    });
+
+    test('un elenco illeggibile non chiude il sito, e il logout successivo lo rifà', async () => {
+      const { lib, dir } = setup({ anna: ANNA });
+      fs.writeFileSync(path.join(dir, 'closedSessions.json5'), '{ closed: ');
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const browser = await loggedIn(lib);
+      expect(await isOpen(lib, browser)).toBe(true);
+      expect(error.mock.calls.flat().join('\n')).toContain('closedSessions.json5 illeggibile');
+      await lib.closeSession(browser);
+      expect(Object.keys(onDisk(dir))).toHaveLength(1);
+    });
+
+    test('una sessione aperta prima dell\'aggiornamento continua, e il suo logout riesce', async () => {
+      const { lib, dir } = setup({ anna: ANNA });
+      const old = await loggedIn(lib);
+      delete old.session.id;
+      expect(await isOpen(lib, old)).toBe(true);
+      await lib.closeSession(old);
+      expect(old.session).toBeNull();
+      expect(fs.existsSync(path.join(dir, 'closedSessions.json5'))).toBe(false);
+      await lib.closeSession({ session: null });
+    });
+  });
+
+  test('nessun altro file collega o scollega un utente scrivendo la sessione a mano', () => {
     // Such a session has no fingerprint, so the next request would close it: the
-    // login would seem to work and then not last.
+    // login would seem to work and then not last. And a session set to null by hand is
+    // closed for this browser only: the copies of its cookie go on working.
     const root = path.join(__dirname, '../..');
     const found = [];
     const walk = (dir) => {
@@ -365,7 +474,7 @@ describe('libAccess — la sessione segue l\'account', () => {
         else if (/\.(js|ejs)$/.test(entry.name)) {
           fs.readFileSync(full, 'utf8').split('\n').forEach((line, i) => {
             if (/^\s*(\*|\/\/)/.test(line)) return;
-            if (/session\.(authenticated|user(\.\w+)?)\s*=(?!=)/.test(line)) found.push(`${path.relative(root, full)}:${i + 1} ${line.trim()}`);
+            if (/session\.(authenticated|user(\.\w+)?|id)\s*=(?!=)|session\s*=\s*null/.test(line)) found.push(`${path.relative(root, full)}:${i + 1} ${line.trim()}`);
           });
         }
       }
@@ -374,6 +483,6 @@ describe('libAccess — la sessione segue l\'account', () => {
 
     expect(found.filter((f) => f.startsWith('plugins/adminUsers/lib/libAccess.js')).length).toBeGreaterThan(0);
     const others = found.filter((f) => !f.startsWith('plugins/adminUsers/lib/libAccess.js'));
-    if (others.length) throw new Error(`Usa openSession(ctx, username) di adminUsers invece di scrivere la sessione:\n  ${others.join('\n  ')}`);
+    if (others.length) throw new Error(`Usa openSession(ctx, username) e closeSession(ctx) di adminUsers invece di scrivere la sessione:\n  ${others.join('\n  ')}`);
   });
 });

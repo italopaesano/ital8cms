@@ -27,11 +27,6 @@
     "koa-session": "^7.0.2"
   },
   "custom": {
-    "loggedReservedPrefix": [
-      "/reserved",
-      "/private",
-      "/lib"
-    ],
     "redirectToHttpReferer": true,
     "defaultLoginRedirectURL": "/api/adminUsers/logged",
     "useLoginStatusBox": true

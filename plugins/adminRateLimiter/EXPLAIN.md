@@ -39,8 +39,8 @@ Browser admin ─→ /api/adminRateLimiter/*  (route, ruoli [0,1])
 |------|-----------|---------|
 | Sblocca / Ban | `releaseBlock` / `banClient` (engine in memoria) | immediato |
 | Regole (`protectedRoutes.json5`) | scrittura atomica + `reloadRules()` | a caldo |
-| `defaults` + `enforcement` | scrittura + `reloadConfig()` (engine e middleware L2 leggono `custom` live) | a caldo |
-| Infrastruttura (`trustProxy`, `state`, `log`, `sweepIntervalSeconds`) | creata al boot | **riavvio** ("Salva e riavvia") |
+| `trustProxy`, `defaults`, `enforcement` | scrittura + `reloadConfig()` (engine e middleware L2 leggono `custom` live) | a caldo |
+| Infrastruttura (`state`, `log`, `sweepIntervalSeconds`) | creata al boot | **riavvio** ("Salva e riavvia") |
 
 Il riavvio è sicuro: i blocchi attivi vengono persistiti dallo `stateStore` di
 `rateLimiter` e ricaricati al boot.

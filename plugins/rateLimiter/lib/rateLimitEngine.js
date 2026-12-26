@@ -59,6 +59,13 @@ class RateLimitEngine {
     /** @type {Map<string, object>} key = `${clientId}|${ruleName}` */
     this.state = new Map();
 
+    /**
+     * Attempts let through and not judged yet, by key. In memory only: an attempt does
+     * not outlive its request.
+     * @type {Map<string, number>}
+     */
+    this.openAttempts = new Map();
+
     /** @type {boolean} true se ci sono modifiche non ancora persistite */
     this.dirty = false;
   }
@@ -209,10 +216,44 @@ class RateLimitEngine {
   }
 
   /**
+   * Lets one attempt through, and counts it until it is judged.
+   *
+   * Verifying a password takes a tenth of a second. Without this, sixty attempts sent
+   * together all arrive before the first failure is recorded, and all are verified: the
+   * limit was five only for whoever tried them one at a time. An attempt still open is
+   * worth a failure until proven otherwise.
+   *
+   * @returns {(function(): void)|null} to call when the attempt ends (once is enough,
+   *   more do no harm), or null: too many already, this one must wait
+   */
+  holdAttempt(clientId, ruleName) {
+    const key = this._key(clientId, ruleName);
+    const policy = this.resolvePolicy(ruleName);
+    const entry = this.state.get(key);
+    const inWindow = entry && this.now() - entry.windowStartAt <= policy.findWindowSeconds * 1000;
+    const open = this.openAttempts.get(key) || 0;
+    if ((inWindow ? entry.failureCount : 0) + open >= policy.maxFailures) return null;
+
+    this.openAttempts.set(key, open + 1);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      const left = this.openAttempts.get(key) - 1;
+      if (left > 0) this.openAttempts.set(key, left);
+      else this.openAttempts.delete(key);
+    };
+  }
+
+  /**
    * Registra un tentativo fallito, applicando finestra ed escalation.
+   * @param {string} clientId
+   * @param {string} ruleName
+   * @param {{shared?: boolean}} [options] - `shared`: this address may be everybody's (a
+   *   proxy), so the blocks stay short: a long one would lock everybody out for a day
    * @returns {{ blocked: boolean, tier: string, retryAfterSeconds: number }}
    */
-  recordFailure(clientId, ruleName) {
+  recordFailure(clientId, ruleName, { shared = false } = {}) {
     const now = this.now();
     const policy = this.resolvePolicy(ruleName);
     const key = this._key(clientId, ruleName);
@@ -245,7 +286,7 @@ class RateLimitEngine {
     let eventType = 'failure';
 
     if (entry.failureCount >= policy.maxFailures) {
-      if (entry.shortBlockCount < policy.maxShortBlocks) {
+      if (shared || entry.shortBlockCount < policy.maxShortBlocks) {
         // SHORT block
         entry.tier = 'short';
         entry.blockedUntil = now + policy.shortBlockSeconds * 1000;

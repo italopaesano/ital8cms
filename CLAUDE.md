@@ -318,10 +318,11 @@ per conto suo. `pluginSys.shutdownPlugins()` chiama la funzione su ogni plugin
 caricato in **ordine inverso al caricamento** — chi è partito per ultimo si chiude
 per primo, così un plugin si chiude mentre ciò di cui ha bisogno è ancora aperto —
 e ne **attende la promessa**, quindi una chiusura **asincrona** funziona davvero.
-`index.js` la invoca dopo aver chiuso i server HTTP (nessuna richiesta nuova può
-cominciare una scrittura) e **prima** di uscire, anche nel **respawn**. Il limite di
-tempo è `shutdownTimeout`, **complessivo** per tutti i plugin: allo scadere si
-procede, con un avviso che **nomina** chi non ha fatto in tempo. Fail-soft: un
+`index.js` la invoca quando i server HTTP non accettano più nulla e le richieste **in
+lavorazione** sono finite (nessuno può più scrivere), e **prima** di uscire, anche nel
+**respawn**. Uno scaricamento lento non la fa aspettare: ciò che si sta solo spedendo ha
+il tempo che resta dopo. Il limite è `shutdownTimeout`, **uno solo per tutto**: allo
+scadere si procede, con un avviso che **nomina** chi non ha fatto in tempo. Fail-soft: un
 plugin che lancia non ferma gli altri. Copre anche i crash, perché
 `uncaughtException` passa dallo stesso `gracefulShutdown()`.
 
@@ -387,7 +388,7 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > `adminAccessControl` (`-5`), vincolato da `adminUsers` (`0`).
 >
 > Sulla configurazione distribuita i plugin che contribuiscono **davvero** un
-> middleware sono **sette** — `simpleI18n`, `idleWatch`, `analytics`, `adminUsers`,
+> middleware sono **sei** — `simpleI18n`, `idleWatch`, `analytics`,
 > `adminAccessControl`, `urlRedirect`, `rateLimiter` — e in quest'ordine. Altri tre
 > (`admin`, `csrfProtection`, `mailer`) **dichiarano** `getMiddlewareToAdd()` ma
 > restituiscono un array vuoto: non sono nella catena, e ragionare sull'annidamento
@@ -806,7 +807,7 @@ await updateJson5Serialized(userAccountPath, (fresh) => {
 
 **Flusso di logout:**
 1. L'utente accede a `/api/adminUsers/logout` (POST)
-2. Sessione distrutta: `ctx.session = null`
+2. Sessione chiusa con `closeSession(ctx)`: il cookie è cancellato, e le sue copie non valgono più (`ctx.session = null` da solo svuoterebbe questo browser e basta)
 
 **A ogni richiesta la sessione segue l'account** (`revalidateSession`, installata dal core
 prima dei gate e del router): ruoli ed email sono riletti da `userAccount.json5`, che si
@@ -896,7 +897,7 @@ Middleware **core** (`core/priorityMiddlewares/securityHeaders.js`) montato subi
 
 Tre contesti in `ital8Config.json5 → securityHeaders` (`wwwPath`/`pluginPages`/`admin`, come `hideExtension`), ma il contesto di una richiesta si **deriva dalla zona** del path e non da un elenco di prefissi: `admin` = ogni zona con `baseline.requiresAuth: true`, quindi anche `views` e le risorse del tema admin, e una zona nuova lo eredita senza dichiarare nulla. Il middleware **non sovrascrive** un header già impostato da un plugin. Non copre le risposte generate da un'**eccezione** propagata: `ctx.onerror` di Koa rimuove gli header prima di scrivere.
 
-Cookie di sessione: `CONFIG.secure: "auto"` in `koaSession.json5`, risolto in booleano al montaggio da `https.enabled` (`koa-session` 7 valida con zod e rifiuta la stringa). → [`docs/security-headers.it.md`](./docs/security-headers.it.md)
+Cookie di sessione: `CONFIG.secure: "auto"` in `koaSession.json5`, tradotto al montaggio: `secure` su HTTPS, normale se HTTPS non è partito (`koa-session` 7 rifiuta la stringa). → [`docs/security-headers.it.md`](./docs/security-headers.it.md)
 
 ### SEO · Rate Limiter · Admin Rate Limiter
 
@@ -989,6 +990,7 @@ GET  /api/adminUsers/logged        # Check login status (JSON)
 GET  /api/adminUsers/userList      # List all users (protected)
 GET  /api/adminUsers/userInfo      # Get user details (protected)
 POST /api/adminUsers/usertUser     # Create/update user (protected)
+POST /api/adminUsers/deleteUser    # Delete user (protected; a root only by another root, never oneself)
 GET  /api/adminUsers/getCurrentUser     # Own data (any authenticated user)
 POST /api/adminUsers/updateUserProfile  # Update own profile (any authenticated user)
 ```
@@ -1220,7 +1222,7 @@ Configurazione completa spostata in [`docs/https.it.md`](./docs/https.it.md).
     "rolling": false,
     "renew": false,
     "sameSite": "lax",                // difesa in profondità anti-CSRF
-    "secure": "auto"                  // risolto in booleano da https.enabled
+    "secure": "auto"                  // secure quando la connessione è HTTPS
   }
 }
 ```
@@ -1316,9 +1318,11 @@ L'oggetto `passData` è disponibile in tutti i template EJS e contiene:
 > l'hanno. Le due sole funzioni che passano da uno spazio all'altro stanno in
 > `core/pathZoneResolver.js`: `pathWithoutPrefix(ctx.path, globalPrefix)` prima di un
 > confronto, `pathWithPrefix(url, globalPrefix)` per un link letto dalla
-> configurazione. Dimenticare la prima fa fallire il confronto **in silenzio**: una
-> regola che protegge smette di proteggere. Presidio:
-> `tests/integration/globalPrefix.test.js`.
+> configurazione. La prima **legge** anche l'indirizzo come fa il server dei file
+> (`/riservat%61/x` è `/riservata/x`): `ctx.path` non si confronta mai così com'è.
+> Dimenticarla fa fallire il confronto **in silenzio**: una regola che protegge smette
+> di proteggere. Presidio: `tests/integration/globalPrefix.test.js` e
+> `pathSpellings.test.js`.
 
 ### Uso comune di passData
 

@@ -30,6 +30,11 @@
  *  - PID non più vivo → lock **orfano**, si prende il posto (un crash non
  *    richiede intervento manuale: è il caso più frequente e deve risolversi da
  *    sé, altrimenti il rimedio diventa peggio del male);
+ *  - PID vivo, ma di **un altro programma** → orfano anche questo. I numeri si
+ *    riusano: dopo un blackout quello del CMS può averlo un servizio qualunque, e
+ *    fino alla v4.0.4 il sito non ripartiva finché qualcuno non cancellava il file.
+ *    Per questo il lock dice anche in quale accensione della macchina, e in quale
+ *    momento di quella, è partito il suo processo;
  *  - radice diversa da quella corrente → il file è stato **copiato**, non
  *    ereditato. Succede davvero: i test d'integrazione copiano l'intero progetto
  *    in una tmpdir, e senza questo controllo un lock copiato con un PID vivo
@@ -42,9 +47,13 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const LOCK_FILENAME = 'ital8cms.lock';
+
+// Between the clock that wrote a lock and the one that reads it.
+const CLOCK_TOLERANCE_MS = 5000;
 
 /** Il PID è ancora vivo? `kill(pid, 0)` non invia nulla: interroga. */
 function processoVivo(pid) {
@@ -58,12 +67,48 @@ function processoVivo(pid) {
   }
 }
 
+/** What /proc says, or null: not Linux, or not ours to read. */
+function readProc(file) {
+  try { return fs.readFileSync(path.join('/proc', file), 'utf8'); } catch (_) { return null; }
+}
+
+/** Changes at every start of the machine. */
+function bootIdOfMachine() {
+  const id = readProc('sys/kernel/random/boot_id');
+  return id && id.trim();
+}
+
+/** When a process started, in hundredths of a second from the start of the machine. */
+function startTicksOf(pid) {
+  const stat = readProc(`${pid}/stat`);
+  // The second field is the command, in parentheses: it may contain spaces and parentheses.
+  const ticks = stat && Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+  return Number.isInteger(ticks) ? ticks : null;
+}
+
+/** Is the process that WROTE this lock still running? When in doubt, yes. */
+function holderIsRunning(lock) {
+  if (!processoVivo(lock.pid)) return false;
+
+  const bootId = bootIdOfMachine();
+  if (lock.bootId && bootId && lock.bootId !== bootId) return false;
+  const ticks = startTicksOf(lock.pid);
+  if (lock.bootId && lock.startTicks && ticks) return lock.startTicks === ticks;
+
+  // A lock written before v4.0.5, or a system without /proc: only dates to go by. Who has
+  // that number today is somebody else, if it or the machine started after the lock.
+  const writtenAt = Date.parse(lock.startedAt);
+  if (Number.isNaN(writtenAt)) return true;
+  const machineStart = Date.now() - os.uptime() * 1000;
+  return machineStart + (ticks || 0) * 10 <= writtenAt + CLOCK_TOLERANCE_MS;
+}
+
 /** Legge il lock, o null se assente/illeggibile/malformato. */
 function leggiLock(lockPath) {
   try {
     const raw = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
     if (!raw || typeof raw !== 'object') return null;
-    return { pid: Number(raw.pid), projectRoot: String(raw.projectRoot || ''), startedAt: raw.startedAt };
+    return { ...raw, pid: Number(raw.pid), projectRoot: String(raw.projectRoot || '') };
   } catch (_) {
     return null;
   }
@@ -87,10 +132,10 @@ function acquireSingleProcessLock(options = {}) {
   if (esistente) {
     if (path.resolve(esistente.projectRoot || '') !== projectRoot) {
       reason = 'copied';                       // file copiato da un'altra installazione
-    } else if (!processoVivo(esistente.pid)) {
-      reason = 'stale';                        // il titolare non c'è più
     } else if (esistente.pid === process.pid) {
       reason = 'stale';                        // siamo noi (riavvio in-process)
+    } else if (!holderIsRunning(esistente)) {
+      reason = 'stale';                        // il titolare non c'è più
     } else {
       return { acquired: false, lockPath, heldBy: esistente, reason: 'held' };
     }
@@ -99,7 +144,13 @@ function acquireSingleProcessLock(options = {}) {
   try {
     fs.writeFileSync(
       lockPath,
-      JSON.stringify({ pid: process.pid, projectRoot, startedAt: new Date().toISOString() }, null, 2),
+      JSON.stringify({
+        pid: process.pid,
+        projectRoot,
+        startedAt: new Date().toISOString(),
+        bootId: bootIdOfMachine(),
+        startTicks: startTicksOf(process.pid),
+      }, null, 2),
       'utf8'
     );
   } catch (err) {
@@ -132,11 +183,14 @@ function releaseSingleProcessLock(options = {}) {
 
 /** Il box che spiega cosa sta succedendo e cosa fare. */
 function warnAlreadyRunning(heldBy, lockPath) {
+  // Whose number it is, for whoever has to decide whether to stop it.
+  const command = (readProc(`${heldBy.pid}/cmdline`) || '').split('\0').join(' ').trim();
   const lines = [
     '[LOCK] ══════════════════════════════════════════════════════════',
     '[LOCK]  🔴  UN ALTRO PROCESSO STA GIÀ SERVENDO QUESTA INSTALLAZIONE',
     '[LOCK] ══════════════════════════════════════════════════════════',
     `[LOCK]    PID in esecuzione: ${heldBy.pid}`,
+    ...(command ? [`[LOCK]    comando:           ${command.slice(0, 160)}`] : []),
     `[LOCK]    avviato:           ${heldBy.startedAt || 'sconosciuto'}`,
     `[LOCK]    lock:              ${lockPath}`,
     '[LOCK]',

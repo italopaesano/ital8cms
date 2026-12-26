@@ -9,10 +9,11 @@
  * 3. Pattern URL validi (no caratteri invalidi, regex corrette)
  * 4. Ruoli esistono (verifica con adminUsers)
  * 5. Nessuna modifica a hardcodedRules (se validazione da UI)
- * 6. Nessuna regola definisce rotte di plugin (conflitto)
+ * 6. Nessuna regola custom scritta solo per rotte di plugin: non proteggerebbe nulla
  */
 
 const PatternMatcher = require('../../../core/patternMatcher');
+const { resolvePathZones, resolvePattern } = require('../../../core/pathZoneResolver');
 
 class RuleValidator {
   constructor(pluginSys, ital8Conf) {
@@ -64,11 +65,11 @@ class RuleValidator {
     const policyErrors = this.validateDefaultPolicy(config.defaultPolicy);
     errors.push(...policyErrors);
 
-    // 6. Verifica conflitti con rotte plugin (solo per customRules)
-    if (!fromUI) { // Solo al boot, non da UI
-      const conflictErrors = this.checkPluginRouteConflicts(config.customRules);
-      errors.push(...conflictErrors);
-    }
+    // 6. Regole custom che non proteggerebbero nulla. Dal pannello si rifiutano; al boot
+    // si dicono e basta: un sito che ne ha una ci ha sempre girato.
+    const useless = this.checkPluginRouteConflicts(config.customRules);
+    if (fromUI) errors.push(...useless);
+    else for (const message of useless) console.warn(`[adminAccessControl] ⚠ ${message}`);
 
     return {
       valid: errors.length === 0,
@@ -236,65 +237,100 @@ class RuleValidator {
   }
 
   /**
-   * Verifica conflitti con rotte definite dai plugin
+   * The custom rules written for plugin routes only.
+   *
+   * They would protect nothing: the access middleware sees a request only after the
+   * router, and who may call a route is declared by the plugin that owns it (`access`),
+   * on purpose. Until v4.0.4 this check compared with `/api/0/…`, because it took the
+   * position of a plugin for its name: it never found anything, a rule on `/api/x/**` was
+   * accepted, and the tester said it worked.
+   *
+   * A pattern that also covers pages (`/**`) is fine: it is not looked at.
+   *
    * @param {object} customRules - Regole custom
-   * @returns {array} - Array di errori (fatali se conflitto trovato)
+   * @returns {string[]} one message for each
    */
   checkPluginRouteConflicts(customRules) {
+    const { byName } = resolvePathZones(this.ital8Conf);
+    const api = byName.get('api').prefix;
     const errors = [];
 
-    // Ottieni tutte le rotte registrate dai plugin
-    const pluginRoutes = this.getPluginRoutes();
-
     for (const pattern of Object.keys(customRules)) {
-      // Verifica se il pattern matcha una rotta plugin
-      for (const pluginRoute of pluginRoutes) {
-        if (this.patternMatcher.matches(pluginRoute.fullPath, pattern)) {
-          errors.push(
-            `FATAL: Rule conflict detected! ` +
-            `Pattern "${pattern}" in customRules matches plugin route "${pluginRoute.fullPath}" ` +
-            `(plugin: ${pluginRoute.plugin}). ` +
-            `Remove this rule from accessControl.json5 - plugin routes must declare access in their code.`
-          );
-        }
-      }
+      const { pattern: resolved } = resolvePattern(pattern, byName);
+      if (resolved === null) continue; // an unknown placeholder: accessManager says so
+      const fixedPart = this.fixedPartOf(resolved);
+      if (fixedPart !== api && !fixedPart.startsWith(`${api}/`)) continue;
+      if (fixedPart === api && resolved !== api) continue; // "/api*": pages too
+      errors.push(`customRules["${pattern}"]: access rules are for pages. Who may call ${api}/… `
+        + 'is decided by the plugin that owns the route (the "access" field in its code), '
+        + 'so this rule would protect nothing: remove it.');
     }
 
     return errors;
   }
 
+  /** The beginning of a pattern, up to its first wildcard or regex metacharacter. */
+  fixedPartOf(pattern) {
+    if (!pattern.startsWith('regex:')) return pattern.split('*')[0];
+    const body = pattern.slice('regex:'.length).replace(/^\^/, '');
+    return body.includes('|') ? '' : body.split(/[\\^$.*+?()[\]{}]/)[0];
+  }
+
   /**
-   * Ottieni lista di tutte le rotte registrate dai plugin
-   * @returns {array} - Array di { plugin: string, path: string, fullPath: string }
+   * Every route of the loaded plugins, with who may call it.
+   * @returns {Array<{plugin: string, method: string, fullPath: string, access: object}>}
    */
   getPluginRoutes() {
+    const apiPrefix = this.ital8Conf.apiPrefix || 'api';
     const routes = [];
-    const allPlugins = this.pluginSys.getAllPlugins();
-
-    for (const [pluginName, plugin] of allPlugins.entries()) {
-      if (plugin.getRouteArray) {
-        try {
-          const routeArray = plugin.getRouteArray();
-          if (Array.isArray(routeArray)) {
-            for (const route of routeArray) {
-              // Costruisci full path come in pluginSys.loadRoutes()
-              const apiPrefix = this.ital8Conf.apiPrefix || 'api';
-              const fullPath = `/${apiPrefix}/${pluginName}${route.path}`;
-
-              routes.push({
-                plugin: pluginName,
-                path: route.path,
-                fullPath: fullPath
-              });
-            }
-          }
-        } catch (err) {
-          console.warn(`[RuleValidator] Cannot get routes from plugin ${pluginName}`, err);
+    for (const plugin of this.pluginSys.getAllPlugins()) {
+      if (typeof plugin.getRouteArray !== 'function') continue;
+      try {
+        const declared = plugin.getRouteArray();
+        for (const route of Array.isArray(declared) ? declared : []) {
+          routes.push({
+            plugin: plugin.pluginName,
+            method: route.method,
+            fullPath: `/${apiPrefix}/${plugin.pluginName}${route.path}`,
+            access: route.access,
+          });
         }
+      } catch (err) {
+        console.warn(`[RuleValidator] Cannot get routes from plugin ${plugin.pluginName}`, err);
       }
     }
-
     return routes;
+  }
+
+  /**
+   * What happens to a visitor at an address of the API, for the tester of the panel: the
+   * answer comes from the declaration of the route, not from the rules.
+   * @param {string} address - logical path
+   * @param {{roleIds: number[]}|null} user - null = anonymous
+   * @returns {object|null} same shape as checkAccess(), or null if it is not under the API
+   */
+  checkRouteAccess(address, user) {
+    const api = resolvePathZones(this.ital8Conf).byName.get('api').prefix;
+    // Same tolerance as the router: any case, a final slash, parameters (`:name`).
+    if (!`${address}/`.toLowerCase().startsWith(`${api}/`.toLowerCase())) return null;
+    const answers = (fullPath) => new RegExp(`^${fullPath
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/:\w+/g, '[^/]+')}/?$`, 'i').test(address);
+    const verdicts = this.getPluginRoutes().filter((route) => answers(route.fullPath)).map(({ plugin, method, access = {} }) => {
+      const roles = access.allowedRoles || [];
+      let status = null;
+      if (access.requiresAuth && !user) status = 401;
+      else if (access.requiresAuth && roles.length > 0 && !user.roleIds.some((id) => roles.includes(id))) status = 403;
+      const needs = !access.requiresAuth ? 'open to everyone' : roles.length > 0 ? `roles ${roles.join(', ')}` : 'any logged-in user';
+      return { allowed: status === null, status, reason: `${method}: ${needs}, as declared by the plugin "${plugin}"` };
+    });
+    if (verdicts.length === 0) return { allowed: false, redirect: null, status: 404, reason: 'No plugin answers at this address' };
+
+    return {
+      allowed: verdicts.every((verdict) => verdict.allowed),
+      redirect: null,
+      status: (verdicts.find((verdict) => !verdict.allowed) || {}).status || null,
+      reason: verdicts.map((verdict) => verdict.reason).join(' · '),
+    };
   }
 
   /**

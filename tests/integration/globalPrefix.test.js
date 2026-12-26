@@ -327,25 +327,7 @@ describe('i plugin veri, con globalPrefix configurato', () => {
     return loaded;
   }
 
-  const request = async (middleware, ctxPath, session = null) => {
-    const ctx = { path: ctxPath, method: 'GET', session, status: 200 };
-    let served = false;
-    await middleware(ctx, async () => { served = true; });
-    return { path: ctxPath, served, status: ctx.status };
-  };
-
   describe.each([['senza prefisso', ''], ['con /cms', '/cms']])('%s', (_, prefix) => {
-    test('le cartelle riservate non si aprono senza login', async () => {
-      const [middleware] = loadWithPrefix('plugins/adminUsers/main.js', prefix).getMiddlewareToAdd({});
-      for (const folder of ['/reserved', '/private', '/lib']) {
-        const target = `${prefix}${folder}/x.html`;
-        expect(await request(middleware, target)).toEqual({ path: target, served: false, status: 401 });
-        const logged = await request(middleware, target, { authenticated: true, user: { username: 'u', roleIds: [2] } });
-        expect(logged).toEqual({ path: target, served: true, status: 200 });
-      }
-      expect((await request(middleware, `${prefix}/about.ejs`)).served).toBe(true);
-    });
-
     test('il pannello riceve X-Frame-Options', () => {
       const { createSecurityHeaders } = require('../../core/priorityMiddlewares/securityHeaders');
       const conf = { ...loadJson5(configPathOf(ROOT)), globalPrefix: prefix };
@@ -423,7 +405,6 @@ describe('censimento: chi confronta toglie il prefisso, chi emette lo mette', ()
   // Files that read ctx.path WITHOUT comparing it with a configured path.
   const NOT_COMPARED = {
     'core/priorityMiddlewares/priorityMiddlewares.js': 'controlla la FORMA del path, non dove punta',
-    'core/priorityMiddlewares/runtimeGate.js': 'antepone globalPrefix ai termini di paragone',
     'plugins/sentinel/main.js': 'log dell\'evento e ricerca di un token casuale; le regole passano da buildSubject()',
     'plugins/sentinel/lib/ruleTracer.js': 'ricerca di un token casuale (canary)',
     'plugins/seo/lib/metaTagGenerator.js': 'EMETTE il canonical: serve il path servito',
@@ -440,16 +421,18 @@ describe('censimento: chi confronta toglie il prefisso, chi emette lo mette', ()
       for (const { text, line } of codeLines(file)) {
         if (!/\bctx\.path\b/.test(text)) continue;
         if (NOT_COMPARED[rel(file)]) { used.add(rel(file)); continue; }
-        if (/pathWithoutPrefix\(|canonicalizePath\(ctx\.path\)|zoneOf\(ctx\.path\)/.test(text)) continue;
+        // isReservedPath() and zoneOf() read the address themselves.
+        if (/pathWithoutPrefix\(ctx\.path|isReservedPath\(ctx\.path\)|zoneOf\(ctx\.path\)/.test(text)) continue;
         if (SERVED_ON_PURPOSE.some((re) => re.test(text))) continue;
         problems.push(`${rel(file)}:${line}  ${text.slice(0, 110)}`);
       }
     }
     if (problems.length > 0) {
-      throw new Error('ctx.path usato senza togliere globalPrefix:\n' + problems.map((p) => `  • ${p}`).join('\n')
-        + '\n\nLe regole di config sono scritte SENZA prefisso: con globalPrefix il confronto non\n'
-        + 'riesce mai, in silenzio — e se la regola proteggeva qualcosa, smette di farlo.\n'
-        + 'Usa pathWithoutPrefix() di core/pathZoneResolver.js, oppure dichiara il file in NOT_COMPARED.');
+      throw new Error('ctx.path confrontato così com\'è:\n' + problems.map((p) => `  • ${p}`).join('\n')
+        + '\n\nLe regole di config sono scritte SENZA prefisso e in chiaro: con globalPrefix, o con una\n'
+        + 'lettera scritta %61, il confronto non riesce, in silenzio — e se la regola proteggeva\n'
+        + 'qualcosa, smette di farlo. Usa pathWithoutPrefix() di core/pathZoneResolver.js, oppure\n'
+        + 'dichiara il file in NOT_COMPARED.');
     }
     expect(Object.keys(NOT_COMPARED).filter((f) => !used.has(f))).toEqual([]);
   });

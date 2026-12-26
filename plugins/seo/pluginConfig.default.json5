@@ -36,10 +36,10 @@
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // CANONICAL URL
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // Se true, rimuove l'estensione (.ejs) dall'URL canonical.
-    // Es. /about.ejs → /about
-    // Attivare quando hideExtension è attivo in ital8Config.json5 o si vuole
-    // comunque presentare URL puliti ai motori di ricerca.
+    // Se true, l'URL canonical e la sitemap portano gli indirizzi senza estensione:
+    // /about invece di /about.ejs. Vale solo dove il sito risponde a quegli indirizzi,
+    // cioè con hideExtension attivo in ital8Config.json5; altrove non ha effetto,
+    // perché /about sarebbe un 404.
     "canonicalCleanUrl": true,
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -76,7 +76,8 @@
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // La sitemap viene generata come file fisico in wwwPath (es. /www/sitemap.xml).
     // Auto-scan: scansiona SOLO la directory wwwPath per file .ejs.
-    // Le pagine admin, pluginPages e API sono escluse per default.
+    // Le pagine admin, pluginPages e API sono escluse per default, e così le pagine
+    // che richiedono il login (regole di adminAccessControl).
     "sitemapAutoScan": true,            // Scansiona automaticamente wwwPath
     "sitemapDefaultChangefreq": "monthly",  // Valori: always, hourly, daily, weekly, monthly, yearly, never
     "sitemapDefaultPriority": 0.5,      // Valore da 0.0 a 1.0

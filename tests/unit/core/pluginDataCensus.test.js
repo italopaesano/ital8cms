@@ -93,7 +93,7 @@ const liveConfigs = pluginNames.flatMap((name) => fs.readdirSync(path.join(PLUGI
 // Data written by the plugins under a fixed name.
 const DATA_NAMES = [
   'backups', 'state', 'logs', 'redirectHitCount.json5', 'mailerQueue.json5', 'mailerLog.json5',
-  'mailerFakeOutbox.json5', 'pluginInstallLog.json5', 'themeInstallLog.json5',
+  'mailerFakeOutbox.json5', 'pluginInstallLog.json5', 'themeInstallLog.json5', 'closedSessions.json5',
 ];
 
 const LIVE_NAMES = [...new Set([...liveConfigs, ...DATA_NAMES])];
@@ -201,6 +201,7 @@ const WRITERS = {
   'adminMedia/lib/mediaManager.js': WWW,
   'adminMedia/lib/variantGenerator.js': WWW,
   'adminMedia/main.js': WWW,
+  'adminUsers/lib/closedSessions.js': DATA,
   'adminUsers/main.js': DATA,
   'adminUsers/roleManagement.js': DATA,
   'adminUsers/scripts/init.js': DATA,

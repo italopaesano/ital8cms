@@ -185,7 +185,7 @@ module.exports = {
             effectivePageRules = serviceConfig().read('pageRules').data || {};
           }
 
-          const preview = generatePreview(testUrl, effectiveConfig, effectivePageRules);
+          const preview = generatePreview(testUrl, effectiveConfig, effectivePageRules, myPluginSys.getSharedObject('seo', pluginName));
           ctx.body = { success: true, preview };
         },
       },

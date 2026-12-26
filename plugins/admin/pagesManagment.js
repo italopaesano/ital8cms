@@ -4,36 +4,21 @@
  * Modulo per la gestione delle pagine web (.ejs) nel pannello di amministrazione
  * ============================================================================
  *
- * RISOLUZIONE DINAMICA PATH WWW:
+ * LA CARTELLA DELLE PAGINE:
  * ================================
- * Il path della cartella www viene risolto dinamicamente in base al tema attivo.
+ * È quella che il sito serve davvero: `wwwPath` di ital8Config.json5, la stessa che
+ * index.js passa al server dei file. Fino alla v4.0.4 qui c'era scritto /www, più un
+ * interruttore dei temi (`wwwCustomPath`) che il server non legge: il pannello poteva
+ * mostrare e modificare pagine che nessuno vede.
  *
- * CONFIGURAZIONE (in themes/[nomeDelTema]/themeConfig.json):
- * - wwwCustomPath: 0 = usa /www standard (root progetto)
- *                  1 = usa themes/[nomeDelTema]/www (cartella www nella root del tema)
- *
- * ESEMPIO:
- * {
- *   "wwwCustomPath": 0,  // Usa /www standard
- *   ...
- * }
- *
- * SICUREZZA:
- * - Solo DUE location ammesse:
- *   A) /www (root progetto)
- *   B) themes/[nomeDelTema]/www (www dentro il tema)
- * - Il path è FISSO e NON configurabile (nessuna variabile stringa)
- * - Questo previene path traversal e accessi non autorizzati
- * - L'interfaccia gestisce SOLO file pubblici, MAI file di amministrazione o core
+ * L'interfaccia gestisce SOLO file pubblici, MAI file di amministrazione o core.
  *
  * ============================================================================
  *
  * INDICE FUNZIONI:
  *
  * 0. getWwwPath()
- *    - Risolve dinamicamente il path www in base al tema attivo
- *    - Legge wwwCustomPath dal themeConfig.json del tema
- *    - Fallback sicuro a /www in caso di errore
+ *    - La cartella servita dal sito (wwwPath di ital8Config.json5)
  *
  * 1. getPagesList()
  *    - Ritorna la lista di tutte le pagine .ejs nella cartella www (dinamica)
@@ -123,74 +108,14 @@ const { isInsideRoot } = require('../../core/resolveInsideRoot');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 
-/**
- * Risolve dinamicamente il percorso della cartella www in base alla configurazione del tema attivo
- *
- * LOGICA DI RISOLUZIONE:
- * 1. Legge ital8Config.json5 per ottenere il tema pubblico attivo (activeTheme)
- * 2. Legge themeConfig.json5 del tema attivo
- * 3. Se wwwCustomPath === 1:
- *    - Usa themes/[nomeDelTema]/www (cartella www dentro la root del tema)
- *    - Verifica che la directory esista
- * 4. Se wwwCustomPath === 0 (o non settato):
- *    - Usa /www standard dalla root del progetto
- *
- * SICUREZZA:
- * - Solo DUE possibilità ammesse:
- *   A) wwwCustomPath: 0 → /www standard (root progetto)
- *   B) wwwCustomPath: 1 → themes/[nomeDelTema]/www (www dentro il tema)
- * - Il path è fisso e non configurabile per evitare path traversal e accessi non autorizzati
- * - Qualsiasi errore porta a fallback sicuro su /www standard
- *
- * @returns {string} Path assoluto alla cartella www da utilizzare
- */
+// Read once, like index.js does: a new `wwwPath` is served from the next start, and until
+// then the pages to show are still those of the old one.
+const SERVED_FOLDER = path.join(__dirname, '../..', loadJson5(path.join(__dirname, '../../ital8Config.json5')).wwwPath);
+
+/** @returns {string} Path assoluto della cartella da cui il sito serve le pagine */
 function getWwwPath() {
-    try {
-        // Carica configurazione globale
-        const ital8Config = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
-        const activeTheme = ital8Config.activeTheme;
-
-        // Path del tema attivo
-        const themePath = path.join(__dirname, '../../themes', activeTheme);
-        const themeConfigPath = path.join(themePath, 'themeConfig.json5');
-
-        // Verifica esistenza themeConfig.json
-        if (!fs.existsSync(themeConfigPath)) {
-            console.warn(`[pagesManagment] themeConfig.json5 non trovato per tema ${activeTheme}. Uso path standard /www`);
-            return path.join(__dirname, '../../www');
-        }
-
-        // Carica configurazione tema
-        const themeConfig = loadJson5(themeConfigPath);
-
-        // Se wwwCustomPath è abilitato (1), usa la cartella www dentro il tema
-        if (themeConfig.wwwCustomPath === 1) {
-            // Path fisso: themes/[nomeDelTema]/www
-            const themeWwwPath = path.join(themePath, 'www');
-
-            // Verifica che la directory esista
-            if (fs.existsSync(themeWwwPath)) {
-                console.log(`[pagesManagment] Uso www del tema: ${themeWwwPath}`);
-                return themeWwwPath;
-            } else {
-                console.warn(`[pagesManagment] Directory www non trovata nel tema ${activeTheme}. Uso path standard /www`);
-                return path.join(__dirname, '../../www');
-            }
-        }
-
-        // Default (wwwCustomPath === 0 o non settato): usa /www standard dalla root del progetto
-        return path.join(__dirname, '../../www');
-
-    } catch (error) {
-        console.error(`[pagesManagment] Errore nella risoluzione del path www:`, error);
-        // Fallback sicuro al path standard in caso di errore
-        return path.join(__dirname, '../../www');
-    }
+    return SERVED_FOLDER;
 }
-
-// Percorso alla cartella www (web root) - risolto dinamicamente
-// NOTA: Questo viene chiamato ad ogni accesso per rispettare eventuali cambi di tema
-// Se servono performance, si può cachare e invalidare al cambio tema
 
 /**
  * Funzione helper: scansione ricorsiva di una directory per trovare file .ejs
@@ -237,7 +162,6 @@ function scanDirectory(dirPath, basePath) {
  * @returns {boolean} true se valido, false altrimenti
  */
 function isPathSafe(filePath) {
-    // Ottieni il path www corrente (dinamico in base al tema)
     // ── Controllo CONDIVISO (REVIEW.md → B5) ─────────────────────────────────
     //
     // Prima era `path.normalize(path.join(wwwPath, filePath)).startsWith(wwwPath)`.
@@ -734,6 +658,12 @@ function getFoldersList() {
  * ============================================================================
  */
 
+// <%# PLACEHOLDER attributi %> contenuto <%# /PLACEHOLDER %>, in tre gruppi più quello degli
+// attributi. Uno solo per leggere e per scrivere: se divergono, si legge un blocco e se ne
+// scrive un altro. Gli attributi possono contenere un « % » (« sconto del 20% »).
+const PLACEHOLDER_BLOCK = /(<%#\s*PLACEHOLDER\s+((?:(?!%>)[\s\S])+)%>)([\s\S]*?)(<%#\s*\/PLACEHOLDER\s*%>)/g;
+const PLACEHOLDER_TAG = /<%#\s*\/?PLACEHOLDER\b/;
+
 /**
  * Estrae tutti i blocchi PLACEHOLDER da un contenuto EJS
  * @param {string} content - Contenuto del file EJS
@@ -742,14 +672,9 @@ function getFoldersList() {
 function extractPlaceholders(content) {
     const placeholders = [];
 
-    // Regex per catturare blocchi PLACEHOLDER
-    // Formato: <%# PLACEHOLDER attributi %> contenuto <%# /PLACEHOLDER %>
-    const placeholderRegex = /<%#\s*PLACEHOLDER\s+([^%]+)%>([\s\S]*?)<%#\s*\/PLACEHOLDER\s*%>/g;
-
-    let match;
-    while ((match = placeholderRegex.exec(content)) !== null) {
-        const attributesString = match[1].trim();
-        const defaultContent = match[2];
+    for (const match of content.matchAll(PLACEHOLDER_BLOCK)) {
+        const attributesString = match[2].trim();
+        const defaultContent = match[3];
 
         // Parsa gli attributi
         const attributes = parsePlaceholderAttributes(attributesString);
@@ -804,28 +729,29 @@ function parsePlaceholderAttributes(attributesString) {
 
 /**
  * Sostituisce il contenuto dei blocchi PLACEHOLDER mantenendo i tag
+ *
+ * Un passaggio solo, blocco per blocco, col nome letto come lo legge `extractPlaceholders`.
+ * Prima si cercava ogni nome con una regex: `prezzo` prendeva anche `prezzoScontato`, e
+ * « costa $100 » diventava un pezzo del marcatore, perché in un testo di sostituzione
+ * `$1` ha un significato.
+ *
  * @param {string} content - Contenuto originale del file
  * @param {Object} placeholderValues - Oggetto con name:newContent
  * @returns {string} Contenuto aggiornato
+ * @throws {Error} se un valore contiene un marcatore PLACEHOLDER: chiuderebbe il blocco
+ *   a metà, e il resto della pagina non si potrebbe più modificare
  */
 function replacePlaceholderContent(content, placeholderValues) {
-    let updatedContent = content;
-
-    // Per ogni placeholder, sostituisci solo il contenuto tra i tag
-    for (const [name, newValue] of Object.entries(placeholderValues)) {
-        // Regex per trovare il blocco PLACEHOLDER specifico per name
-        // Usa escaped regex per il nome per evitare problemi con caratteri speciali
-        const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(
-            `(<%#\\s*PLACEHOLDER\\s+[^%]*name:${escapedName}[^%]*%>)[\\s\\S]*?(<%#\\s*\\/PLACEHOLDER\\s*%>)`,
-            'g'
-        );
-
-        // Sostituisci mantenendo i tag di apertura e chiusura
-        updatedContent = updatedContent.replace(regex, `$1\n${newValue}\n$2`);
+    for (const [name, value] of Object.entries(placeholderValues)) {
+        if (PLACEHOLDER_TAG.test(String(value))) {
+            throw Object.assign(new Error(`Il testo di "${name}" contiene un marcatore PLACEHOLDER: non si può salvare.`), { status: 400 });
+        }
     }
 
-    return updatedContent;
+    return content.replace(PLACEHOLDER_BLOCK, (block, open, attributes, _current, close) => {
+        const name = String(parsePlaceholderAttributes(attributes).name);
+        return Object.hasOwn(placeholderValues, name) ? `${open}\n${placeholderValues[name]}\n${close}` : block;
+    });
 }
 
 /**
@@ -860,7 +786,7 @@ function updatePageMetadata(content) {
     const metadataRegex = /(Last modified:\s*)([^\n]+)/;
 
     if (metadataRegex.test(content)) {
-        return content.replace(metadataRegex, `$1${now}`);
+        return content.replace(metadataRegex, (_line, label) => label + now);
     }
 
     // Se non trova il metadata, ritorna il contenuto invariato
@@ -913,19 +839,6 @@ function getThemeInfo() {
 
         const themeConfig = loadJson5(themeConfigPath);
 
-        // Determina path www
-        const wwwCustomPath = themeConfig.wwwCustomPath || 0;
-        let wwwPath;
-        let wwwPathType;
-
-        if (wwwCustomPath === 1) {
-            wwwPath = path.join(themePath, 'www');
-            wwwPathType = 'custom';
-        } else {
-            wwwPath = path.join(__dirname, '../../www');
-            wwwPathType = 'standard';
-        }
-
         // Cerca template disponibili nel tema
         const templatesPath = path.join(themePath, 'templates');
         let templates = [];
@@ -966,13 +879,11 @@ function getThemeInfo() {
                 name: activeTheme,
                 description: themeDescription,
                 config: {
-                    wwwCustomPath: wwwCustomPath,
-                    wwwPathType: wwwPathType,
                     isAdminTheme: themeConfig.isAdminTheme || false
                 },
                 paths: {
                     themePath: themePath,
-                    wwwPath: wwwPath,
+                    wwwPath: getWwwPath(),
                     templatesPath: templatesPath
                 }
             },
@@ -1359,6 +1270,16 @@ function getRoutes() {
                         return;
                     }
 
+                    // Validazione sicurezza
+                    if (!isPathSafe(pagePath)) {
+                        ctx.status = 400;
+                        ctx.body = {
+                            success: false,
+                            error: 'Path non valido o fuori dalla cartella del sito'
+                        };
+                        return;
+                    }
+
                     // Costruisci path completo
                     const wwwPath = getWwwPath();
                     const pageFullPath = path.join(wwwPath, pagePath);
@@ -1506,10 +1427,10 @@ function getRoutes() {
 
                 } catch (error) {
                     console.error('[pagesManagment] Errore POST /pages/createFromTemplate:', error);
-                    ctx.status = 500;
+                    ctx.status = error.status || 500;
                     ctx.body = {
                         success: false,
-                        error: 'Errore durante la creazione della pagina',
+                        error: error.status ? error.message : 'Errore durante la creazione della pagina',
                         details: error.message
                     };
                 }
@@ -1581,10 +1502,10 @@ function getRoutes() {
 
                 } catch (error) {
                     console.error('[pagesManagment] Errore POST /pages/updateWithPlaceholders:', error);
-                    ctx.status = 500;
+                    ctx.status = error.status || 500;
                     ctx.body = {
                         success: false,
-                        error: 'Errore durante l\'aggiornamento della pagina',
+                        error: error.status ? error.message : 'Errore durante l\'aggiornamento della pagina',
                         details: error.message
                     };
                 }
@@ -1607,5 +1528,8 @@ module.exports = {
     // Esportata per il presidio: è la guardia che decide se un percorso può
     // essere scritto dentro /www, e una guardia va verificabile da sola
     // (REVIEW.md → B5, più la regressione dello slash iniziale della v3.51.0).
-    isPathSafe
+    isPathSafe,
+    // Lo stesso per chi legge e chi riscrive i segnaposto di una pagina.
+    extractPlaceholders,
+    replacePlaceholderContent
 };

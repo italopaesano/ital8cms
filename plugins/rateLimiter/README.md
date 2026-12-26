@@ -63,7 +63,7 @@ if (loginOk) {
 | Metodo | Descrizione |
 |--------|-------------|
 | `keyFromCtx(ctx)` | Restituisce l'identificatore del client (IP) dal contesto |
-| `checkCtx(ctx, ruleName)` | Verdetto senza registrare nulla: `{ blocked, tier, retryAfterSeconds }` |
+| `checkCtx(ctx, ruleName)` | Verdetto: `{ blocked, tier, retryAfterSeconds }`. Se lascia passare, il tentativo resta **aperto** finché non se ne registra l'esito o la risposta finisce, e intanto vale come un errore: così il limite tiene anche contro tentativi mandati tutti insieme. Chi arriva quando i tentativi aperti sono già troppi riceve `tier: 'none'` e `retryAfterSeconds: 1` |
 | `recordFailureCtx(ctx, ruleName)` | Registra un fallimento, applica l'escalation, ritorna il verdetto |
 | `recordSuccessCtx(ctx, ruleName)` | Azzera ogni stato per quella chiave |
 | `guardCtx(ctx, ruleName)` | "Tutto-in-uno": se bloccato scrive `429` + `Retry-After` e ritorna `true` |
@@ -93,7 +93,8 @@ if (loginOk) {
 | Campo | Default | Descrizione |
 |-------|---------|-------------|
 | `enabled` | `true` | Interruttore globale del plugin |
-| `trustProxy` | `false` | Legge l'IP da `X-Forwarded-For` (solo dietro reverse proxy fidato) |
+| `trustProxy` | `false` | Legge l'IP da `X-Forwarded-For`. Da accendere **se e solo se** davanti c'è un proxy tuo che lo scrive: vedi [`docs/https.it.md`](../../docs/https.it.md) → *Dopo aver messo il proxy* |
+| `trustedProxyCount` | `1` | Quanti proxy tuoi ci sono in fila: il visitatore si conta da destra |
 | `defaults.findWindowSeconds` | `900` | Finestra per accumulare i fallimenti |
 | `defaults.maxFailures` | `5` | Fallimenti nella finestra → short block |
 | `defaults.shortBlockSeconds` | `300` | Durata short block (5 min) |

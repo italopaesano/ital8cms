@@ -209,6 +209,29 @@ if (!ital8Conf.enableAdmin) {
   console.log('[cliBridge]   (oppure: ital8cms-cli admin start, se installato globalmente)');
 }
 
+// ── Requests being worked on ── first of all the middlewares, so none escapes it.
+// gracefulShutdown() waits for them before closing the plugins: they may still write. An
+// answer that is only being SENT does not count, however long a download takes: its page
+// has already done all it had to do.
+let requestsInProgress = 0;
+let whenRequestsEnd = null; // set by gracefulShutdown()
+let shuttingDown = false;
+app.use(async (ctx, next) => {
+  // The servers are closed, but an open connection can still ask for something else.
+  if (shuttingDown) {
+    ctx.status = 503;
+    ctx.set('Connection', 'close');
+    return;
+  }
+  requestsInProgress += 1;
+  try {
+    await next();
+  } finally {
+    requestsInProgress -= 1;
+    if (requestsInProgress === 0 && whenRequestsEnd) whenRequestsEnd();
+  }
+});
+
 const priorityMiddlewares = require('./core/priorityMiddlewares/priorityMiddlewares.js')(app, ital8Conf, { projectRoot: __dirname });
 const router = priorityMiddlewares.router;
 const maintenanceGate = priorityMiddlewares.maintenanceGate;
@@ -817,16 +840,24 @@ async function startApp() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // GRACEFUL SHUTDOWN
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// Chiude ordinatamente i server HTTP/HTTPS quando il processo riceve SIGINT o SIGTERM.
-// Se la chiusura non avviene entro shutdownTimeout (configurabile in ital8Config.json5),
-// il processo viene terminato forzatamente con process.exit(1).
+// Che cosa succede a SIGINT, SIGTERM, dopo un errore fatale e in un riavvio del CLI:
 //
-// TODO: In futuro valutare l'aggiunta di una fase di cleanup dei plugin
-//       (flush dati, chiusura connessioni DB, ecc.) prima della chiusura dei server.
+//   1. i server smettono di accettare connessioni;
+//   2. finiscono le richieste IN LAVORAZIONE, che possono ancora scrivere;
+//   3. i plugin si chiudono e salvano: l'ordine e la ragione sono in
+//      core/pluginSys.js → shutdownPlugins();
+//   4. ciò che si sta solo SPEDENDO ha il tempo che resta, poi il processo esce.
+//
+// Fino alla v4.0.4 i plugin aspettavano anche il punto 4: uno scaricamento lento faceva
+// scadere il tempo e il processo usciva senza salvare niente — visite, blocchi del rate
+// limiter, contatori dei redirect. Ora il salvataggio non dipende da chi scarica, e basta
+// anche a chi ha poca pazienza (pm2 uccide dopo 1,6 secondi).
+//
+// `shutdownTimeout` (ital8Config.json5) è UN numero solo per tutto (decisione del
+// maintainer): metà al più per il punto 2, il resto per ciò che segue.
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 const shutdownTimeout = ital8Conf.shutdownTimeout || 10000;
-let shuttingDown = false;
 const { selfRespawn } = require('./core/cliBridge/respawn');
 
 function gracefulShutdown(signal, opts = {}) {
@@ -848,62 +879,9 @@ function gracefulShutdown(signal, opts = {}) {
     console.warn('[cliBridge] errore in stop:', err && err.message ? err.message : err);
   });
 
-  /**
-   * Chiude i plugin e POI esce.
-   *
-   * ⚠ PERCHÉ I PLUGIN SI CHIUDONO DOPO I SERVER, e non prima. Chiudendo prima i
-   * server si smette di accettare richieste nuove, quindi nessuno può cominciare
-   * una scrittura mentre i plugin salvano; `server.close()` attende da sé le
-   * richieste già in corso, che possono ancora scrivere. Invertire l'ordine
-   * lascerebbe i plugin chiusi mentre il sito risponde ancora.
-   *
-   * ⚠ VALE ANCHE PER IL RESPAWN (decisione del maintainer): l'istanza nuova parte
-   * subito dopo, e senza questa attesa troverebbe file scritti a metà.
-   *
-   * Fail-soft: un errore qui non deve impedire l'uscita. Il processo deve
-   * spegnersi comunque — un servizio che non risponde al segnale viene ucciso dal
-   * supervisore, cioè proprio l'interruzione brutale che tutto questo evita.
-   *
-   * @param {number} exitCode
-   */
-  const closePluginsThenFinalize = (exitCode) => {
-    if (!pluginSysRef || typeof pluginSysRef.shutdownPlugins !== 'function') {
-      // Errore fatale prima che il sistema plugin esista: non c'è nulla da chiudere.
-      clearTimeout(forceExit);
-      finalize(exitCode);
-      return;
-    }
-    pluginSysRef.shutdownPlugins({ timeoutMs: shutdownTimeout, reason: signal })
-      .then((esito) => {
-        if (esito.closed.length > 0) {
-          console.log(`[Shutdown] Plugin chiusi: ${esito.closed.join(', ')}`);
-        }
-        if (esito.failed.length > 0) {
-          console.warn(`[Shutdown] Plugin con errori in chiusura: ${esito.failed.map((f) => f.plugin).join(', ')}`);
-        }
-      })
-      .catch((err) => {
-        console.warn('[Shutdown] Errore nella chiusura dei plugin:', err && err.message ? err.message : err);
-      })
-      .finally(() => {
-        // ⚠ SOLO ORA si disarma la rete di sicurezza. La prima stesura la
-        // cancellava PRIMA di chiamare questa funzione, e il commento dichiarava
-        // che restava « la rete di ultima istanza »: non era vero. Misurato — con
-        // i plugin appesi e l'event loop vuoto, il processo usciva in 0,03 s con
-        // codice 0 senza mai eseguire `finalize()`: exit 0 su un crash, e nessun
-        // respawn dove era richiesto.
-        clearTimeout(forceExit);
-        finalize(exitCode);
-      });
-  };
-
-  // ⚠ Una volta sola. Il `forceExit` resta armato durante l'attesa dei plugin, e
-  // se scatta chiama `finalize(1)` mentre la chiusura è ancora in corso: quando
-  // poi i plugin finiscono, il `finally` chiamerebbe `finalize` una seconda volta.
-  // Con `process.exit()` vince la prima, ma nel RESPAWN un secondo `selfRespawn()`
-  // avvierebbe due processi.
+  // ⚠ Una volta sola: con `process.exit()` vince la prima, ma nel RESPAWN un secondo
+  // `selfRespawn()` avvierebbe due processi.
   let finalized = false;
-
   const finalize = (exitCode) => {
     if (finalized) return;
     finalized = true;
@@ -914,39 +892,53 @@ function gracefulShutdown(signal, opts = {}) {
     process.exit(exitCode);
   };
 
-  // ⚠ Il forceExit è la rete di ultima istanza e resta ARMATO per tutta la
-  // chiusura — server E plugin — perché `shutdownTimeout` è UN numero solo
-  // (decisione del maintainer): a disarmarlo è `closePluginsThenFinalize` quando
-  // ha finito, non i callback dei server. Chiama `finalize` diretto, non
-  // `closePluginsThenFinalize`: se siamo qui qualcosa non si è chiuso, e
-  // aggiungere un'altra attesa sarebbe il contrario di una chiusura forzata.
-  const forceExit = setTimeout(() => {
-    console.log('[Shutdown] Timeout raggiunto (' + shutdownTimeout + 'ms), chiusura forzata');
-    finalize(1);
-  }, shutdownTimeout);
-  forceExit.unref();
+  const deadline = Date.now() + shutdownTimeout;
+  /** Waits for `promise`, but not beyond `ms`. @returns {Promise<boolean>} did it make it? */
+  const within = (promise, ms) => new Promise((resolve) => {
+    // Never unref'd: with nothing else alive Node would leave by itself, with code 0 and
+    // without calling finalize().
+    const timer = setTimeout(() => resolve(false), Math.max(0, ms));
+    promise.then(() => { clearTimeout(timer); resolve(true); });
+  });
 
-  let closed = 0;
-  const total = servers.length;
+  const requestsEnd = new Promise((resolve) => {
+    whenRequestsEnd = resolve;
+    if (requestsInProgress === 0) resolve();
+  });
+  const serversClosed = Promise.all(servers.map((server) => new Promise((resolve) => { server.close(resolve); })));
 
-  if (total === 0) {
-    console.log('[Shutdown] Nessun server attivo, chiudo i plugin');
-    // Il forceExit NON si cancella qui: resta armato a coprire l'attesa dei
-    // plugin, e lo disarma `closePluginsThenFinalize` quando ha finito.
-    closePluginsThenFinalize(normalExitCode);
-    return;
-  }
+  (async () => {
+    if (!(await within(requestsEnd, shutdownTimeout / 2))) {
+      console.warn(`[Shutdown] ${requestsInProgress} richieste ancora in lavorazione: chiudo i plugin lo stesso`);
+    }
 
-  for (const server of servers) {
-    server.close(() => {
-      closed++;
-      if (closed >= total) {
-        console.log('[Shutdown] Tutti i server chiusi correttamente');
-        // Come sopra: il forceExit copre anche la chiusura dei plugin.
-        closePluginsThenFinalize(normalExitCode);
+    // Fail-soft: un errore qui non deve impedire l'uscita. pluginSysRef manca se l'errore
+    // fatale è arrivato prima che il sistema plugin esistesse.
+    if (pluginSysRef && typeof pluginSysRef.shutdownPlugins === 'function') {
+      try {
+        const esito = await pluginSysRef.shutdownPlugins({ timeoutMs: Math.max(1000, deadline - Date.now()), reason: signal });
+        if (esito.closed.length > 0) console.log(`[Shutdown] Plugin chiusi: ${esito.closed.join(', ')}`);
+        if (esito.failed.length > 0) {
+          console.warn(`[Shutdown] Plugin con errori in chiusura: ${esito.failed.map((f) => f.plugin).join(', ')}`);
+        }
+      } catch (err) {
+        console.warn('[Shutdown] Errore nella chiusura dei plugin:', err && err.message ? err.message : err);
       }
-    });
-  }
+    }
+
+    // Connections with nothing to send or receive would only make us wait for their timeout.
+    const closeIdle = setInterval(() => { for (const server of servers) server.closeIdleConnections?.(); }, 100);
+    const all = await within(serversClosed, deadline - Date.now());
+    clearInterval(closeIdle);
+    console.log(all ? '[Shutdown] Tutti i server chiusi correttamente' : '[Shutdown] Tempo scaduto: interrompo le risposte ancora in corso');
+    finalize(normalExitCode);
+  })();
+
+  // Rete di ultima istanza: qui non si arriva se ciò che precede rispetta i suoi limiti.
+  setTimeout(() => {
+    console.log(`[Shutdown] Timeout superato (${shutdownTimeout}ms), chiusura forzata`);
+    finalize(1);
+  }, shutdownTimeout + 3000).unref();
 }
 
 process.on('SIGINT',  () => gracefulShutdown('SIGINT'));

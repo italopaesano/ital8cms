@@ -1,6 +1,6 @@
 // This file follows the JSON5 standard - comments and trailing commas are supported
 {
-  "schemaVersion": 3,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
+  "schemaVersion": 4,  // Versione della STRUTTURA del file (incrementare quando cambiano le chiavi). Vedi docs/decisions/config-lifecycle.it.md
   "active": 1,
   "weight": 5,
   "dependency": {},
@@ -21,11 +21,21 @@
     "enabled": true,
 
     // ── Identificazione del client ──
-    // Se true, l'IP del client viene letto dall'header X-Forwarded-For (primo valore).
-    // Abilitalo SOLO se ital8cms è dietro un reverse proxy fidato (es. nginx),
-    // altrimenti un client può falsificare l'header e aggirare il rate limit.
-    // Se false (default) si usa l'IP della socket (ctx.ip).
+    // Accendilo SE E SOLO SE ital8cms è dietro un reverse proxy tuo (es. nginx) che
+    // scrive X-Forwarded-For, e non è raggiungibile in altro modo.
+    //   • proxy davanti e trustProxy spento: tutti i visitatori hanno l'indirizzo del
+    //     proxy, e chi sbaglia la password più volte ferma il login a tutti per
+    //     qualche minuto. Il CMS se ne accorge e lo scrive nel log e nel pannello;
+    //   • nessun proxy e trustProxy acceso: chiunque scrive l'header che vuole e
+    //     prova password senza limiti.
+    // Vedi docs/https.it.md → « Dopo aver messo il proxy ».
     "trustProxy": false,
+
+    // Quanti proxy tuoi ci sono davanti. Ognuno AGGIUNGE in fondo a X-Forwarded-For
+    // l'indirizzo da cui ha ricevuto: il visitatore si conta da destra, perché ciò che
+    // sta più a sinistra può averlo scritto lui. Il numero dev'essere ESATTO: uno di
+    // troppo fa credere a un valore inventato. Stessa chiave di sentinel.
+    "trustedProxyCount": 1,
 
     // ── Policy di default ──
     // Applicata ad ogni regola elencata in protectedRoutes.json5.
@@ -91,6 +101,8 @@
 
       // Se true, un IP con un LONG block attivo (su qualsiasi regola) viene negato
       // su TUTTE le pagine fall-through: è il "ban" prolungato dell'IP.
+      // Non vale mai per un indirizzo locale o privato non spiegato da un proxy
+      // fidato: può essere quello di tutti, e si chiuderebbe il sito a chiunque.
       "globalLongBlock": true,
 
       // Status HTTP per il diniego (403 = Forbidden, 429 = Too Many Requests).

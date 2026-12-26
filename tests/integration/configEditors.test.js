@@ -114,14 +114,14 @@ test('turning a plugin off, or changing its configuration, keeps the comments of
   expect((await client.post('/api/admin/plugins/mailer/toggle', { active: 0 })).status).toBe(200);
   expect([loadJson5(live('mailer/pluginConfig.json5')).active, comments()]).toEqual([0, before]);
 
-  const { weight, ...config } = JSON5.parse(read('mailer/pluginConfig.json5'));
+  // What is not sent stays as it is: `weight` used to become 0, and `active` too.
+  const { weight, nodeModuleDependency, ...config } = JSON5.parse(read('mailer/pluginConfig.json5'));
+  expect([weight, Object.keys(nodeModuleDependency)]).toEqual([expect.any(Number), expect.arrayContaining(['nodemailer'])]);
   config.active = 1;
   config.custom.log.maxEntries = 12;
   config.aggiunta = { nuova: true };
-  delete config.nodeModuleDependency;
   expect((await client.post('/api/admin/plugins/mailer/config', { config })).status).toBe(200);
-  expect(loadJson5(live('mailer/pluginConfig.json5'))).toEqual({ ...config, weight: 0, nodeModuleDependency: {} });
-  expect(weight).toBeDefined();
+  expect(loadJson5(live('mailer/pluginConfig.json5'))).toEqual({ ...config, weight, nodeModuleDependency });
   expect(comments()).toEqual(before);
   expect(fs.readdirSync(live('mailer')).filter((f) => f.endsWith('.edit'))).toEqual([]);
 });

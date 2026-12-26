@@ -84,7 +84,7 @@ describe('ogni API che prende un clientId lo normalizza', () => {
   });
 
   test.each([
-    'check', 'recordFailure', 'recordSuccess',
+    'check', 'recordFailure', 'recordSuccess', 'holdAttempt',
     'release', 'releaseAllForClient', 'forceBlock', 'checkClientLongBlock',
   ])('engine.%s( riceve una chiave normalizzata', (metodo) => {
     const chiamate = src.match(new RegExp(`engine\\.${metodo}\\([^)]*\\)`, 'g')) || [];

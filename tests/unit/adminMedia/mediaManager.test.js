@@ -319,6 +319,21 @@ describe('renameItem()', () => {
     // sanitized: my_new_photo.jpg
     expect(fs.existsSync(path.join(root, 'my_new_photo.jpg'))).toBe(true);
   });
+
+  // « 照片.jpg » became « .jpg »: a hidden file, which no page of the panel lists any more.
+  // So the rule is on the outcome: whatever name is asked for, the item is still listed,
+  // either under the new name or, if that is refused, under the old one.
+  test.each(['照片', 'Фото', 'é', '!!!', '...', ' ', '.', '..', '-', '_', '.nascosto', '..x', 'a..b', '\u202e', 'x\u0000y', '%2e%2e', 'CON'])(
+    'whatever the name (%j), nothing disappears from the panel', (name) => {
+      touch(path.join(root, 'old.jpg'));
+      fs.mkdirSync(path.join(root, 'old-dir'));
+      const file = renameItem(root, 'old.jpg', `${name}.jpg`);
+      const folder = renameItem(root, 'old-dir', name);
+      const listed = listDirectory(root, '').data.entries;
+      expect(listed.map((e) => e.type)).toEqual(['folder', 'file']);
+      expect(listed.map((e) => e.name.startsWith('old'))).toEqual([!folder.success, !file.success]);
+      for (const refused of [file, folder].filter((r) => !r.success)) expect(refused.error).toEqual(expect.any(String));
+    });
 });
 
 // ══ moveFile() ════════════════════════════════════════════════════════════════

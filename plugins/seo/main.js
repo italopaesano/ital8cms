@@ -10,13 +10,13 @@
  * - Ogni funzionalità disattivabile individualmente (enableMetaTags, enableOpenGraph, ecc.)
  * - Regole SEO per pagina con pattern matching (exact, wildcard, regex)
  * - Supporto multilingua senza dipendenza da simpleI18n (Strada B3)
- * - Sitemap auto-scan (solo wwwPath) + pagine extra manuali
+ * - Sitemap auto-scan (solo wwwPath, solo pagine pubbliche) + pagine extra manuali
  * - Diff prima di sovrascrivere file generati
  * - Endpoint API per rigenerazione on-demand
  * - Debug mode: rilegge seoPages.json5 ad ogni richiesta
  * - Pagine admin: inietta automaticamente robots noindex, nofollow
  *
- * DIPENDENZE: Nessuna (zero plugin dependency)
+ * DIPENDENZE: Nessuna. adminAccessControl, se c'è, dice quali pagine sono pubbliche (sitemap)
  * WEIGHT: 5 (dopo simpleI18n -10, prima di bootstrapNavbar 10)
  */
 
@@ -25,7 +25,7 @@ const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
 const createConfigStore = require('../../core/configStore');
 const { validateGlobalSettings, validatePageRules } = require('./lib/seoConfigValidator');
-const { resolvePathZones, pathWithoutPrefix } = require('../../core/pathZoneResolver');
+const { resolvePathZones, zoneForPath, pageNames, pathWithoutPrefix } = require('../../core/pathZoneResolver');
 const PatternMatcher = require('../../core/patternMatcher');
 const { generateMetaTags } = require('./lib/metaTagGenerator');
 const { generateStructuredData } = require('./lib/structuredData');
@@ -41,6 +41,7 @@ module.exports = {
   pluginSys: null,
   pathPluginFolder: null,
   ital8Conf: null,
+  pathZones: null,
   wwwAbsolutePath: null,
 
   /**
@@ -61,6 +62,7 @@ module.exports = {
     // Carica configurazione globale ital8cms (per indexFiles, hideExtension, wwwPath, debugMode)
     const ital8ConfPath = path.join(pathPluginFolder, '..', '..', 'ital8Config.json5');
     this.ital8Conf = loadJson5(ital8ConfPath);
+    this.pathZones = resolvePathZones(this.ital8Conf);
 
     // Calcola path assoluto della directory wwwPath
     this.wwwAbsolutePath = path.join(pathPluginFolder, '..', '..', this.ital8Conf.wwwPath);
@@ -100,10 +102,11 @@ module.exports = {
 
       // ── CONTESTO PUBBLICO → regole SEO complete ──
       // Trova la regola matchante per la pagina corrente
-      const pageRule = this._findPageRule(pathWithoutPrefix(ctx.path, this.ital8Conf?.globalPrefix));
+      const page = pathWithoutPrefix(ctx.path, this.ital8Conf.globalPrefix);
+      const pageRule = this._findPageRule(page);
 
       // Genera meta tags (description, keywords, robots, OG, Twitter, canonical)
-      const metaHtml = generateMetaTags(pageRule, passData, this.config);
+      const metaHtml = generateMetaTags(pageRule, passData, this._configForPage(page));
       if (metaHtml) tags.push(metaHtml);
 
       // Genera structured data (JSON-LD)
@@ -158,7 +161,9 @@ module.exports = {
       getConfig: () => ({ ...this.config }),
       getSeoPages: () => ({ ...this.seoPages }),
       regenerate: () => this._generateFiles(),
-      findPageRule: (urlPath) => this._findPageRule(urlPath),
+      // Both take a logical path and, for a preview, settings not saved yet.
+      findPageRule: (page, rules) => this._findPageRule(page, rules),
+      configForPage: (page, config) => this._configForPage(page, config),
       // Lettura e salvataggio delle configurazioni, per adminSeo (core/configStore.js)
       configStore: this.configStore,
     };
@@ -206,13 +211,35 @@ module.exports = {
   },
 
   /**
-   * Trova la regola SEO matchante per un URL, usando PatternMatcher.
-   * @param {string} urlPath - Path URL (es. "/about.ejs")
+   * Trova la regola SEO di una pagina, qualunque dei suoi nomi porti la regola: `/blog/` è
+   * anche `/blog/index.ejs`, `/about` è anche `/about.ejs` dove l'estensione è nascosta, e
+   * `/perché.ejs` può essere scritta `/perch%C3%A9.ejs`, copiata dal browser.
+   * @param {string} page - path logico, come lo legge pathWithoutPrefix
+   * @param {object} [rules] - default: quelle in vigore
    * @returns {object|null} - Regola matchata o null
    */
-  _findPageRule(urlPath) {
-    if (!this.seoPages || Object.keys(this.seoPages).length === 0) return null;
-    return matcher.findMatchingRule(urlPath, this.seoPages);
+  _findPageRule(page, rules = this.seoPages) {
+    const names = pageNames(page, zoneForPath(page, this.pathZones.zones)).flatMap((file) => file.names);
+    return matcher.findMatchingRule(names, rules || {});
+  },
+
+  /**
+   * Le impostazioni che valgono per una pagina. `canonicalCleanUrl` vale solo dove il sito
+   * nasconde davvero l'estensione (ital8Config.json5 → hideExtension): altrove `/about` è
+   * un 404, ed era l'indirizzo dato a motori di ricerca e social con le impostazioni di
+   * partenza.
+   */
+  _configForPage(page, config = this.config) {
+    const zone = zoneForPath(page, this.pathZones.zones);
+    return { ...config, canonicalCleanUrl: config.canonicalCleanUrl === true && zone?.ext === '.ejs' };
+  },
+
+  /**
+   * Can a visitor who has not logged in read this page? The answer is the one he would get.
+   */
+  _isPublic(page) {
+    const rules = this.pluginSys.getSharedObject('adminAccessControl', 'seo');
+    return !rules || rules.checkAccess(page, null).allowed;
   },
 
   /**
@@ -258,10 +285,11 @@ module.exports = {
       const indexFiles = this.ital8Conf?.indexFiles?.wwwPath || ['index.ejs'];
       const sitemapXml = generateSitemapXml({
         wwwAbsolutePath: this.wwwAbsolutePath,
-        config: this.config,
-        seoPages: this.seoPages || {},
+        config: this._configForPage('/'),
         indexFiles: indexFiles,
         globalPrefix: this.ital8Conf?.globalPrefix || '',
+        findPageRule: (page) => this._findPageRule(page),
+        isPublic: (page) => this._isPublic(page),
       });
       const sitemapPath = path.join(this.wwwAbsolutePath, 'sitemap.xml');
       report.sitemap = writeSitemapIfChanged(sitemapPath, sitemapXml);
@@ -277,7 +305,7 @@ module.exports = {
       // zoneMap + globalPrefix: i percorsi di robots.txt sono URL emessi verso
       // l'esterno, quindi vanno nello spazio dei path SERVITI (vedi toServedPaths).
       const robotsTxt = generateRobotsTxt(this.config, {
-        zoneMap: this.ital8Conf ? resolvePathZones(this.ital8Conf) : null,
+        zoneMap: this.pathZones,
         globalPrefix: (this.ital8Conf && this.ital8Conf.globalPrefix) || '',
       });
       const robotsPath = path.join(this.wwwAbsolutePath, 'robots.txt');

@@ -1,4 +1,4 @@
-<!-- TEMPLATE PER LA CANCELLAZIONE UTENTE  -->
+<!-- PAGINA CHE CHIEDE CONFERMA E ELIMINA UN UTENTE (POST /api/adminUsers/deleteUser) -->
 <!-- NOTA: Usa getThemePartPath() con passData (che contiene isAdminContext: true) -->
 <!--       per caricare automaticamente i partial del tema admin -->
 <%- include( passData.themeSys.getThemePartPath( 'head.ejs', passData ) ) %>
@@ -9,16 +9,84 @@
     const adminPrefix = '<%= passData.adminPrefix %>';
 </script>
 
-<div class="container mt-5">
-    <div class="card">
-        <div class="card-header bg-warning text-dark">
-            <h2>Eliminazione Utente</h2>
+<div class="container mt-4">
+    <div class="card border-danger">
+        <div class="card-header bg-danger text-white">
+            <h2 class="h4 mb-0">Elimina utente</h2>
         </div>
-        <div class="card-body text-center">
-            <p class="text-muted">Questa funzionalità non è ancora disponibile.</p>
-            <a href="/<%= passData.adminPrefix %>/usersManagment/index.ejs" class="btn btn-primary">Torna alla lista utenti</a>
+        <div class="card-body">
+            <div id="account" class="d-none">
+                <p>Stai per eliminare questo account:</p>
+                <dl>
+                    <dt>Username</dt><dd id="username"></dd>
+                    <dt>Email</dt><dd id="email"></dd>
+                    <dt>Ruoli</dt><dd id="roles"></dd>
+                </dl>
+                <p class="text-danger">Non si può annullare. Chi lo sta usando viene scollegato subito.</p>
+            </div>
+            <div id="errorMessage" class="alert alert-danger d-none"></div>
+        </div>
+        <div class="card-footer">
+            <button type="button" id="confirmDelete" class="btn btn-danger d-none">Elimina definitivamente</button>
+            <a href="/<%= passData.adminPrefix %>/usersManagment/index.ejs" class="btn btn-secondary">Torna alla lista utenti</a>
         </div>
     </div>
 </div>
+
+<script>
+    // The API gives its texts already escaped for HTML. Read back once, here: whoever shows
+    // them escapes them again, and a form must hold « l'area », not « l&#39;area ».
+    const plain = (html) => Object.assign(document.createElement('textarea'), { innerHTML: html }).value;
+
+    const username = new URLSearchParams(window.location.search).get('username') || '';
+    const show = (id) => document.getElementById(id).classList.remove('d-none');
+
+    function showError(text) {
+        document.getElementById('errorMessage').textContent = text;
+        show('errorMessage');
+    }
+
+    async function readApi(path) {
+        const response = await fetch(`/${apiPrefix}/adminUsers/${path}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(response.status === 404 ? `L'utente "${username}" non esiste.` : data.error);
+        return data;
+    }
+
+    async function loadAccount() {
+        try {
+            const user = await readApi(`userInfo?username=${encodeURIComponent(username)}`);
+            const { roles } = await readApi('roleList');
+            document.getElementById('username').textContent = username;
+            document.getElementById('email').textContent = plain(user.email || '');
+            document.getElementById('roles').textContent = user.roleIds
+                .map((id) => (roles[id] ? plain(roles[id].name) : `ID ${id}`)).join(', ') || 'Nessuno';
+            show('account');
+            show('confirmDelete');
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
+    document.getElementById('confirmDelete').addEventListener('click', async ({ currentTarget }) => {
+        currentTarget.disabled = true;
+        try {
+            const response = await fetch(`/${apiPrefix}/adminUsers/deleteUser`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            });
+            const result = await response.json();
+            if (!result.success) throw new Error(result.error);
+            alert(result.success);
+            window.location.href = `/${adminPrefix}/usersManagment/index.ejs`;
+        } catch (error) {
+            showError(error.message);
+            currentTarget.disabled = false;
+        }
+    });
+
+    document.addEventListener('DOMContentLoaded', loadAccount);
+</script>
 
 <%- include( passData.themeSys.getThemePartPath( 'footer.ejs', passData ) ) %>

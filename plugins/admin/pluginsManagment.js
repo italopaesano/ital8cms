@@ -27,13 +27,14 @@
  *
  * togglePlugin(pluginName, active)
  *   - Attiva (active=1) o disattiva (active=0) un plugin
+ *   - Rifiuta di spegnere un plugin di cui il CMS o altri plugin hanno bisogno
  *   - Modifica il campo "active" in pluginConfig.json
  *   - Atomic write: usa file temporaneo .tmp per sicurezza
  *   - Return: {success: boolean, message/error: string}
  *
  * updatePluginConfig(pluginName, newConfig)
  *   - Aggiorna l'intera configurazione di un plugin
- *   - Validazione: imposta valori default per campi essenziali
+ *   - Validazione: i campi essenziali che mancano restano come sono
  *   - Campi essenziali: active, isInstalled, weight, dependency, nodeModuleDependency
  *   - Atomic write: usa file temporaneo .tmp per sicurezza
  *   - Return: {success: boolean, message/error: string}
@@ -76,6 +77,7 @@ const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
 const setJson5Key = require('../../core/setJson5Key');
 const removeJson5Key = require('../../core/removeJson5Key');
+const { whoElseNeedsIt } = require('../../core/removePlugin');
 
 // Percorso alla cartella plugins
 const PLUGINS_PATH = path.join(__dirname, '../../plugins');
@@ -203,6 +205,23 @@ function getPluginDetails(pluginName) {
 }
 
 /**
+ * Why a plugin cannot be switched off: the same check of `npm run cli -- uninstall`. One
+ * click used to be enough to have a site that did not start any more, and no panel left to
+ * go back from.
+ * @returns {string[]} empty = it can
+ */
+function whatSwitchingOffWouldBreak(pluginName) {
+    const { essential, others } = whoElseNeedsIt(path.join(PLUGINS_PATH, '..'), pluginName);
+    return [...essential, ...others];
+}
+
+const refusal = (pluginName, obstacles) => ({
+    success: false,
+    status: 409,
+    error: `Il plugin ${pluginName} non si può disattivare: ${obstacles.join('; ')}. Niente è stato modificato.`
+});
+
+/**
  * Attiva o disattiva un plugin
  * @param {string} pluginName - Nome del plugin
  * @param {number} active - 0 = disattivo, 1 = attivo
@@ -218,6 +237,9 @@ async function togglePlugin(pluginName, active) {
                 error: `Plugin ${pluginName} non trovato o senza configurazione`
             };
         }
+
+        const obstacles = active === 1 ? [] : whatSwitchingOffWouldBreak(pluginName);
+        if (obstacles.length > 0) return refusal(pluginName, obstacles);
 
         // Una chiave sola: il resto del file, commenti compresi, resta com'è
         await setJson5Key(configPath, 'active', active, { afterKey: 'schemaVersion' });
@@ -272,24 +294,23 @@ async function updatePluginConfig(pluginName, newConfig) {
             };
         }
 
-        // Validazione base (mantieni campi essenziali)
-        if (typeof newConfig.active === 'undefined') {
-            newConfig.active = 0;
+        // Un campo di servizio che manca resta com'è: `active` valeva 0, cioè chi lo
+        // dimenticava spegneva il plugin senza saperlo.
+        const current = loadJson5(configPath);
+        const wanted = { ...newConfig };
+        for (const [key, fallback] of Object.entries({ active: 0, isInstalled: 0, weight: 0, dependency: {}, nodeModuleDependency: {} })) {
+            if (wanted[key] === undefined || wanted[key] === null) wanted[key] = current[key] ?? fallback;
         }
-        if (typeof newConfig.isInstalled === 'undefined') {
-            newConfig.isInstalled = 0;
-        }
-        if (typeof newConfig.weight === 'undefined') {
-            newConfig.weight = 0;
-        }
-        if (!newConfig.dependency) {
-            newConfig.dependency = {};
-        }
-        if (!newConfig.nodeModuleDependency) {
-            newConfig.nodeModuleDependency = {};
+        if (![0, 1].includes(wanted.active)) {
+            return { success: false, status: 400, error: `"active" può valere 0 o 1, non ${JSON.stringify(wanted.active)}.` };
         }
 
-        await replaceKeyByKey(configPath, newConfig);
+        if (current.active === 1 && wanted.active !== 1) {
+            const obstacles = whatSwitchingOffWouldBreak(pluginName);
+            if (obstacles.length > 0) return refusal(pluginName, obstacles);
+        }
+
+        await replaceKeyByKey(configPath, wanted);
 
         return {
             success: true,
@@ -381,23 +402,20 @@ function getRoutes(router, pluginSys, pathPluginFolder) {
                 const pluginName = ctx.params.name;
                 const { active } = ctx.request.body;
 
-                if (typeof active === 'undefined') {
+                if (![0, 1].includes(active)) {
                     ctx.status = 400;
                     ctx.body = {
                         success: false,
-                        error: 'Parametro "active" mancante (0 o 1).'
+                        error: 'Parametro "active" mancante o non valido (0 o 1).'
                     };
                     return;
                 }
 
                 const result = await togglePlugin(pluginName, active);
 
-                if (result.success) {
-                    ctx.body = result;
-                } else {
-                    ctx.status = 500;
-                    ctx.body = result;
-                }
+                const { status = 500, ...answer } = result;
+                if (!result.success) ctx.status = status;
+                ctx.body = answer;
             } catch (error) {
                 ctx.status = 500;
                 ctx.body = {
@@ -429,12 +447,9 @@ function getRoutes(router, pluginSys, pathPluginFolder) {
 
                 const result = await updatePluginConfig(pluginName, config);
 
-                if (result.success) {
-                    ctx.body = result;
-                } else {
-                    ctx.status = 500;
-                    ctx.body = result;
-                }
+                const { status = 500, ...answer } = result;
+                if (!result.success) ctx.status = status;
+                ctx.body = answer;
             } catch (error) {
                 ctx.status = 500;
                 ctx.body = {

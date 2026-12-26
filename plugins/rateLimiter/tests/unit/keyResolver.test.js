@@ -4,7 +4,7 @@
 
 'use strict';
 
-const { resolveClientId } = require('../../lib/keyResolver');
+const { resolveClientId, isSharedAddress } = require('../../lib/keyResolver');
 
 describe('keyResolver — trustProxy disabilitato (default)', () => {
   test('usa ctx.ip', () => {
@@ -29,29 +29,31 @@ describe('keyResolver — trustProxy disabilitato (default)', () => {
   });
 });
 
+// Which value of the chain is the visitor: tests/unit/core/resolveClientIp.test.js.
 describe('keyResolver — trustProxy abilitato', () => {
-  test('legge il primo IP di X-Forwarded-For', () => {
-    const ctx = { ip: '10.0.0.1', headers: { 'x-forwarded-for': '203.0.113.9' } };
+  test('la voce scritta dal nostro proxy, non quella scritta dal visitatore', () => {
+    const ctx = { ip: '10.0.0.1', headers: { 'x-forwarded-for': '9.9.9.9, 203.0.113.9' } };
     expect(resolveClientId(ctx, { trustProxy: true })).toBe('203.0.113.9');
+    expect(resolveClientId(ctx, { trustProxy: true, trustedProxyCount: 2 })).toBe('9.9.9.9');
   });
 
-  test('con catena di proxy prende il client originale (primo)', () => {
-    const ctx = { ip: '10.0.0.1', headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1, 172.16.0.1' } };
-    expect(resolveClientId(ctx, { trustProxy: true })).toBe('203.0.113.9');
+  test('header assente o vuoto → fallback a ctx.ip', () => {
+    expect(resolveClientId({ ip: '10.0.0.1', headers: {} }, { trustProxy: true })).toBe('10.0.0.1');
+    expect(resolveClientId({ ip: '10.0.0.1', headers: { 'x-forwarded-for': '' } }, { trustProxy: true })).toBe('10.0.0.1');
   });
+});
 
-  test('fa trim degli spazi', () => {
-    const ctx = { ip: '10.0.0.1', headers: { 'x-forwarded-for': '  203.0.113.9  , 10.0.0.1' } };
-    expect(resolveClientId(ctx, { trustProxy: true })).toBe('203.0.113.9');
-  });
-
-  test('header assente → fallback a ctx.ip', () => {
-    const ctx = { ip: '10.0.0.1', headers: {} };
-    expect(resolveClientId(ctx, { trustProxy: true })).toBe('10.0.0.1');
-  });
-
-  test('header vuoto → fallback a ctx.ip', () => {
-    const ctx = { ip: '10.0.0.1', headers: { 'x-forwarded-for': '' } };
-    expect(resolveClientId(ctx, { trustProxy: true })).toBe('10.0.0.1');
+describe('isSharedAddress: può essere l\'indirizzo di tutti?', () => {
+  const at = (ip, xff) => ({ ip, headers: xff ? { 'x-forwarded-for': xff } : {} });
+  test.each([
+    ['proxy sulla stessa macchina, non dichiarato', at('127.0.0.1', '203.0.113.9'), {}, true],
+    ['container o rete interna', at('172.17.0.1'), {}, true],
+    ['proxy dichiarato: ora si sa chi è', at('127.0.0.1', '203.0.113.9'), { trustProxy: true }, false],
+    ['proxy dichiarato, visitatore della rete interna', at('127.0.0.1', '192.168.1.5'), { trustProxy: true }, false],
+    ['proxy dichiarato che però non scrive l\'header', at('127.0.0.1'), { trustProxy: true }, true],
+    ['visitatore diretto da internet', at('203.0.113.9'), {}, false],
+    ['visitatore diretto che finge un proxy', at('203.0.113.9', '1.2.3.4'), {}, false],
+  ])('%s', (_nome, ctx, options, atteso) => {
+    expect(isSharedAddress(ctx, options)).toBe(atteso);
   });
 });

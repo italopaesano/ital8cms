@@ -1,6 +1,6 @@
 {
   "name": "ital8cms",
-  "version": "0.0.1-beta.13",
+  "version": "0.0.1-beta.14",
   "description": "Modular, plugin-based CMS built on Node.js and Koa.js (file-based storage, zero database by default)",
   "main": "index.js",
   "bin": {
@@ -49,7 +49,7 @@
     "json5": "^2.2.3",
     "koa": "^3.3.1",
     "koa-bodyparser": "^4.4.1",
-    "koa-classic-server": "^5.3.3",
+    "koa-classic-server": "^5.3.4",
     "koa-session": "^7.0.2",
     "nodemailer": "^11.1.0",
     "semver": "^7.8.6"

@@ -39,6 +39,19 @@ spetta al maintainer. Chi riprende in mano il progetto può partire da qui.
 Le voci con un rimando hanno la trattazione completa nella sezione indicata; quelle
 senza rimando sono descritte per intero qui perché non hanno una voce propria altrove.
 
+- [ ] **`wwwCustomPath` dei temi: realizzarlo o toglierlo.** La chiave è in ogni
+      `themeConfig` e fino alla v4.0.4 cinque documenti e due skill la descrivevano come
+      funzionante, ma il server non l'ha mai letta: serve sempre `wwwPath`. Ora i
+      documenti lo dicono e l'editor delle pagine segue il server. Le uscite: *(a)*
+      toglierla, con una migrazione dei `themeConfig` (consigliata: `wwwPath` fa già la
+      stessa cosa, e media, sitemap e navbar lo seguono); *(b)* realizzarla, con un punto
+      solo che dice quale cartella è servita al posto dei sei che oggi compongono
+      `wwwPath`, sapendo che chi l'ha accesa vedrebbe cambiare sito all'aggiornamento.
+- [ ] **Una regola di accesso senza scriverla a mano.** Oggi « Controllo Accessi » è un editor
+      di testo. Per chiudere una cartella basterebbe un modulo: scegliere la cartella o il
+      file da un elenco, poi chi può entrare (chi ha fatto il login, o certi ruoli). Da
+      decidere chi lo userà, e se servono anche singoli utenti. Dal 26/12/2026 le regole sono
+      l'unico posto in cui si decide chi vede una pagina.
 - [x] ~~**Quattro nomi da confermare per le zone dello spazio URL** → §9.~~
       **Chiusi il 2026-10-30.** Confermati `{{admin}}` (nome di **zona**, non di chiave:
       la zona `site` non ha un `sitePrefix`, quindi lo schema « nome della chiave » non
@@ -1319,6 +1332,13 @@ Non sono debito, ma direzioni: il dettaglio vive in
       `setJson5Key` non sa fare), oppure **dichiarare che i file di dati non portano
       commenti** e togliere l'intestazione dai loro `.default` — chiudendo la
       contraddizione dalla parte opposta.
+- [ ] **Le statistiche leggono tutto in un colpo.** Con 400 000 visite nel periodo scelto,
+      ogni aggiornamento della pagina di `adminAnalytics` ferma il sito circa un secondo
+      (misurato): i file si leggono, si interpretano e si contano senza mai cedere il
+      passo alle altre richieste. Con poche decine di migliaia di visite non si nota. Le
+      strade: contare a pezzi, cedendo il passo fra uno e l'altro, oppure tenere un
+      riassunto per ogni giorno già concluso e rileggere solo quello di oggi. (Fonte:
+      revisione del codice, v4.0.5.)
 - [ ] **🔍 Rivedere la strategia di backup, e i nomi che la rendono illeggibile.**
       *(Emerso in v3.18.0, chiudendo D6.)* Sotto `backups/` convivono **due sistemi
       diversi che non si conoscono fra loro**, e la confusione comincia dai nomi.

@@ -9,8 +9,7 @@ const { isAuthenticated, sessionUser } = require('../../core/isAuthenticated');
 const { validatePassword } = require('../../core/passwordPolicy');
 const { updateJson5Serialized } = require('../../core/json5UpdateQueue');
 const escapeHtml = require('../../core/escapeHtml');
-const { canonicalizePath } = require('../../core/pathCanonicalizer');
-const { pathWithoutPrefix, pathWithPrefix } = require('../../core/pathZoneResolver');
+const { pathWithPrefix } = require('../../core/pathZoneResolver');
 
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));// questo serve a caricare le impostazioni generali del modulo ed in particolare lìapi Prefix
 
@@ -63,42 +62,34 @@ function upgradePlugin(){
 
 };
 
-function getMiddlewareToAdd( app ){// qui saranno elencati i Middleware che poi verranno aggiunti all'instanza di koa.js, app è l'istanza : const app = new koa();
+// Pages of the login itself: coming from one of these, one was going nowhere in particular.
+const LOGIN_PAGES = /\/(adminUsers\/(login|logout)|adminAccessControl\/access-denied)(\.ejs)?$/;
 
-  //const koaSession = require('koa-session').default || require('koa-session');;// dipendenza di questo plugin
-
-  const middlewareArray = Array();
-
-  middlewareArray.push( // ritorna un array di midlware
-
-    async (ctx, next) => {// questo midlware permette laccessp a determinati prefix solo a gli utenti loggati
-      // The reserved prefixes are LOGICAL paths: with a globalPrefix, comparing the
-      // raw ctx.path never matched and /cms/private was served to anyone.
-      const logicalPath = pathWithoutPrefix(canonicalizePath(ctx.path), ital8Conf.globalPrefix);
-      if (pluginConfig.custom.loggedReservedPrefix.some(prefix => logicalPath.startsWith(prefix))) {
-        if (!isAuthenticated(ctx)) {
-          ctx.status = 401;
-          ctx.body = { message: 'Accesso negato. Effettua il login per accedere a questa risorsa.' };
-          return; // Interrompi l'esecuzione del middleware
-        }
-      }
-      await next();
- 
-    }
-  );
-
-  return middlewareArray;
+/**
+ * Where a login leads: to the page that was asked for (`?referrerTo=`, written by whoever
+ * refused it) or to the one the visitor comes from. Always a path of this site, or the home.
+ */
+function returnUrl({ ctx, query }) {
+  let wanted = query.referrerTo;
+  if (typeof wanted !== 'string') {
+    // The Referer is a whole address: until v4.0.4 it was refused as if it were of another site.
+    const from = URL.parse(ctx.get('referer'));
+    wanted = from && from.host === ctx.host ? from.pathname + from.search : '';
+  }
+  const safe = getSafeRedirectUrl(wanted);
+  return LOGIN_PAGES.test(safe.split(/[?#]/)[0]) ? getSafeRedirectUrl('') : safe;
 }
 
 function getObjectToShareToWebPages(){// restituisce un ogetto che sarà condiviso con i modori di template come sotto ogetto fi PassData.plugin.['nomePlugin']
 
-  return {};
+  return { returnUrl };
 }
 
 function getObjectToShareToOthersPlugin( pluginName ){// pluginName = nome dell'altro plugin con cui sarà condiviso questo serve a creare comportamenti personalizati in base al plugin con cui si condivi
 
   return {
     openSession: libAccess.openSession,             // log someone in
+    closeSession: libAccess.closeSession,           // log them out
     revalidateSession: libAccess.revalidateSession, // installed by index.js, before the router
     // Role ids and names, for whoever validates `allowedRoles`: nobody else opens
     // userRole.json5. Throws if the file cannot be read.
@@ -253,7 +244,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
       },
       handler: async (ctx) => {//
         const {referrerTo } = ctx.request.body;
-        ctx.session = null;
+        await libAccess.closeSession(ctx);
         /* ctx.body = 'Logout effettuato con successo';
         ctx.type = 'text'; */
         ctx.redirect(getSafeRedirectUrl(referrerTo));
@@ -358,6 +349,17 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
         ctx.type = 'application/json'; // oppure semplicemente 'json'
 
        }
+    },
+    { // POST /deleteUser - Elimina un utente (solo admin)
+      method: 'POST',
+      path: '/deleteUser',
+      access: {
+        requiresAuth: true,
+        allowedRoles: [0, 1] // Solo root e admin; un root lo elimina solo un root
+      },
+      handler: async (ctx) => {
+        ctx.body = await userManagement.deleteUser(ctx.request.body.username, ctx.session.user);
+      }
     },
     //START GESTIONE RUOLI CUSTOM
     { // GET /customRoleList - Lista ruoli custom (solo admin)
@@ -690,7 +692,7 @@ function getRouteArray(){// restituirà un array contenente tutte le rotte che p
 
           // Se username cambiato, invalidare la sessione per forzare il re-login
           if (usernameChanged) {
-            ctx.session = null;
+            await libAccess.closeSession(ctx);
             ctx.body = {
               success: successMessages.join('. ') + '. Verrai reindirizzato alla pagina di login.',
               requireRelogin: true
@@ -793,7 +795,6 @@ module.exports = {
   getRouteArray: getRouteArray,
   pluginConfig: pluginConfig,
   getHooksPage: getHooksPage,
-  getMiddlewareToAdd: getMiddlewareToAdd,
   // Exported for unit testing
   _getSafeRedirectUrl: getSafeRedirectUrl
 

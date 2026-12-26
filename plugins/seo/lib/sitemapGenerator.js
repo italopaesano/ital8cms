@@ -6,12 +6,14 @@
  *
  * Caratteristiche:
  * - Auto-scan: scansiona ricorsivamente wwwPath per file .ejs
+ * - Solo pagine pubbliche: ciò che richiede il login non si elenca, nemmeno per nome
  * - Esclusione pattern: wildcard e regex (via PatternMatcher)
  * - Pagine extra: aggiunte manualmente in pluginConfig.json5
  * - Override per pagina: priority e changefreq da seoPages.json5
  * - Diff prima di sovrascrivere: non tocca il file se identico
  * - Index files: mappati alla directory (es. index.ejs → /)
- * - Clean URL: rimuove estensione .ejs se canonicalCleanUrl è true
+ * - Clean URL: rimuove estensione .ejs se canonicalCleanUrl è true (chi chiama lo passa
+ *   true solo dove il sito risponde davvero senza estensione)
  *
  * @module plugins/seo/lib/sitemapGenerator
  */
@@ -19,9 +21,12 @@
 const fs = require('fs');
 const path = require('path');
 const PatternMatcher = require('../../../core/patternMatcher');
-const { pathWithPrefix } = require('../../../core/pathZoneResolver');
+const { pathWithPrefix, pathWithoutPrefix } = require('../../../core/pathZoneResolver');
 
 const matcher = new PatternMatcher();
+
+/** The address of a file, as a link to it is written. */
+const encodePath = (filePath) => filePath.split('/').map(encodeURIComponent).join('/');
 
 /**
  * Scansiona ricorsivamente una directory per file .ejs.
@@ -42,6 +47,8 @@ function scanDirectory(dirPath, basePath) {
   }
 
   for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue; // `._about.ejs`: macOS leaves one per file copied
+
     const fullPath = path.join(dirPath, entry.name);
 
     if (entry.isDirectory()) {
@@ -118,12 +125,14 @@ function isExcluded(relativePath, excludePatterns) {
  * @param {object} options - Opzioni di generazione
  * @param {string} options.wwwAbsolutePath - Path assoluto alla directory wwwPath
  * @param {object} options.config - Configurazione plugin (custom)
- * @param {object} options.seoPages - Regole SEO per pagina (da seoPages.json5)
  * @param {string[]} options.indexFiles - Array nomi file index
+ * @param {string} [options.globalPrefix]
+ * @param {(page: string) => object|null} options.findPageRule - la regola SEO di una pagina
+ * @param {(page: string) => boolean} options.isPublic - la legge anche chi non è entrato?
  * @returns {string} - Contenuto XML della sitemap
  */
 function generateSitemapXml(options) {
-  const { wwwAbsolutePath, config, seoPages, indexFiles } = options;
+  const { wwwAbsolutePath, config, indexFiles, globalPrefix = '', findPageRule, isPublic } = options;
 
   const urls = [];
 
@@ -133,17 +142,21 @@ function generateSitemapXml(options) {
     const excludePatterns = config.sitemapExclude || [];
 
     for (const filePath of ejsFiles) {
+      // The page as a request for it is read: the form every rule is compared with.
+      const page = pathWithoutPrefix(encodePath(filePath));
+
       // Escludi file che matchano pattern di esclusione
-      if (isExcluded(filePath, excludePatterns)) continue;
+      if (isExcluded(page, excludePatterns)) continue;
 
-      // Escludi file non-HTML (sitemap.xml, robots.txt non sono .ejs, ma precauzione)
-      const url = pathToUrl(filePath, indexFiles, config.canonicalCleanUrl);
+      // Un motore di ricerca non la aprirebbe, e il suo nome non è da pubblicare
+      if (!isPublic(page)) continue;
 
-      // Cerca override in seoPages.json5
-      const pageRule = matcher.findMatchingRule(filePath, seoPages);
-
-      // Se la regola dice sitemap: false, escludi
+      // Cerca override in seoPages.json5. Se la regola dice sitemap: false, escludi
+      const pageRule = findPageRule(page);
       if (pageRule && pageRule.sitemap === false) continue;
+
+      // Non pathWithPrefix: in un sito sotto /cms, la cartella `www/cms/` è /cms/cms/
+      const url = globalPrefix + encodePath(pathToUrl(filePath, indexFiles, config.canonicalCleanUrl));
 
       const sitemapConfig = (pageRule && typeof pageRule.sitemap === 'object') ? pageRule.sitemap : {};
       const changefreq = sitemapConfig.changefreq || config.sitemapDefaultChangefreq;
@@ -160,8 +173,10 @@ function generateSitemapXml(options) {
         console.warn('[seo] sitemapExtraPages: entry without "url" field, skipping');
         continue;
       }
+      // Written by hand: what is already encoded stays, the rest (« perché », spaces) is encoded.
+      const written = String(extra.url).toWellFormed().replace(/[^\x21-\x7e]+/g, encodeURIComponent);
       urls.push({
-        url: extra.url,
+        url: pathWithPrefix(written, globalPrefix),
         changefreq: extra.changefreq || config.sitemapDefaultChangefreq,
         priority: extra.priority !== undefined ? extra.priority : config.sitemapDefaultPriority,
       });
@@ -174,14 +189,13 @@ function generateSitemapXml(options) {
   xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
 
   for (const entry of urls) {
-    const loc = baseUrl + pathWithPrefix(entry.url, options.globalPrefix);
     xml += '  <url>\n';
-    xml += `    <loc>${escapeXml(loc)}</loc>\n`;
+    xml += `    <loc>${escapeXml(baseUrl + entry.url)}</loc>\n`;
     if (entry.changefreq) {
       xml += `    <changefreq>${escapeXml(entry.changefreq)}</changefreq>\n`;
     }
     if (entry.priority !== undefined) {
-      xml += `    <priority>${entry.priority}</priority>\n`;
+      xml += `    <priority>${escapeXml(String(entry.priority))}</priority>\n`;
     }
     xml += '  </url>\n';
   }

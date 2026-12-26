@@ -6,22 +6,19 @@ essendo la sua filosofia minimale non implemento neanche un database ma i dati d
 
 # nota sul redirezione della pagina dopo il login 
 
-Quando un utente accede alla pagina di login, l’indirizzo della pagina di origine (cioè quella da cui è arrivato) viene recuperato leggendo l’header HTTP Referer, che in Koa.js è disponibile tramite ctx.headers.referer.
+Se il login ha successo l'utente torna alla pagina che voleva (`redirectToHttpReferer: true`, com'è spedito). Nell'ordine:
 
-Questo indirizzo viene passato nel form come parametro nascosto referrerTo, in modo da poterlo usare per la redirezione dopo un login riuscito.
+1. quella che aveva chiesto e gli è stata rifiutata perché riservata: `adminAccessControl` manda al login con `?referrerTo=/pagina/chiesta`;
+2. altrimenti la pagina di questo sito da cui è arrivato (l'header HTTP `Referer`), se non è una di quelle del login stesso: login, logout, accesso negato;
+3. altrimenti la home.
 
-Se il login ha successo, l’utente viene reindirizzato a referrerTo, tornando così automaticamente alla pagina da cui era partito.
+Lo decide `returnUrl(passData)`, che i template trovano in `passData.plugin.adminUsers`. `login.ejs` lo mette nel form come parametro nascosto `referrerTo`; se il login fallisce la pagina viene ricaricata con un messaggio d'errore e lo stesso `referrerTo` nella query string, quindi vale anche per il tentativo successivo:
 
-Se invece il login fallisce, la pagina di login viene semplicemente ricaricata con un messaggio d’errore, ma conservando ancora referrerTo nella query string, così da mantenerlo anche per il tentativo successivo.
+    /pluginPages/adminUsers/login.ejs?error=invalid&referrerTo=%2Fadmin%2F
 
-quindi se presente nei paramenti delle querystring un paramentro referrerTo viene usanto questo per sapere dove reindirizzare la pagina 
-se non esiste questo paramentro nella query sting allora viene usato l'header httom refere che in koa.js viene contenuto in ctx.headers.referer.
-questo per fare in modo che dopo il login si venga reindirizzati correttamente alla pagina di origin anche se vi è stato qualche tentativo di login fallito 
+Sono ammesse solo pagine di questo sito, scritte come percorsi (`/pagina`): `getSafeRedirectUrl` rifiuta tutto il resto, quando si scrive il form e di nuovo quando torna.
 
-esempio di URL che viene ricaricato quando un login fallisce http://localhost:3003/login?error=invalid&referrerTo=http://localhost:3003/
-error=invali -> mostra il messaggio di errore 
-referrerTo=http://localhost:3003/ --> è l'url dove rediriggere la pagina in caso dilogin riuscito 
-se l'utente insrisce correttamente i dati al primo colpo , allora l'url di redirezione sara l'header refer che si trova in ctx.headers.referer.
+Con `redirectToHttpReferer: false` si va sempre a `defaultLoginRedirectURL`.
 
 # i dati degli utenti vengono immagazinatinel file:
 ## userAccount.json5
@@ -30,20 +27,15 @@ se l'utente insrisce correttamente i dati al primo colpo , allora l'url di redir
 //ATTENZIONE PIÙ È BASSO L'ID DEL RUOLO E PIÒ PERMESSI HA UN iD = 0 --> utente Root di defoult ha accesso a tutto
 {
   "users": {
-      "oxtor": {
-        "email": "italopaesano@gmail.com",
-        "hashPassword": "$2b$10$pkmDu0mjqASXk14REJGLl.rpJzSNzKLtUNEfI2N2wlppFtK6vA1Lu",
-        "roleId": 1
+      "utente1": {
+        "email": "utente1@example.com",
+        "hashPassword": "hash_della_password",
+        "roleIds": [1]
       },
       "utente2": {
         "email": "utente2@example.com",
         "hashPassword": "hash_della_password",
-        "roleId": 2
-      },
-      "utente3": {
-        "email": "utente2@example.com",
-        "hashPassword": "hash_della_password",
-        "roleId": 3
+        "roleIds": [2, 100]
       }
     }
 }
@@ -91,7 +83,6 @@ se l'utente insrisce correttamente i dati al primo colpo , allora l'url di redir
     "ejs": ">=3.1.9"
   },
   "custom": {
-    "loggedReservedPrefix": ["/reserved", "/private", "/lib"],// prfix nei quali sarà automaticamente richiesta di essere logati 
     "defaultLoginRedirectURL": "/api/adminUsers/logged",// url di default per il redirect dopo che illogi ha avuto successo
     }
   }
@@ -127,12 +118,20 @@ A session is a signed cookie that lives up to 24 hours. It carries a copy of the
 | Function | Called by | What it does |
 |---|---|---|
 | `openSession(ctx, username)` | login, changes to one's own account | writes user, roles and a fingerprint of the password hash. Returns `false` if the account does not exist |
-| `revalidateSession(ctx)` | the core, right after the session is read | refreshes roles and email; logs out if the account is gone, the password changed, or the fingerprint is missing |
+| `closeSession(ctx)` | logout, change of one's own username | empties the session and writes its id in `closedSessions.json5`: the copies of the cookie stop working too. The other devices of the same user stay logged in |
+| `revalidateSession(ctx)` | the core, right after the session is read | refreshes roles and email; logs out if the account is gone, the password changed, the fingerprint is missing, or the session was closed by a logout |
 
 - The file is read again only when it changes. For whoever is not logged in there is no cost at all.
 - If a hand edit leaves the file unreadable, the last good copy stays in use and the log says so once.
 - Saving a user from the panel always writes the password, so it always logs that user out. Whoever saves their own account stays logged in; their other sessions close.
-- Both functions are shared with other plugins. A plugin that logs users in must use `openSession`: a session written by hand is closed at the next request.
+- The functions are shared with other plugins. A plugin that logs users in must use `openSession`: a session written by hand is closed at the next request. To log them out it must use `closeSession`: `ctx.session = null` alone leaves every copy of the cookie valid until it expires.
+- `closedSessions.json5` stays short: an entry goes away when the cookies of that session have expired anyway. Deleting the file reopens the sessions closed in the last 24 hours. Sessions opened before v4.0.5 have no id: they can only be closed by deleting the cookie, for 24 hours after the update.
+
+---
+
+## Deleting an account
+
+`deleteUser(username, actor)` in `userManagement.js`, from the page « Elimina » or `POST /api/adminUsers/deleteUser`. A root is deleted only by another root, the last root by nobody, and nobody deletes the account they are using. Whoever was logged in with it is out at the next request. The checks run inside the queue of the file, on its fresh content: two roots deleting each other at the same moment leave one, and an account deleted while somebody was editing it does not come back.
 
 ---
 
@@ -164,10 +163,13 @@ plugins/adminUsers/
 /data/adminUsers/              # The live files, readable only by the user running the CMS
 ├── pluginConfig.json5
 ├── userAccount.json5          # User data storage
-└── userRole.json5             # Role definitions
+├── userRole.json5             # Role definitions
+└── closedSessions.json5       # Sessions ended by a logout, until they would have expired
 ```
 
 No other plugin opens these files: roles are given by `getRoles()` of the shared object.
+
+This plugin says who a visitor is. Which pages ask for a login is decided in one place only, the rules of `adminAccessControl`.
 
 ### Why webPages/ Directory?
 

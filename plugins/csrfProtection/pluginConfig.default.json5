@@ -26,7 +26,8 @@
     "metaName": "csrf-token",
 
     // Dietro reverse proxy: legge X-Forwarded-Host / X-Forwarded-Proto per
-    // ricostruire l'origin atteso. Attivare SOLO se il proxy è fidato.
+    // ricostruire l'origin atteso. Attivare SOLO se il proxy è fidato, e serve solo se
+    // il proxy cambia l'Host: se lo inoltra com'è, HTTPS sul proxy funziona già.
     "trustProxy": false,
 
     // Controllo Origin/Referer (secondo layer, oltre al token).

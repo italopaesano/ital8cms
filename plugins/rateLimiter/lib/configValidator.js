@@ -72,6 +72,14 @@ function validate(custom, rulesData) {
     warnings.push(...r.warnings);
   }
 
+  // Who the visitors are
+  if (custom.trustProxy !== undefined && typeof custom.trustProxy !== 'boolean') {
+    warnings.push(`custom.trustProxy deve essere true o false (trovato: ${JSON.stringify(custom.trustProxy)}): vale false`);
+  }
+  if (custom.trustedProxyCount !== undefined && !(Number.isInteger(custom.trustedProxyCount) && custom.trustedProxyCount > 0)) {
+    warnings.push(`custom.trustedProxyCount deve essere un intero positivo (trovato: ${JSON.stringify(custom.trustedProxyCount)}): vale 1`);
+  }
+
   // Regole protette
   const isObject = rulesData !== null && typeof rulesData === 'object' && !Array.isArray(rulesData);
   const rules = isObject && Array.isArray(rulesData.rules) ? rulesData.rules : null;

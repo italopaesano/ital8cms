@@ -39,9 +39,10 @@ const PatternMatcher = require('../../core/patternMatcher');
 const RateLimitEngine = require('./lib/rateLimitEngine');
 const StateStore = require('./lib/stateStore');
 const AttemptLog = require('./lib/attemptLog');
-const { resolveClientId, normalizeIpForKey } = require('./lib/keyResolver');
+const { resolveClientId, isSharedAddress, normalizeIpForKey } = require('./lib/keyResolver');
 const { validate } = require('./lib/configValidator');
 const { resolvePathZones, resolvePatternList, pathWithoutPrefix, pathWithPrefix } = require('../../core/pathZoneResolver');
+const { isLocalAddress } = require('../../core/resolveClientIp');
 
 const LOG_PREFIX = 'rateLimiter';
 
@@ -64,6 +65,59 @@ let engine = null;
 let stateStore = null;
 let attemptLog = null;
 let sweepTimer = null;
+let proxyNoticed = false; // see noticeProxy()
+
+/** The key of whoever is asking. `custom` is read at every call: it may have been saved. */
+const keyFrom = (ctx) => resolveClientId(ctx, custom);
+
+// Headers that a browser never sends and a proxy does.
+const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'x-real-ip', 'forwarded', 'via'];
+
+/**
+ * Says, once, that every visitor looks like the same one. Which proxies to believe is for
+ * the administrator to say (`trustProxy`): anybody can write those headers.
+ */
+function noticeProxy(ctx) {
+  if (proxyNoticed || !isSharedAddress(ctx, custom)) return;
+  const header = PROXY_HEADERS.find((name) => ctx.headers && ctx.headers[name] !== undefined);
+  if (!header && custom.trustProxy !== true) return;
+  proxyNoticed = true;
+  logger.warn(LOG_PREFIX, custom.trustProxy === true
+    ? `trustProxy è acceso, ma le richieste arrivano da ${ctx.ip} senza un X-Forwarded-For utilizzabile: per il CMS i `
+      + 'visitatori hanno tutti lo stesso indirizzo. Controlla che il proxy lo scriva, e trustedProxyCount.'
+    : `le richieste arrivano da un proxy (${ctx.ip}, header ${header}) ma trustProxy è spento: per il CMS i visitatori hanno `
+      + 'tutti lo stesso indirizzo, e chi sbaglia la password più volte ferma l\'accesso a tutti per qualche minuto. '
+      + 'Accendi trustProxy → docs/https.it.md, « Dopo aver messo il proxy ».');
+}
+
+// Attempts let through by checkCtx/guardCtx and not judged yet: ctx → rule name → end().
+const openAttempts = new WeakMap();
+
+/**
+ * The verdict for one attempt. If it goes through, it is counted as open until its outcome
+ * is recorded, or until its response ends (a handler that throws, a visitor who leaves).
+ */
+function admit(ctx, ruleName) {
+  noticeProxy(ctx);
+  const clientKey = keyFrom(ctx);
+  const verdict = engine.check(clientKey, ruleName);
+  if (verdict.blocked || !ctx.res || typeof ctx.res.once !== 'function') return verdict;
+
+  if (!openAttempts.has(ctx)) openAttempts.set(ctx, new Map());
+  const ofThisRequest = openAttempts.get(ctx);
+  if (ofThisRequest.has(ruleName)) return verdict; // asked twice: it is one attempt
+  const end = engine.holdAttempt(clientKey, ruleName);
+  if (!end) return { blocked: true, tier: 'none', retryAfterSeconds: 1 };
+  ofThisRequest.set(ruleName, end);
+  ctx.res.once('close', end);
+  return verdict;
+}
+
+/** The outcome of the attempt is known: whoever records it counts from here. */
+function endAttempt(ctx, ruleName) {
+  const end = openAttempts.has(ctx) && openAttempts.get(ctx).get(ruleName);
+  if (end) end();
+}
 
 /**
  * Carica le regole da protectedRoutes.json5 in una Map ruleName → override.
@@ -174,6 +228,7 @@ function reloadConfig() {
     custom = cfg.custom || {};
     resolveExemptPaths(custom);
     cachedRules = null; // le policy effettive dipendono anche dai defaults
+    proxyNoticed = false; // trustProxy may be what has just been put right
   } catch (err) {
     logger.warn(LOG_PREFIX, `reloadConfig fallito: ${err.message}`);
   }
@@ -339,6 +394,7 @@ module.exports = {
 
     return [
       async (ctx, next) => {
+        noticeProxy(ctx);
         const enf = custom && custom.enforcement;
         if (!enf || enf.enabled === false) {
           await next(); // enforcement disattivato (live)
@@ -369,11 +425,12 @@ module.exports = {
         // di proposito — il difetto del ban inerte è nato perché « clientId »
         // significava due cose diverse nello stesso file: l'indirizzo come
         // arriva da fuori, e la chiave con cui si cerca nello stato.
-        const clientKey = resolveClientId(ctx, { trustProxy: custom.trustProxy === true });
+        const clientKey = keyFrom(ctx);
         let verdict = null;
 
-        // 1) Ban globale per LONG block
-        if (enf.globalLongBlock) {
+        // 1) Ban globale per LONG block. Mai per l'indirizzo di un proxy: sarebbe il
+        // sito chiuso a tutti, e bastavano trenta password sbagliate da chiunque.
+        if (enf.globalLongBlock && !isSharedAddress(ctx, custom)) {
           const v = engine.checkClientLongBlock(clientKey);
           if (v.blocked) verdict = v;
         }
@@ -393,7 +450,7 @@ module.exports = {
 
         if (verdict && verdict.blocked) {
           if (custom.enableLogging) {
-            logger.info(LOG_PREFIX, `enforcement: negato ${clientKey} su ${urlPath} (${verdict.tier}, ${verdict.retryAfterSeconds}s)`);
+            logger.info(LOG_PREFIX, `enforcement: negato ${clientKey} su ${ctx.path} (${verdict.tier}, ${verdict.retryAfterSeconds}s)`);
           }
           if (enf.redirectTo) {
             ctx.redirect(pathWithPrefix(enf.redirectTo, globalPrefix));
@@ -421,17 +478,23 @@ module.exports = {
     // altrimenti non potrebbe nemmeno mostrarle.
     if (!engine) return forPlugin === 'adminRateLimiter' ? { configStore } : null;
 
-    const trustProxy = custom.trustProxy === true;
-    // Restituisce una CHIAVE già normalizzata, non un indirizzo: vedi la nota
-    // sul percorso di enforcement.
-    const keyFrom = (ctx) => resolveClientId(ctx, { trustProxy });
+    // Without a context there is no socket to look at: the address itself has to do.
+    const mayBeShared = (clientId) => custom.trustProxy !== true && isLocalAddress(clientId);
 
     return {
       // ── API ctx-aware (uso tipico dei consumer) ──
+      // Restituisce una CHIAVE già normalizzata, non un indirizzo: vedi la nota
+      // sul percorso di enforcement.
       keyFromCtx: (ctx) => keyFrom(ctx),
-      checkCtx: (ctx, ruleName) => engine.check(keyFrom(ctx), ruleName),
-      recordFailureCtx: (ctx, ruleName) => engine.recordFailure(keyFrom(ctx), ruleName),
-      recordSuccessCtx: (ctx, ruleName) => engine.recordSuccess(keyFrom(ctx), ruleName),
+      checkCtx: (ctx, ruleName) => admit(ctx, ruleName),
+      recordFailureCtx: (ctx, ruleName) => {
+        endAttempt(ctx, ruleName);
+        return engine.recordFailure(keyFrom(ctx), ruleName, { shared: isSharedAddress(ctx, custom) });
+      },
+      recordSuccessCtx: (ctx, ruleName) => {
+        endAttempt(ctx, ruleName);
+        engine.recordSuccess(keyFrom(ctx), ruleName);
+      },
 
       /**
        * Guard "tutto-in-uno": se bloccato scrive 429 (+ Retry-After) e ritorna true.
@@ -439,7 +502,7 @@ module.exports = {
        * checkCtx + redirect verso una pagina con messaggio.
        */
       guardCtx: (ctx, ruleName) => {
-        const verdict = engine.check(keyFrom(ctx), ruleName);
+        const verdict = admit(ctx, ruleName);
         if (verdict.blocked) {
           const resp = custom.response || {};
           ctx.status = resp.status || 429;
@@ -462,7 +525,7 @@ module.exports = {
       // **non bloccava nulla**. Normalizzare in UN punto non basta: va fatto su
       // tutti i confini del plugin.
       check: (clientId, ruleName) => engine.check(normalizeIpForKey(clientId), ruleName),
-      recordFailure: (clientId, ruleName) => engine.recordFailure(normalizeIpForKey(clientId), ruleName),
+      recordFailure: (clientId, ruleName) => engine.recordFailure(normalizeIpForKey(clientId), ruleName, { shared: mayBeShared(clientId) }),
       recordSuccess: (clientId, ruleName) => engine.recordSuccess(normalizeIpForKey(clientId), ruleName),
       getActiveBlocks: () => engine.getActiveBlocks(),
       getRuleNames: () => Array.from(loadRules().keys()),
@@ -483,6 +546,8 @@ module.exports = {
           shortBlocks: active.filter((b) => b.tier === 'short').length,
           longBlocks: active.filter((b) => b.tier === 'long').length,
           ruleCount: loadRules().size,
+          // Everybody has the address of the proxy: the panel says what to do about it.
+          sharedByProxy: proxyNoticed,
         };
       },
       getRecentAttempts: (opts) => (attemptLog ? attemptLog.readRecent(opts) : []),

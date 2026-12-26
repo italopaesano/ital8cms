@@ -1,4 +1,1 @@
-
-
-## attenzione i file che verranno visualizzati sono in questa cartella solo se la variabile wwwCustomPath:0 de corrispondente dema attivo
-## altrimenti bisogna vedere nel sotto cartella www nella cartella del tema 
+## Le pagine del sito stanno nella cartella `wwwPath` di ital8Config.json5 (di serie questa)

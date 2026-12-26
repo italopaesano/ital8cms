@@ -84,14 +84,18 @@
           <div class="card-body">
             <ul class="mb-0">
               <li><code>/dashboard.ejs</code> - <strong>Match esatto</strong> (priorità massima)</li>
-              <li><code>regex:/api/user/\\d+</code> - <strong>Regex</strong> con prefisso esplicito (alta priorità)</li>
+              <li><code>regex:/archivio/\\d{4}/.*</code> - <strong>Regex</strong> con prefisso esplicito (alta priorità)</li>
               <li><code>/content/*.ejs</code> - <strong>Wildcard singolo</strong> (un livello, media priorità)</li>
               <li><code>/admin/**</code> - <strong>Wildcard ricorsivo</strong> (tutti i livelli, bassa priorità)</li>
             </ul>
             <hr>
+            <p class="mb-2 text-muted">
+              <strong>Priorità automatica:</strong> vince il pattern del tipo più in alto in questo elenco;
+              fra due dello stesso tipo, il primo scritto nel file.
+            </p>
             <p class="mb-0 text-muted">
-              <strong>Priorità automatica:</strong> In caso di conflitto, la regola più specifica vince.
-              Le regole hardcoded hanno sempre priorità su quelle custom.
+              <strong>Le regole valgono per le pagine.</strong> Chi può chiamare una rotta <code>/<%= passData.apiPrefix %>/…</code>
+              lo decide il plugin a cui appartiene: una regola lì non avrebbe effetto, e viene rifiutata.
             </p>
           </div>
         </div>
@@ -305,10 +309,10 @@
     html += result.allowed ? '✓ Accesso Consentito' : '✗ Accesso Negato';
     html += '</div>';
     html += '<div class="card-body">';
-    html += `<p><strong>Motivo:</strong> ${result.reason}</p>`;
+    html += `<p><strong>Motivo:</strong> ${escapeHtml(result.reason)}</p>`;
 
     if (result.redirect) {
-      html += `<p><strong>Redirect:</strong> <code>${result.redirect}</code></p>`;
+      html += `<p><strong>Redirect:</strong> <code>${escapeHtml(result.redirect)}</code></p>`;
     }
 
     if (result.status) {
@@ -330,7 +334,7 @@
     const alert = document.createElement('div');
     alert.className = `alert ${alertClass} alert-fixed alert-dismissible fade show`;
     alert.innerHTML = `
-      ${icon} ${message}
+      ${icon} ${escapeHtml(message)}
       <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
 
@@ -352,7 +356,7 @@
     html += '<strong>❌ Errori di Validazione:</strong><ul>';
 
     errors.forEach(err => {
-      html += `<li>${err}</li>`;
+      html += `<li>${escapeHtml(err)}</li>`;
     });
 
     html += '</ul></div>';

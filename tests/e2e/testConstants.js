@@ -55,11 +55,6 @@ const URLS = {
   // Public pages
   homepage: '/',
 
-  // Reserved paths (adminUsers middleware, require login)
-  reservedPage: '/reserved/',
-  privatePage: '/private/',
-  libPage: '/lib/',
-
   // Protected pages (accessControl custom rules)
   userProfile: '/pluginPages/adminUsers/userProfile.ejs',
 

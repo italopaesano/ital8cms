@@ -455,28 +455,14 @@ async function loadThemeInfo() {
  */
 function renderThemeInfo(data) {
     const theme = data.theme;
-    const pathTypeLabel = theme.config.wwwPathType === 'custom'
-        ? '<span class="badge bg-warning">Custom Path</span>'
-        : '<span class="badge bg-success">Standard Path</span>';
-
     const html = `
         <div class="mb-3">
             <h6 class="text-muted mb-1">Nome Tema</h6>
-            <p class="mb-0"><strong>${theme.name}</strong></p>
-        </div>
-        <div class="mb-3">
-            <h6 class="text-muted mb-1">Tipo Path WWW</h6>
-            <p class="mb-0">${pathTypeLabel}</p>
-        </div>
-        <div class="mb-3">
-            <h6 class="text-muted mb-1">Configurazione</h6>
-            <p class="mb-0">
-                <code>wwwCustomPath: ${theme.config.wwwCustomPath}</code>
-            </p>
+            <p class="mb-0"><strong>${escapeHtml(theme.name)}</strong></p>
         </div>
         <div class="mb-0">
-            <h6 class="text-muted mb-1">Path WWW Attuale</h6>
-            <p class="mb-0"><small class="text-muted font-monospace">${theme.paths.wwwPath}</small></p>
+            <h6 class="text-muted mb-1">Cartella del sito</h6>
+            <p class="mb-0"><small class="text-muted font-monospace">${escapeHtml(theme.paths.wwwPath)}</small></p>
         </div>
     `;
 

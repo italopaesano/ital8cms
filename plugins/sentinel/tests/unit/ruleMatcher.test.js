@@ -50,6 +50,17 @@ describe('buildSubject', () => {
     expect(s.path).toBe('/wp-login.php');
   });
 
+  // One letter written %hh was enough to get past a rule on the path.
+  test('a disguised address meets the rules on the page AND those on the disguise', () => {
+    const ctx = makeCtx({ path: '/x/%2e%2e/wp-%6cogin.%70hp' });
+    const subject = subjectFor(ctx);
+    expect([subject.path, subject.writtenPath, subject.extension]).toEqual(['/wp-login.php', '/x/%2e%2e/wp-%6cogin.%70hp', 'php']);
+    for (const match of [{ path: '/wp-login.php' }, { path: 'regex:.*%2e%2e.*' }, { extension: ['php'] }]) {
+      expect([match, evaluateNode(compile(match).match, subject, matcher)]).toEqual([match, true]);
+    }
+    expect(evaluateNode(compile({ path: 'regex:.*%2e%2e.*' }).match, subjectFor(makeCtx({ path: '/wp-login.php' })), matcher)).toBe(false);
+  });
+
   test('legge stato di autenticazione e ruoli dalla sessione', () => {
     const s = subjectFor(makeCtx({ session: { authenticated: true, user: { username: 'ada', roleIds: [1, 100] } } }));
     expect(s.authenticated).toBe(true);

@@ -29,8 +29,8 @@
     // quello di root — viaggiava in chiaro anche su un'installazione tutta HTTPS:
     // bastava una singola richiesta HTTP (un link vecchio, un redirect, una
     // risorsa mista) perché finisse sulla rete non cifrato (REVIEW.md → A5).
-    // `koa-session` degrada correttamente in sviluppo HTTP, quindi non rompe il
-    // lavoro in locale.
+    // Se HTTPS non parte (certificato mancante) il cookie torna normale: si può
+    // entrare lo stesso. Tutti i casi: docs/security-headers.it.md.
     "secure": "auto"
       }
 }

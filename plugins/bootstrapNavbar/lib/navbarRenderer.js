@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const loadJson5 = require('../../../core/loadJson5');
 const resolveServingRoot = require('../../../core/servingRootResolver');
-const { pathWithPrefix } = require('../../../core/pathZoneResolver');
+const { pathWithPrefix, pathWithoutPrefix } = require('../../../core/pathZoneResolver');
 const { validateIconMarkup } = require('./navbarIconValidator');
 const { validateLinkHref } = require('./navbarLinkValidator');
 
@@ -34,6 +34,22 @@ const DEFAULT_SETTINGS = {
   position: 'start',           // start | end (offcanvas direction / vertical position)
   id: 'navbarMain',            // HTML id for collapse/offcanvas target
 };
+
+/**
+ * The entries that can be drawn. A navbar file may be written by hand: whatever is not an
+ * item (`null`, a number) is left out, instead of taking down every page with that menu.
+ * @param {*} items
+ * @returns {object[]}
+ */
+function drawableItems(items) {
+  return Array.isArray(items) ? items.filter((item) => item !== null && typeof item === 'object' && !Array.isArray(item)) : [];
+}
+
+/**
+ * « separator » is meant for the bar and « divider » for a dropdown, but whoever swaps them
+ * wants a line all the same: until v4.0.4 it was drawn as a link to nowhere.
+ */
+const isSeparator = (item) => item.type === 'separator' || item.type === 'divider';
 
 /**
  * Escapes HTML special characters to prevent XSS
@@ -130,9 +146,11 @@ function isItemVisible(item, ctx) {
   if (item.requiresAuth === true && !isAuthenticated) return false;
   if (item.requiresAuth === false && isAuthenticated) return false;
 
-  // allowedRoles check (only when requiresAuth is true and roles are specified)
-  if (item.requiresAuth === true && item.allowedRoles && item.allowedRoles.length > 0) {
-    const hasRole = userRoleIds.some(roleId => item.allowedRoles.includes(roleId));
+  // allowedRoles check (only when requiresAuth is true and roles are specified). A single
+  // role written without brackets counts as one: it used to be ignored, and everybody saw it.
+  const allowedRoles = [].concat(item.allowedRoles ?? []);
+  if (item.requiresAuth === true && allowedRoles.length > 0) {
+    const hasRole = userRoleIds.some(roleId => allowedRoles.includes(roleId));
     if (!hasRole) return false;
   }
 
@@ -153,9 +171,10 @@ function isActivePage(itemHref, currentHref) {
     const currentUrl = new URL(currentHref);
     const currentPath = currentUrl.pathname;
 
-    // Normalize both paths (remove trailing slashes)
-    const normalizedItemHref = itemHref.replace(/\/+$/, '') || '/';
-    const normalizedCurrentPath = currentPath.replace(/\/+$/, '') || '/';
+    // Normalize both paths: read as addresses (« /perché » is « /perch%C3%A9 »), without
+    // trailing slashes
+    const normalizedItemHref = pathWithoutPrefix(itemHref).replace(/\/+$/, '') || '/';
+    const normalizedCurrentPath = pathWithoutPrefix(currentPath).replace(/\/+$/, '') || '/';
 
     return normalizedItemHref === normalizedCurrentPath;
   } catch (e) {
@@ -196,7 +215,7 @@ function renderNavItem(item, settings, currentHref) {
  */
 function renderDropdownSubItem(subItem, settings, currentHref, ctx) {
   // Divider
-  if (subItem.type === 'divider') {
+  if (isSeparator(subItem)) {
     return `<li><hr class="dropdown-divider"></li>`;
   }
 
@@ -230,7 +249,7 @@ function renderDropdown(item, settings, currentHref, ctx) {
   const dropdownId = `dropdown-${escapeHtml(settings.id)}-${label.replace(/\s+/g, '-').toLowerCase()}`;
 
   // Render sub-items
-  const subItemsHtml = (item.items || [])
+  const subItemsHtml = drawableItems(item.items)
     .map(subItem => renderDropdownSubItem(subItem, settings, currentHref, ctx))
     .filter(html => html !== '')
     .join('\n        ');
@@ -265,19 +284,13 @@ function renderSeparator() {
  * @returns {string} - HTML string of all items
  */
 function renderItems(items, settings, currentHref, ctx) {
-  if (!Array.isArray(items)) return '';
-
-  return items
+  return drawableItems(items)
     .map(item => {
-      // Check visibility for non-dropdown, non-separator items
-      if (item.type !== 'separator' && item.type !== 'divider') {
-        if (!isItemVisible(item, ctx)) return '';
-      }
-
-      // Separator
-      if (item.type === 'separator') {
+      if (isSeparator(item)) {
         return renderSeparator();
       }
+
+      if (!isItemVisible(item, ctx)) return '';
 
       // Dropdown
       if (item.type === 'dropdown') {
@@ -396,6 +409,42 @@ function renderOffcanvas(config, settings, currentHref, ctx) {
 }
 
 /**
+ * The content of a navbar file, read again only when the file changes: the panel saves it
+ * and a person may edit it by hand. Until v4.0.4 it was read once and for all, so the
+ * panel said « saved » and the site kept showing the old menu until it was restarted.
+ *
+ * A file that does not parse does not take away the menu in use.
+ *
+ * @param {string} filePath
+ * @param {Map<string, {version: string, config: object|null}>} cache
+ * @returns {object|null}
+ */
+function loadConfig(filePath, cache) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (_) {
+    console.warn(`[bootstrapNavbar] File not found: ${filePath}`);
+    cache.delete(filePath);
+    return null;
+  }
+
+  // The inode too: two saves in the same instant, of the same length, are two files.
+  const version = `${stat.mtimeMs}-${stat.size}-${stat.ino}`;
+  const known = cache.get(filePath);
+  if (known && known.version === version) return known.config;
+
+  let config = known ? known.config : null;
+  try {
+    config = loadJson5(filePath);
+  } catch (error) {
+    console.error(`[bootstrapNavbar] Error parsing ${filePath}${config ? ' (the previous version stays in use)' : ''}:`, error.message);
+  }
+  cache.set(filePath, { version, config });
+  return config;
+}
+
+/**
  * Main render function. Reads a navbar.{name}.json5 file and generates HTML.
  *
  * @param {object} options - Render options
@@ -483,32 +532,8 @@ function render(options, passData, isDebugMode, cache, servingConfig) {
   const navbarFileName = `navbar.${name}.json5`;
   const navbarFilePath = path.join(configSearchDir, navbarFileName);
 
-  // Cache key based on full file path
-  const cacheKey = navbarFilePath;
-
-  // Try cache first (production mode)
-  let config;
-  if (!isDebugMode && cache.has(cacheKey)) {
-    config = cache.get(cacheKey);
-  } else {
-    // Read and parse the JSON5 file
-    if (!fs.existsSync(navbarFilePath)) {
-      console.warn(`[bootstrapNavbar] File not found: ${navbarFilePath}`);
-      return '';
-    }
-
-    try {
-      config = loadJson5(navbarFilePath);
-    } catch (error) {
-      console.error(`[bootstrapNavbar] Error parsing ${navbarFilePath}:`, error.message);
-      return '';
-    }
-
-    // Cache in production mode
-    if (!isDebugMode) {
-      cache.set(cacheKey, config);
-    }
-  }
+  const config = loadConfig(navbarFilePath, isDebugMode ? new Map() : cache);
+  if (!config) return '';
 
   // Merge settings: defaults < file settings < runtime overrides
   const settings = {
@@ -538,6 +563,8 @@ function render(options, passData, isDebugMode, cache, servingConfig) {
 
 module.exports = {
   render,
+  drawableItems,
+  isSeparator,
   // Exported for testing
   isItemVisible,
   isActivePage,

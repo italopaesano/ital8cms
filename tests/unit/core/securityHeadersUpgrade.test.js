@@ -110,11 +110,12 @@ describe('il cookie `secure` e il 500 che prometteva di non essere', () => {
   // Misurato: `Cannot send secure cookie over unencrypted connection` → 500 su
   // ogni scrittura di sessione via HTTP, pagina di login compresa.
 
-  test('HTTPS + redirect attivo → secure, senza avvisi', () => {
-    // L'app non è raggiungibile in chiaro: la porta HTTP la serve il server di
-    // redirect, che non tocca le sessioni.
+  test('HTTPS + redirect attivo → decide la libreria a ogni richiesta, senza avvisi', () => {
+    // `true` rispondeva 500 al login quando HTTPS non era partito. Che su HTTPS il cookie
+    // sia davvero `secure`, e che nel ripiego si entri, è provato su un sito vero:
+    // tests/integration/httpsCertificates.test.js.
     expect(resolveSecureCookieFlag({ https: { enabled: true, AutoRedirectHttpPortToHttpsPort: true } }))
-      .toEqual({ secure: true, warning: null });
+      .toEqual({ secure: undefined, warning: null });
   });
 
   test('HTTPS con HTTP in PARALLELO → NON secure, e il boot lo dice', () => {
@@ -138,11 +139,15 @@ describe('il cookie `secure` e il 500 che prometteva di non essere', () => {
       expect(resolveSecureCookieFlag(conf)).toMatchObject({ secure: false });
     });
 
-  test('il valore restituito è un BOOLEANO, non la stringa « auto »', () => {
-    // `koa-session` 7 valida con zod e rifiuta la stringa: con `"auto"` il boot
-    // muore con uno ZodError e il CMS non parte (misurato nella v3.44.0).
-    for (const conf of [{ https: { enabled: true, AutoRedirectHttpPortToHttpsPort: true } }, {}]) {
-      expect(typeof resolveSecureCookieFlag(conf).secure).toBe('boolean');
+  test('koa-session accetta il valore restituito: la stringa « auto » no', () => {
+    // La 7 valida le opzioni: con `"auto"` il boot muore e il CMS non parte (misurato
+    // nella v3.44.0). Lo si chiede a lei, non a una regola scritta qui.
+    const Koa = require('koa');
+    const session = require('koa-session').default || require('koa-session');
+    const mount = (secure) => session({ secure }, Object.assign(new Koa(), { keys: ['x'.repeat(32)] }));
+    for (const conf of [{ https: { enabled: true, AutoRedirectHttpPortToHttpsPort: true } }, { https: { enabled: true } }, {}]) {
+      expect(() => mount(resolveSecureCookieFlag(conf).secure)).not.toThrow();
     }
+    expect(() => mount('auto')).toThrow();
   });
 });

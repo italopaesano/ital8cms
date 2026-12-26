@@ -1,4 +1,4 @@
-<!-- ital8doc v1-1 · tipo: README · lang: it · rev: 2 · ref -->
+<!-- ital8doc v1-1 · tipo: README · lang: it · rev: 3 · ref -->
 > 🌐 Italian reference edition (always up to date). English `README.md` is a stub until release.
 # adminAccessControl
 
@@ -9,7 +9,7 @@ Sistema di **controllo accessi basato su pattern** per gestire i permessi su tut
 ## Cosa fa
 
 - **Pattern matching:** esatto, wildcard (`*`, `**`) e regex.
-- **Priorità automatica:** i pattern più specifici vincono i conflitti.
+- **Priorità automatica:** nei conflitti decide il tipo di pattern (esatto, regex, `*`, `**`).
 - **Campo `access` obbligatorio:** tutte le rotte dei plugin DEVONO dichiarare i requisiti di accesso.
 - **Architettura ibrida:** regole JSON per le pagine + protezione a livello di codice (campo `access`) per le rotte dei plugin.
 - **`baseline` di zona in codice:** ogni zona dello spazio URL porta il proprio minimo d'accesso, indipendente da questo file. Il pannello admin resta protetto **a qualunque `adminPrefix`** e anche con `accessControl.json5` svuotato, illeggibile o cancellato.
@@ -73,7 +73,7 @@ risolve al caricamento leggendo `ital8Config.json5`: cambiare `adminPrefix` in
 |---|---|---|
 | `{{admin}}` | pannello admin | `adminPrefix` |
 | `{{adminThemeResources}}` | risorse del tema admin | `adminThemeResourcesPrefix` |
-| `{{api}}` | rotte dei plugin | `apiPrefix` |
+| `{{api}}` | rotte dei plugin: **qui non serve**, vedi *Le regole valgono per le pagine* | `apiPrefix` |
 | `{{pluginPages}}` | pagine dei plugin | `pluginPagesPrefix` |
 | `{{publicThemeResources}}` | risorse del tema pubblico | `publicThemeResourcesPrefix` |
 | `{{views}}` | views | `viewsPrefix` |
@@ -110,7 +110,22 @@ dalla GUI**: sono gli stessi controlli.
 | Wildcard singolo `*` | 300 | `/admin/*` | `/admin/users` (non `/admin/users/edit`) |
 | Wildcard ricorsivo `**` | 100 | `/admin/**` | `/admin/users`, `/admin/users/edit` (tutti i livelli) |
 
-Quando più pattern matchano lo stesso URL, **vince il più specifico**: `Esatto (1000) > Regex (500) > Wildcard-singolo (300) > Wildcard-ricorsivo (100)`. Per `/admin/users`, l'esatto vince sul `/admin/**`.
+Quando più pattern matchano lo stesso URL decide il **tipo**: `Esatto (1000) > Regex (500) > Wildcard-singolo (300) > Wildcard-ricorsivo (100)`. Per `/admin/users`, l'esatto vince sul `/admin/**`. Fra due dello stesso tipo vince il primo scritto nel file, non il più lungo: se ne serve un altro ordine, si scrive `priority`.
+
+### Una pagina, tutti i suoi nomi
+
+Una regola protegge la **pagina**, non un modo di scriverne l'indirizzo:
+
+- `/area/` e `/area/index.ejs` sono la stessa pagina (i file indice sono quelli di `ital8Config.json5 → indexFiles`): una regola su uno vale per l'altro. Vale anche una regola su `/area`, senza barra finale, che però può solo aggiungere una protezione (con `hideExtension` acceso `/area` è anche la pagina `/area.ejs`: per proteggere soltanto quella si scrive `/area.ejs`);
+- con `hideExtension` acceso, `/area/pagina` e `/area/pagina.ejs` sono la stessa;
+- l'indirizzo è letto come lo legge il server dei file: `/riservat%61/x` è `/riservata/x`. Un indirizzo che non si può decodificare riceve 400;
+- un pattern si può scrivere in chiaro (`/perché/**`) o copiare dal browser (`/perch%C3%A9/**`). Lo spazio si scrive sempre `%20`.
+
+Se due regole della stessa forza danno risposte diverse per due nomi della stessa pagina, vale la più severa.
+
+### Le regole valgono per le pagine
+
+Una rotta `/api/…` non passa da qui: chi può chiamarla lo decide il plugin a cui appartiene, col campo `access`. Una regola scritta solo per quelle rotte non proteggerebbe nulla, quindi il pannello **la rifiuta** dicendo perché; se è già nel file, il CMS parte e la segnala nel log. Una regola larga come `/**` va bene: vale per tutte le pagine.
 
 ## Campo `access` obbligatorio nelle rotte dei plugin
 
@@ -153,13 +168,15 @@ Quando un URL non matcha alcun pattern, decide la `defaultPolicy`:
 | `"deny"` | Nessuno può accedere (403 per tutti) |
 | `"requireAuth"` | Solo autenticati (redirect al login se non loggato) |
 
+Chi deve prima entrare è mandato a `redirectOnDenied` con `?referrerTo=<pagina chiesta>`: la pagina di login di `adminUsers` lo usa per portarlo lì dopo il login. Una pagina di login propria può fare lo stesso, purché controlli che sia un percorso del sito (`passData.plugin.adminUsers.returnUrl(passData)` lo fa).
+
 ## Admin UI
 
-Accesso: `/admin/adminAccessControl/` (ruoli root/admin `[0, 1]`). Editor JSON5 dell'intero file con validazione in tempo reale (sintassi, esistenza ruoli, validità pattern, conflitti), protezione delle regole hardcoded (mostrate ma non modificabili) e reference dei pattern. Al salvataggio valido le regole vengono salvate e il middleware si ricarica.
+Accesso: `/admin/adminAccessControl/` (ruoli root/admin `[0, 1]`). Editor JSON5 dell'intero file con validazione al salvataggio (sintassi, esistenza ruoli, validità pattern, regole senza effetto), protezione delle regole hardcoded (mostrate ma non modificabili) e reference dei pattern. Al salvataggio valido le regole vengono salvate e il middleware si ricarica.
 
 ## Per gli altri plugin
 
-`pluginSys.getSharedObject('adminAccessControl').checkAccess(url, user)` restituisce la stessa decisione del middleware (`{ allowed, reason, … }`) senza effetti. `url` è il percorso **senza** `globalPrefix`; `user` è `sessionUser(ctx)`. La usa il menu del pannello per nascondere le sezioni che l'utente non può aprire.
+`pluginSys.getSharedObject('adminAccessControl').checkAccess(url, user)` restituisce la stessa decisione del middleware (`{ allowed, reason, … }`) senza effetti. `url` è il percorso come lo restituisce `pathWithoutPrefix(ctx.path, globalPrefix)`: senza prefisso e decodificato; `user` è `sessionUser(ctx)`. La usa il menu del pannello per nascondere le sezioni che l'utente non può aprire.
 
 ## API (route, ruoli `[0, 1]`)
 
@@ -168,7 +185,7 @@ Accesso: `/admin/adminAccessControl/` (ruoli root/admin `[0, 1]`). Editor JSON5 
 | `GET` | `/api/adminAccessControl/rules` | Tutte le regole (hardcoded + custom) |
 | `GET` | `/api/adminAccessControl/rules-json` | `accessControl.json5` come stringa |
 | `POST` | `/api/adminAccessControl/rules` | Salva le regole modificate (valida prima) |
-| `POST` | `/api/adminAccessControl/test-access` *(futuro)* | Testa un URL contro le regole correnti |
+| `POST` | `/api/adminAccessControl/test-access` | Dice che cosa succede a un visitatore (`roleIds`, oppure `anonymous: true`) su un indirizzo. Per le pagine risponde dalle regole, per `/api/…` da ciò che dichiara il plugin |
 
 ## File
 

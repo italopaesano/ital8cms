@@ -239,7 +239,7 @@ Punti chiave:
 handler adminUsers
   rl = pluginSys.getSharedObject('rateLimiter')      # null se plugin disattivo
   ┌─ if (rl):
-  │    verdict = rl.checkCtx(ctx, 'adminLogin')
+  │    verdict = rl.checkCtx(ctx, 'adminLogin')      # se passa, il tentativo resta aperto
   │    if (verdict.blocked):
   │        redirect login.ejs?error=rateLimited&retryAfter=N   ← STOP
   │
@@ -272,20 +272,32 @@ middleware enforcement (gira dopo il router, solo su richieste non matchate)
 
 ## Identificazione del client (`lib/keyResolver.js`)
 
-La prima metà della chiave è l'**IP** del client. Due modalità:
+La prima metà della chiave è l'**IP** del client. Lo dice `core/resolveClientIp.js`,
+unico punto del CMS che legge `X-Forwarded-For`:
 
-- `trustProxy: false` (default) → usa `ctx.ip` (indirizzo della socket).
-  In ital8cms `app.proxy` non è impostato, quindi `ctx.ip` è l'IP reale della
-  connessione.
-- `trustProxy: true` → legge il **primo** valore di `X-Forwarded-For`
-  (`"client, proxy1, proxy2"` → `client`).
+- `trustProxy: false` (default) → l'indirizzo della socket. In ital8cms `app.proxy` non
+  è impostato, quindi è quello reale della connessione.
+- `trustProxy: true` → la voce di `X-Forwarded-For` contata **da destra** secondo
+  `trustedProxyCount` (l'ultima, con un proxy). Ogni proxy aggiunge in fondo l'indirizzo
+  da cui ha ricevuto: ciò che sta più a sinistra può averlo scritto il visitatore. Fino
+  alla v4.0.4 si leggeva la prima voce, e bastava cambiarla per provare password senza
+  limite. Una catena più corta dei proxy dichiarati non si crede: si torna alla socket.
 
-> ⚠️ **Sicurezza:** `X-Forwarded-For` è **falsificabile** dal client. Va abilitato
-> **solo** se ital8cms è dietro un reverse proxy fidato (es. nginx) che imposta
-> l'header. Altrimenti un attaccante può cambiare IP ad ogni richiesta e aggirare
-> il rate limit. Con `trustProxy: false` questo non è possibile.
+> ⚠️ `trustProxy: true` è una **promessa**: che al CMS si arrivi solo dal proxy. Se la
+> porta è raggiungibile direttamente, chi la raggiunge scrive l'header che vuole.
 
-Fallback finale: `ctx.ip` / `ctx.request.ip` / `'unknown'`.
+### Un indirizzo che è di tutti
+
+Dietro un proxy non dichiarato tutti i visitatori hanno l'indirizzo del proxy. Un indirizzo
+**locale o privato** letto dalla socket può quindi essere di chiunque, e per quello:
+
+- i blocchi restano **brevi**: la scala non arriva mai a quello lungo;
+- il ban globale (`globalLongBlock`) non si applica, nemmeno per un ban messo a mano.
+
+Fino alla v4.0.4 trenta password sbagliate da chiunque chiudevano il sito a tutti per 24
+ore. Il prezzo: su una rete interna senza proxy, chi insiste non riceve il blocco lungo. Il
+CMS riconosce il proxy dai suoi header e lo segnala una volta nel log e nel pannello
+(`getStats().sharedByProxy`): quale proxy credere lo decide l'amministratore.
 
 ---
 
@@ -338,6 +350,7 @@ Esempio di righe (`attempts.jsonl`):
 {
   "enabled": true,                 // off → l'oggetto condiviso è null
   "trustProxy": false,             // leggi IP da X-Forwarded-For (solo dietro proxy fidato)
+  "trustedProxyCount": 1,          // quanti proxy tuoi in fila: si conta da destra
 
   "defaults": {                    // policy ereditata da ogni regola
     "findWindowSeconds": 900,      // finestra di conteggio dei fallimenti
@@ -475,7 +488,12 @@ tentativi falliti. Riprova tra N minuti.").
 
 ## Considerazioni di sicurezza
 
-- **IP spoofing:** vedi `keyResolver` — `trustProxy` solo dietro proxy fidato.
+- **IP spoofing:** vedi *Identificazione del client* — `trustProxy` solo dietro proxy fidato.
+- **Tentativi contemporanei:** verificare una password richiede circa un decimo di secondo.
+  Se il fallimento si contasse solo dopo, sessanta richieste insieme passerebbero tutte. Un
+  tentativo lasciato passare vale quindi come un errore finché non se ne conosce l'esito
+  (`engine.holdAttempt`); si chiude da sé quando la risposta finisce, anche se il
+  chiamante dimentica di registrarlo.
 - **Auto-lockout:** l'enforcement (L2) esenta di default `/admin/**` e le risorse
   dei temi, per non chiudere fuori l'amministratore e permettere lo styling di
   un'eventuale pagina di blocco. Adegua `exemptPaths` se usi un `globalPrefix`

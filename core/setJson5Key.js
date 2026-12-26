@@ -45,7 +45,7 @@
  *
  * Throws su: argomenti non validi; file mancante / JSON5 non valido; root non
  * oggetto; parent inesistente o non-oggetto; `{` di apertura non su riga propria;
- * valore non serializzabile; fallimento della validazione post-scrittura.
+ * valore non serializzabile; valore non rileggibile (in tal caso NIENTE viene scritto).
  */
 
 'use strict';
@@ -145,7 +145,7 @@ async function setJson5Key(filePath, key, value, options = {}) {
     source, mask, depth, segments.slice(0, -1), options.afterKey || null, filePath
   );
 
-  let insertion = `\n${point.indent}"${leafKey}": ${serialized},`;
+  let insertion = `\n${point.indent}${JSON.stringify(leafKey)}: ${serialized},`;
   // Blocco che era vuoto: senza questo la `}` resterebbe sulla riga della chiave
   // appena inserita (`{ "k": 1,}` — valido, ma questi file li legge una persona).
   if (point.blockIsEmpty) insertion += `\n${point.parentIndent}`;
@@ -155,19 +155,18 @@ async function setJson5Key(filePath, key, value, options = {}) {
     + insertion
     + source.substring(point.offset);
 
-  // saveJson5 valida la stringa (json5.parse) e scrive atomico (temp + rename).
-  await saveJson5(filePath, updated);
-
-  // Sanity post-scrittura: il valore deve essere leggibile al path richiesto.
-  const after = loadJson5(filePath);
-  let actual = after;
+  // The check comes BEFORE the write: a file that would say something else is not written.
+  let actual = json5.parse(updated);
   for (const seg of segments) {
     actual = (actual === null || typeof actual !== 'object') ? undefined : actual[seg];
   }
   if (!deepEqual(actual, value)) {
     const pathDesc = segments.map((s) => `"${s}"`).join(' → ');
-    throw new Error(`setJson5Key: validazione post-scrittura fallita per il path ${pathDesc} in "${filePath}"`);
+    throw new Error(`setJson5Key: il path ${pathDesc} in "${filePath}" non risulterebbe leggibile: niente è stato scritto`);
   }
+
+  // saveJson5 valida la stringa (json5.parse) e scrive atomico (temp + rename).
+  await saveJson5(filePath, updated);
 
   // Un inserimento non sostituisce niente, quindi non può aver perso commenti:
   // `[]` è il valore giusto, non un segnaposto. La forma di ritorno resta

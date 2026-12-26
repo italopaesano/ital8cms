@@ -58,7 +58,7 @@ describe('bootstrapNavbar configDir', () => {
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     // Default: file esiste e contiene config valida
-    jest.spyOn(fs, 'existsSync').mockReturnValue(true);
+    jest.spyOn(fs, 'statSync').mockReturnValue({ mtimeMs: 1, size: 1, ino: 1 });
     loadJson5.mockReturnValue(VALID_NAVBAR_CONFIG);
   });
 
@@ -82,7 +82,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/pages/navbar.main.json5`
       );
       expect(result).not.toBe('');
@@ -99,7 +99,7 @@ describe('bootstrapNavbar configDir', () => {
         // servingConfig omesso
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/pages/navbar.main.json5`
       );
       expect(result).not.toBe('');
@@ -120,7 +120,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/navbar.main.json5`
       );
     });
@@ -136,7 +136,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/shared/navbar.main.json5`
       );
     });
@@ -163,7 +163,7 @@ describe('bootstrapNavbar configDir', () => {
       );
 
       // Entrambi devono cercare nello stesso path
-      const calls = fs.existsSync.mock.calls.map(c => c[0]);
+      const calls = fs.statSync.mock.calls.map(c => c[0]);
       const expectedPath = `${PROJECT_ROOT}/www/shared/navbar.nav1.json5`;
       expect(calls.filter(c => c === expectedPath)).toHaveLength(2);
     });
@@ -179,7 +179,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/navbars/global/navbar.main.json5`
       );
     });
@@ -199,7 +199,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/pluginPages/myPlugin/navbar.main.json5`
       );
     });
@@ -223,7 +223,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      const calls = fs.existsSync.mock.calls.map(c => c[0]);
+      const calls = fs.statSync.mock.calls.map(c => c[0]);
       expect(calls).toContain(`${PROJECT_ROOT}/pluginPages/pluginA/navbar.main.json5`);
       expect(calls).toContain(`${PROJECT_ROOT}/pluginPages/pluginB/navbar.main.json5`);
     });
@@ -245,7 +245,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/core/admin/webPages/usersManagment/navbar.admin.json5`
       );
     });
@@ -430,7 +430,7 @@ describe('bootstrapNavbar configDir', () => {
       );
 
       // Deve fare fallback alla directory del template, non a /shared
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/pages/navbar.main.json5`
       );
       expect(warnSpy).toHaveBeenCalledWith(
@@ -449,7 +449,7 @@ describe('bootstrapNavbar configDir', () => {
         { projectRoot: PROJECT_ROOT } // servingPaths mancante
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/pages/navbar.main.json5`
       );
     });
@@ -459,7 +459,7 @@ describe('bootstrapNavbar configDir', () => {
 
   describe('file non trovato', () => {
     test('ritorna stringa vuota se il file non esiste', () => {
-      fs.existsSync.mockReturnValue(false);
+      fs.statSync.mockImplementation(() => { throw new Error('ENOENT'); });
       const passData = createPassData(`${PROJECT_ROOT}/www/pages/home.ejs`);
 
       const result = navbarRenderer.render(
@@ -565,7 +565,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/pages/navbar.main.json5`
       );
     });
@@ -581,7 +581,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/pages/navbar.main.json5`
       );
     });
@@ -597,7 +597,7 @@ describe('bootstrapNavbar configDir', () => {
         SERVING_CONFIG
       );
 
-      expect(fs.existsSync).toHaveBeenCalledWith(
+      expect(fs.statSync).toHaveBeenCalledWith(
         `${PROJECT_ROOT}/www/shared/navbar.main.json5`
       );
     });

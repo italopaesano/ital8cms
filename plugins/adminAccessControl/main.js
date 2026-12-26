@@ -17,6 +17,7 @@ const RuleValidator = require('./lib/ruleValidator');
 const path = require('path');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { pathWithoutPrefix } = require('../../core/pathZoneResolver');
 
 // Carica configurazione principale per ottenere apiPrefix
 const ital8Conf = loadJson5(path.join(__dirname, '../../ital8Config.json5'));
@@ -26,6 +27,18 @@ let accessManager = null;
 let ruleValidator = null;
 let pluginSys = null;
 let pathPluginFolder = null;
+
+/**
+ * The sitemap lists only the pages anybody can read: when the rules change, so does it.
+ * Also at boot, for a site where seo is loaded first and did not have the rules yet.
+ */
+function refreshSitemap() {
+  try {
+    pluginSys.getSharedObject('seo', 'adminAccessControl')?.regenerate();
+  } catch (err) {
+    console.warn(`[adminAccessControl] Sitemap not updated with the new rules: ${err.message}`);
+  }
+}
 
 module.exports = {
   /**
@@ -57,6 +70,7 @@ module.exports = {
     }
 
     console.log('[adminAccessControl] ✓ Configuration validated successfully');
+    refreshSitemap();
     console.log('[adminAccessControl] ✓ Plugin loaded');
   },
 
@@ -210,6 +224,8 @@ module.exports = {
               return;
             }
 
+            refreshSitemap();
+
             ctx.body = {
               success: true,
               message: 'Rules saved successfully'
@@ -258,8 +274,12 @@ module.exports = {
             // Simula utente con ruoli specificati, oppure nessun utente.
             const mockUser = asAnonymous ? null : { roleIds };
 
+            // The address may be typed or pasted from the browser: read it as a request.
+            const address = pathWithoutPrefix(String(url).split(/[?#]/)[0], ital8Conf.globalPrefix);
+
             // Testa accesso
-            const accessResult = accessManager.checkAccess(url, mockUser);
+            const accessResult = ruleValidator.checkRouteAccess(address, mockUser)
+              || accessManager.checkAccess(address, mockUser);
 
             ctx.body = {
               success: true,
