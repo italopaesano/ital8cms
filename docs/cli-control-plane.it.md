@@ -288,8 +288,8 @@ veda una pagina di login; il caso completo è
 [l'assetto `publicOnly`](#assetto-sito-vetrina-publiconly).
 
 > ℹ️ **Da non confondere con `loggedReservedPrefix`** (in
-> `data/adminUsers/pluginConfig.json5`): quello è un elenco di prefissi —
-> `/reserved`, `/private`, … — per cui il plugin `adminUsers` **richiede il
+> `data/adminUsers/pluginConfig.json5`): quello è un elenco di prefissi,
+> vuoto di partenza, per cui il plugin `adminUsers` **richiede il
 > login**. Nomi simili, concetti opposti: `loggedReservedPrefix` decide *cosa
 > protegge* l'autenticazione, `reserved stop` decide *se l'autenticazione esiste*
 > agli occhi di chi visita il sito.

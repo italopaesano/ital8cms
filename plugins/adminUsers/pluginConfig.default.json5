@@ -27,11 +27,12 @@
     "koa-session": "^7.0.2"
   },
   "custom": {
-    "loggedReservedPrefix": [
-      "/reserved",
-      "/private",
-      "/lib"
-    ],
+    // Pagine e file del sito che vede solo chi ha fatto il login. Vuoto = nessuno: lo decide
+    // chi fa il sito. Si scrive come comincia l'indirizzo, con le due barre: "/soci/" chiude
+    // la cartella www/soci e tutto ciò che contiene. Senza la barra finale "/lib" chiuderebbe
+    // anche "/libri/". Vale dal riavvio successivo.
+    // Per scegliere i ruoli, o portare al login: « Controllo Accessi » nel pannello.
+    "loggedReservedPrefix": [],
     "redirectToHttpReferer": true,
     "defaultLoginRedirectURL": "/api/adminUsers/logged",
     "useLoginStatusBox": true

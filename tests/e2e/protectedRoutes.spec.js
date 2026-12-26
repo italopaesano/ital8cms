@@ -9,7 +9,6 @@ const { TEST_PASSWORD, TEST_USERS, URLS } = require('./testConstants');
  * e che URL pubblici siano sempre accessibili.
  *
  * Copre:
- * - Reserved paths (/reserved, /private, /lib) - middleware adminUsers
  * - Admin paths (/admin/**) - middleware accessControl
  * - Protected plugin pages - custom rules accessControl
  * - Public pages - always accessible
@@ -42,41 +41,6 @@ test.describe('Public Pages - No Auth Required', () => {
   test('logged API should be accessible without login (returns not-logged status)', async ({ page }) => {
     const response = await page.request.get(URLS.loggedApi);
     expect(response.status()).toBe(200);
-  });
-});
-
-// ========================================================================
-// Reserved Paths - adminUsers Middleware (/reserved, /private, /lib)
-// ========================================================================
-test.describe('Reserved Paths - Require Authentication', () => {
-  test('/reserved/ should return 401 when not authenticated', async ({ page }) => {
-    const response = await page.request.get(URLS.reservedPage, {
-      maxRedirects: 0
-    });
-    // Middleware returns 401 with JSON body
-    expect(response.status()).toBe(401);
-  });
-
-  test('/private/ should return 401 when not authenticated', async ({ page }) => {
-    const response = await page.request.get(URLS.privatePage, {
-      maxRedirects: 0
-    });
-    expect(response.status()).toBe(401);
-  });
-
-  test('/lib/ should return 401 when not authenticated', async ({ page }) => {
-    const response = await page.request.get(URLS.libPage, {
-      maxRedirects: 0
-    });
-    expect(response.status()).toBe(401);
-  });
-
-  test('reserved path should return access denied message', async ({ page }) => {
-    const response = await page.request.get(URLS.reservedPage, {
-      maxRedirects: 0
-    });
-    const body = await response.json();
-    expect(body.message).toContain('Accesso negato');
   });
 });
 

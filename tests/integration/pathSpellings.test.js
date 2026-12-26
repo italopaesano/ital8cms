@@ -18,7 +18,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const setJson5Key = require('../../core/setJson5Key');
-const { LIMITED_USER, TrialClient, createTrialSite, expectStarted, removeTrialSite, startTrialSite, stopTrialSites } = require('./trialSite');
+const { LIMITED_USER, TrialClient, createTrialSite, expectStarted, removeTrialSite, reserveFolders, startTrialSite, stopTrialSites } = require('./trialSite');
 
 jest.setTimeout(180000);
 
@@ -211,6 +211,7 @@ describe('no way of writing an address goes round the rules', () => {
   test('« reserved stop » and the folders of loggedReservedPrefix close every spelling too', async () => {
     fs.mkdirSync(inSite('www/private'), { recursive: true });
     fs.writeFileSync(inSite('www/private/doc.txt'), SECRET);
+    await reserveFolders(site, ['/private']);
     const state = inSite('core/cliBridge/state.json5');
     fs.writeFileSync(state, '{ "public": "running", "reserved": "stopped" }');
     await serve({ rejectNonCanonicalPaths: false });

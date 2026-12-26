@@ -27,6 +27,7 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
     - Un indirizzo locale, che può essere di tutti i visitatori, riceve solo blocchi brevi: qualche password sbagliata non chiude più il sito a tutti.
     - Un logout chiude la sessione, e non solo il browser: una copia del cookie apriva l'account fino a 24 ore. Le altre sessioni dello stesso utente restano aperte.
     - Il testo dei ruoli, nell'anteprima delle navbar, poteva portare codice nel browser di chi la apriva.
+    - **`adminUsers` non riserva più nessun indirizzo di partenza.** `/reserved`, `/private` e `/lib` erano indirizzi di prova, e `/lib` chiudeva anche `/libri/`. Un sito esistente conserva il suo elenco: chi non lo usa lo svuota, `"loggedReservedPrefix": []` in `/data/adminUsers/pluginConfig.json5`, e riavvia.
     - Una regola di accesso con priorità negativa non veniva mai applicata, e un ruolo scritto senza parentesi in una navbar non contava: la voce la vedevano tutti.
   - **Login e utenti:**
     - Dopo il login si torna alla pagina chiesta. Si finiva sempre sulla home.

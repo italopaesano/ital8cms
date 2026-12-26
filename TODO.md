@@ -47,15 +47,13 @@ senza rimando sono descritte per intero qui perché non hanno una voce propria a
       stessa cosa, e media, sitemap e navbar lo seguono); *(b)* realizzarla, con un punto
       solo che dice quale cartella è servita al posto dei sei che oggi compongono
       `wwwPath`, sapendo che chi l'ha accesa vedrebbe cambiare sito all'aggiornamento.
-- [ ] **`/lib` chiude anche `/libri/`.** In `adminUsers`, `loggedReservedPrefix` guarda come
-      comincia l'indirizzo, non la cartella intera. Con le impostazioni di partenza
-      (`/reserved`, `/private`, `/lib`) una pagina `www/libri/index.ejs`, o
-      `www/libreria.ejs`, risponde 401 a chi non è entrato (misurato). Le uscite: *(a)*
-      togliere `/lib` dall'elenco di partenza (consigliata per prima: vale per le
-      installazioni nuove e non apre niente a nessuno); *(b)* confrontare per cartella
-      intera, come le regole di accesso — ma chi oggi protegge `/private-clienti/`
-      scrivendo `/private` se lo troverebbe aperto dopo l'aggiornamento, in silenzio;
-      *(c)* lasciare com'è e dirlo nel commento del file.
+- [ ] **`loggedReservedPrefix` di `adminUsers`: ripensarlo.** Dalla v4.0.5 l'elenco di
+      partenza è vuoto (deciso il 26/12/2026: `/reserved`, `/private` e `/lib` erano indirizzi
+      di prova, e `/lib` chiudeva anche `/libri/`). Resta il meccanismo: guarda come comincia
+      l'indirizzo e non la cartella, risponde 401 senza portare al login, vale dal riavvio, il
+      collaudo di « Controllo Accessi » non lo conosce, e un valore sbagliato non è segnalato:
+      `"soci"` senza barra non protegge nulla, `"/"` chiude anche la pagina di login (misurato).
+      Le regole di accesso fanno già tutto questo, con cartelle, espressioni regolari e ruoli.
 - [x] ~~**Quattro nomi da confermare per le zone dello spazio URL** → §9.~~
       **Chiusi il 2026-10-30.** Confermati `{{admin}}` (nome di **zona**, non di chiave:
       la zona `site` non ha un `sitePrefix`, quindi lo schema « nome della chiave » non

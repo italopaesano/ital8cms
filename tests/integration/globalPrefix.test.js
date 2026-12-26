@@ -318,6 +318,7 @@ describe('i plugin veri, con globalPrefix configurato', () => {
         const real = jest.requireActual('../../core/loadJson5');
         return Object.assign((file, ...rest) => {
           const data = real(file, ...rest);
+          if (String(file).endsWith('adminUsers/pluginConfig.json5')) return { ...data, custom: { ...data.custom, loggedReservedPrefix: ['/reserved', '/private'] } };
           return path.basename(String(file)) === 'ital8Config.json5' ? { ...data, globalPrefix: prefix } : data;
         }, real);
       });
@@ -337,7 +338,7 @@ describe('i plugin veri, con globalPrefix configurato', () => {
   describe.each([['senza prefisso', ''], ['con /cms', '/cms']])('%s', (_, prefix) => {
     test('le cartelle riservate non si aprono senza login', async () => {
       const [middleware] = loadWithPrefix('plugins/adminUsers/main.js', prefix).getMiddlewareToAdd({});
-      for (const folder of ['/reserved', '/private', '/lib']) {
+      for (const folder of ['/reserved', '/private']) {
         const target = `${prefix}${folder}/x.html`;
         expect(await request(middleware, target)).toEqual({ path: target, served: false, status: 401 });
         const logged = await request(middleware, target, { authenticated: true, user: { username: 'u', roleIds: [2] } });

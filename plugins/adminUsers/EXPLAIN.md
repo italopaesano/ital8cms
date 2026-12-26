@@ -83,7 +83,7 @@ Con `redirectToHttpReferer: false` si va sempre a `defaultLoginRedirectURL`.
     "ejs": ">=3.1.9"
   },
   "custom": {
-    "loggedReservedPrefix": ["/reserved", "/private", "/lib"],// prfix nei quali sarà automaticamente richiesta di essere logati 
+    "loggedReservedPrefix": [],// inizi di indirizzo che richiedono il login, es. ["/soci/"]; di partenza nessuno
     "defaultLoginRedirectURL": "/api/adminUsers/logged",// url di default per il redirect dopo che illogi ha avuto successo
     }
   }
