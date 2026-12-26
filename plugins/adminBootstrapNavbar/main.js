@@ -24,7 +24,7 @@ const navbarTemplates = require('./lib/navbarTemplates');
 // would leave the preview - which renders inside the admin panel, in the browser
 // of a root/admin - with the original behaviour. See REVIEW-2026-12 -> A1.
 const { validateIconMarkup } = require('../bootstrapNavbar/lib/navbarIconValidator');
-const { drawableItems } = require('../bootstrapNavbar/lib/navbarRenderer');
+const { drawableItems, isSeparator } = require('../bootstrapNavbar/lib/navbarRenderer');
 
 let myPluginSys = null;
 let cachedNavbarList = null; // Cached scan results
@@ -599,12 +599,8 @@ function renderPreviewWithIndicators(config, settings, navbarRenderer) {
  */
 function renderPreviewItems(items, settings) {
   return drawableItems(items).map(item => {
-    if (item.type === 'separator') {
+    if (isSeparator(item)) {
       return '<li class="nav-item"><span class="nav-link disabled px-1">|</span></li>';
-    }
-
-    if (item.type === 'divider') {
-      return '<li><hr class="dropdown-divider"></li>';
     }
 
     const indicator = getVisibilityIndicator(item);
@@ -615,7 +611,7 @@ function renderPreviewItems(items, settings) {
       const icon = item.icon ? `${validateIconMarkup(item.icon).safe} ` : '';
       const label = escapeHtml(item.label || '');
       const subItems = drawableItems(item.items).map(subItem => {
-        if (subItem.type === 'divider') {
+        if (isSeparator(subItem)) {
           return '<li><hr class="dropdown-divider"></li>';
         }
         const subIndicator = getVisibilityIndicator(subItem);

@@ -7,6 +7,10 @@
  * - Settings values
  * - Item structure
  * - Internal link existence
+ *
+ * An error stops the save, so it is only for what the site would leave out or draw wrong.
+ * What it draws well — a menu without `settings`, an entry with an icon and no label — can
+ * always be saved: at most a warning.
  */
 
 const fs = require('fs');
@@ -56,8 +60,8 @@ function validate(content, options = {}) {
     return { valid: false, errors: ['The file must contain an object: { settings: { … }, sections: { … } }'], warnings };
   }
 
-  if (!isPlainObject(config.settings)) {
-    errors.push('Missing or invalid "settings" object');
+  if (config.settings !== undefined && !isPlainObject(config.settings)) {
+    errors.push('Invalid "settings": it must be an object');
   }
 
   if (!isPlainObject(config.sections)) {
@@ -70,7 +74,7 @@ function validate(content, options = {}) {
   }
 
   // 3. Validate settings
-  validateSettings(config.settings, errors, warnings);
+  validateSettings(config.settings || {}, errors, warnings);
 
   // 4. Validate sections
   for (const side of ['left', 'right']) {
@@ -93,8 +97,10 @@ function validateSettings(settings, errors, warnings) {
     errors.push(`settings.type: invalid value "${settings.type}". Must be one of: ${VALID_TYPES.join(', ')}`);
   }
 
-  // id
-  if (!settings.id || typeof settings.id !== 'string' || settings.id.trim() === '') {
+  // id: without one the renderer has its own
+  if (settings.id === undefined) {
+    warnings.push('settings.id: missing, "navbarMain" is used. Two navbars in the same page need one each');
+  } else if (typeof settings.id !== 'string' || settings.id.trim() === '') {
     errors.push('settings.id: must be a non-empty string');
   }
 
@@ -142,18 +148,20 @@ function validateItems(items, sectionPath, errors, warnings, options) {
     }
 
     // `icon` is the one field the renderer interpolates as raw HTML
-    if (item.icon !== undefined) {
+    if (item.icon) {
       const iconCheck = validateIconMarkup(item.icon);
       if (!iconCheck.valid) {
         errors.push(`${itemPath}.icon: ${iconCheck.reason}`);
       }
     }
 
+    // Something to read, or an icon: social networks and the home often have only that
+    if (item.label ? typeof item.label !== 'string' : !item.icon) {
+      errors.push(`${itemPath}: ${item.type === 'dropdown' ? 'dropdown' : 'item'} must have a "label" string, or an icon`);
+    }
+
     // Dropdown
     if (item.type === 'dropdown') {
-      if (!item.label || typeof item.label !== 'string') {
-        errors.push(`${itemPath}: dropdown must have a "label" string`);
-      }
       if (!item.items || !Array.isArray(item.items)) {
         errors.push(`${itemPath}: dropdown must have an "items" array`);
       } else {
@@ -161,11 +169,6 @@ function validateItems(items, sectionPath, errors, warnings, options) {
       }
       validateVisibility(item, itemPath, warnings, options);
       return;
-    }
-
-    // Regular item
-    if (!item.label || typeof item.label !== 'string') {
-      errors.push(`${itemPath}: item must have a "label" string`);
     }
 
     // An address that runs code when clicked (`javascript:`)

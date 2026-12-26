@@ -111,11 +111,11 @@ describe('navbarValidator', () => {
   // ─── Required Structure ───────────────────────────────────────────────────
 
   describe('required top-level structure', () => {
-    test('missing settings object is an error', () => {
+    // The site draws it with its defaults, so the panel must be able to save it.
+    test('missing settings object is only worth a warning', () => {
       const content = JSON.stringify({ sections: { left: [], right: [] } });
       const result = validate(content);
-      expect(result.valid).toBe(false);
-      expect(result.errors).toContainEqual(expect.stringContaining('Missing or invalid "settings"'));
+      expect(result).toEqual({ valid: true, errors: [], warnings: [expect.stringContaining('settings.id')] });
     });
 
     test('missing sections object is an error', () => {
@@ -129,7 +129,7 @@ describe('navbarValidator', () => {
       const content = JSON.stringify({ settings: 'not-an-object', sections: { left: [], right: [] } });
       const result = validate(content);
       expect(result.valid).toBe(false);
-      expect(result.errors).toContainEqual(expect.stringContaining('Missing or invalid "settings"'));
+      expect(result.errors).toContainEqual(expect.stringContaining('Invalid "settings"'));
     });
 
     test('sections as non-object is an error', () => {
@@ -139,8 +139,8 @@ describe('navbarValidator', () => {
       expect(result.errors).toContainEqual(expect.stringContaining('Missing or invalid "sections"'));
     });
 
-    test('both missing stops validation early', () => {
-      const content = JSON.stringify({});
+    test('both wrong stops validation early', () => {
+      const content = JSON.stringify({ settings: [], sections: 5 });
       const result = validate(content);
       expect(result.valid).toBe(false);
       expect(result.errors.length).toBe(2);
@@ -162,13 +162,13 @@ describe('navbarValidator', () => {
       expect(result.errors).toContainEqual(expect.stringContaining('settings.type'));
     });
 
-    test('missing id is an error', () => {
+    test('missing id is a warning: the renderer has its own', () => {
       const content = JSON.stringify({
         settings: { type: 'horizontal' },
         sections: { left: [], right: [] },
       });
       const result = validate(content);
-      expect(result.errors).toContainEqual(expect.stringContaining('settings.id'));
+      expect(result).toEqual({ valid: true, errors: [], warnings: [expect.stringContaining('settings.id')] });
     });
 
     test('empty string id is an error', () => {

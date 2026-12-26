@@ -226,18 +226,20 @@ Validates navbar JSON5 configuration with comprehensive checks.
 - `VALID_POSITIONS` — `['start', 'end']`
 - `VALID_SHOW_WHEN` — `['authenticated', 'unauthenticated']`
 
+An **error stops the save**: it means that the site would leave something out, or draw it differently from how it is written. What the site draws well can always be saved (`tests/unit/adminBootstrapNavbar/savableNavbar.test.js` compares the two, value by value).
+
 **Validation checks:**
 
 1. **JSON5 syntax** — Parse errors
-2. **Required structure** — `settings` and `sections` objects
+2. **Required structure** — `sections` object; `settings`, if there, must be an object too
 3. **Settings validation:**
    - `type` (error if invalid)
-   - `id` (error if missing or empty)
+   - `id` (error if empty; warning if missing: the renderer uses `navbarMain`)
    - `colorScheme`, `expandAt`, `position` (warnings if unexpected)
    - `autoActive`, `offcanvasAlways` (warnings if non-boolean)
 4. **Item validation:**
-   - Regular items: `label` required (string)
-   - Dropdowns: `label` and `items` array required, sub-items validated recursively
+   - Regular items: a `label` (string) or an `icon`
+   - Dropdowns: the same, and an `items` array, whose entries are validated recursively
    - Separators/dividers: no required fields
 5. **Visibility validation:**
    - `showWhen`: must be `"authenticated"` or `"unauthenticated"`

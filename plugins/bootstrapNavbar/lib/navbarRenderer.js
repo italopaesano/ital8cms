@@ -46,6 +46,12 @@ function drawableItems(items) {
 }
 
 /**
+ * « separator » is meant for the bar and « divider » for a dropdown, but whoever swaps them
+ * wants a line all the same: until v4.0.4 it was drawn as a link to nowhere.
+ */
+const isSeparator = (item) => item.type === 'separator' || item.type === 'divider';
+
+/**
  * Escapes HTML special characters to prevent XSS
  * @param {string} str - String to escape
  * @returns {string} - Escaped string
@@ -209,7 +215,7 @@ function renderNavItem(item, settings, currentHref) {
  */
 function renderDropdownSubItem(subItem, settings, currentHref, ctx) {
   // Divider
-  if (subItem.type === 'divider') {
+  if (isSeparator(subItem)) {
     return `<li><hr class="dropdown-divider"></li>`;
   }
 
@@ -280,15 +286,11 @@ function renderSeparator() {
 function renderItems(items, settings, currentHref, ctx) {
   return drawableItems(items)
     .map(item => {
-      // Check visibility for non-dropdown, non-separator items
-      if (item.type !== 'separator' && item.type !== 'divider') {
-        if (!isItemVisible(item, ctx)) return '';
-      }
-
-      // Separator
-      if (item.type === 'separator') {
+      if (isSeparator(item)) {
         return renderSeparator();
       }
+
+      if (!isItemVisible(item, ctx)) return '';
 
       // Dropdown
       if (item.type === 'dropdown') {
@@ -562,6 +564,7 @@ function render(options, passData, isDebugMode, cache, servingConfig) {
 module.exports = {
   render,
   drawableItems,
+  isSeparator,
   // Exported for testing
   isItemVisible,
   isActivePage,
