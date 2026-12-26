@@ -47,6 +47,15 @@ senza rimando sono descritte per intero qui perché non hanno una voce propria a
       stessa cosa, e media, sitemap e navbar lo seguono); *(b)* realizzarla, con un punto
       solo che dice quale cartella è servita al posto dei sei che oggi compongono
       `wwwPath`, sapendo che chi l'ha accesa vedrebbe cambiare sito all'aggiornamento.
+- [ ] **`/lib` chiude anche `/libri/`.** In `adminUsers`, `loggedReservedPrefix` guarda come
+      comincia l'indirizzo, non la cartella intera. Con le impostazioni di partenza
+      (`/reserved`, `/private`, `/lib`) una pagina `www/libri/index.ejs`, o
+      `www/libreria.ejs`, risponde 401 a chi non è entrato (misurato). Le uscite: *(a)*
+      togliere `/lib` dall'elenco di partenza (consigliata per prima: vale per le
+      installazioni nuove e non apre niente a nessuno); *(b)* confrontare per cartella
+      intera, come le regole di accesso — ma chi oggi protegge `/private-clienti/`
+      scrivendo `/private` se lo troverebbe aperto dopo l'aggiornamento, in silenzio;
+      *(c)* lasciare com'è e dirlo nel commento del file.
 - [x] ~~**Quattro nomi da confermare per le zone dello spazio URL** → §9.~~
       **Chiusi il 2026-10-30.** Confermati `{{admin}}` (nome di **zona**, non di chiave:
       la zona `site` non ha un `sitePrefix`, quindi lo schema « nome della chiave » non
@@ -1327,6 +1336,13 @@ Non sono debito, ma direzioni: il dettaglio vive in
       `setJson5Key` non sa fare), oppure **dichiarare che i file di dati non portano
       commenti** e togliere l'intestazione dai loro `.default` — chiudendo la
       contraddizione dalla parte opposta.
+- [ ] **Le statistiche leggono tutto in un colpo.** Con 400 000 visite nel periodo scelto,
+      ogni aggiornamento della pagina di `adminAnalytics` ferma il sito circa un secondo
+      (misurato): i file si leggono, si interpretano e si contano senza mai cedere il
+      passo alle altre richieste. Con poche decine di migliaia di visite non si nota. Le
+      strade: contare a pezzi, cedendo il passo fra uno e l'altro, oppure tenere un
+      riassunto per ogni giorno già concluso e rileggere solo quello di oggi. (Fonte:
+      revisione del codice, v4.0.5.)
 - [ ] **🔍 Rivedere la strategia di backup, e i nomi che la rendono illeggibile.**
       *(Emerso in v3.18.0, chiudendo D6.)* Sotto `backups/` convivono **due sistemi
       diversi che non si conoscono fra loro**, e la confusione comincia dai nomi.
