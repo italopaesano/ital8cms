@@ -39,7 +39,7 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
     - Una regola di accesso su `/**`, salvata dal pannello, impediva il riavvio.
     - Il certificato rinnovato da certbot si carica senza riavviare. `https.hotReload.debounceMs` è ora ogni quanto si guarda il file.
   - **Pannello:**
-    - Una navbar salvata si vede subito, non al riavvio; un file che si rompe non toglie il menu in uso.
+    - Una navbar salvata si vede subito, non al riavvio; un file che si rompe non toglie il menu in uso. Un `divider` fuori da un menu a tendina era un link a niente: ora è una riga.
     - L'editor delle pagine lavora nella cartella che il sito serve (`wwwPath`), e cambia solo il segnaposto chiesto: un testo come `$100` rovinava la pagina.
     - Rinominare un file di `media` con soli caratteri non latini lo faceva sparire dall'elenco.
     - L'anteprima SEO dava errore per le pagine con una regola.
