@@ -16,8 +16,7 @@
  * - Debug mode: rilegge seoPages.json5 ad ogni richiesta
  * - Pagine admin: inietta automaticamente robots noindex, nofollow
  *
- * DIPENDENZE: Nessuna. adminAccessControl e adminUsers, se ci sono, dicono quali pagine
- *   sono pubbliche (sitemap)
+ * DIPENDENZE: Nessuna. adminAccessControl, se c'è, dice quali pagine sono pubbliche (sitemap)
  * WEIGHT: 5 (dopo simpleI18n -10, prima di bootstrapNavbar 10)
  */
 
@@ -236,13 +235,11 @@ module.exports = {
   },
 
   /**
-   * Can a visitor who has not logged in read this page? The answer is the one he would get:
-   * from the access rules, and from the folders adminUsers keeps for logged users.
+   * Can a visitor who has not logged in read this page? The answer is the one he would get.
    */
   _isPublic(page) {
     const rules = this.pluginSys.getSharedObject('adminAccessControl', 'seo');
-    const users = this.pluginSys.getSharedObject('adminUsers', 'seo');
-    return !(rules && !rules.checkAccess(page, null).allowed) && !(users && users.needsLogin(page));
+    return !rules || rules.checkAccess(page, null).allowed;
   },
 
   /**

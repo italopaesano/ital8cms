@@ -17,6 +17,7 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
 - v4.0.5 (2026-12-26): **Correzioni nate dalla revisione di tutto il codice** - Escono anche queste con la `0.0.1-beta.14`. Al primo avvio il box `[MIGRATE]` propone un comando per `rateLimiter`, che gli aggiunge la chiave `trustedProxyCount`.
   - **⚠️ Che cosa può comportarsi in modo diverso:**
     - **Una regola di accesso vale per la pagina, comunque la si chiami:** `/area/` è anche `/area/index.ejs`, `/pagina` è anche `/pagina.ejs` dove l'estensione è nascosta, e una regola su `/area` protegge la cartella. Una pagina che per questo era rimasta aperta ora chiede il login; il collaudo in « Controllo Accessi » dice chi vede che cosa.
+    - **`loggedReservedPrefix` di `adminUsers` non c'è più:** chi vede una pagina lo decidono solo le regole di « Controllo Accessi », che in più portano al login e scelgono i ruoli. Di partenza riservava `/reserved`, `/private` e `/lib`, indirizzi di prova; e `/lib` chiudeva anche `/libri/`. Se una tua cartella era chiusa così, scrivi una regola: `"/cartella/**": { "requiresAuth": true, "allowedRoles": [] }`.
     - **Dietro un proxy**, `rateLimiter` va avvisato come `sentinel`: `trustProxy: true`, e `trustedProxyCount` se i proxy sono più d'uno (nginx dietro un CDN). Finché non lo si fa, il log e il pannello lo ricordano. → [`docs/https.it.md`](./docs/https.it.md)
     - **Il pannello rifiuta, dicendo perché,** di spegnere un plugin senza cui il CMS non riparte, di salvare una navbar che romperebbe le pagine, e di salvare una regola scritta solo per rotte `/api/…`, che non proteggerebbe nulla: chi può chiamare una rotta lo decide il suo plugin.
     - **La sitemap si riscrive al primo avvio:** escono le pagine che chiedono il login, e gli indirizzi senza estensione che il sito non serve.
@@ -27,7 +28,6 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
     - Un indirizzo locale, che può essere di tutti i visitatori, riceve solo blocchi brevi: qualche password sbagliata non chiude più il sito a tutti.
     - Un logout chiude la sessione, e non solo il browser: una copia del cookie apriva l'account fino a 24 ore. Le altre sessioni dello stesso utente restano aperte.
     - Il testo dei ruoli, nell'anteprima delle navbar, poteva portare codice nel browser di chi la apriva.
-    - **`adminUsers` non riserva più nessun indirizzo di partenza.** `/reserved`, `/private` e `/lib` erano indirizzi di prova, e `/lib` chiudeva anche `/libri/`. Un sito esistente conserva il suo elenco: chi non lo usa lo svuota, `"loggedReservedPrefix": []` in `/data/adminUsers/pluginConfig.json5`, e riavvia.
     - Una regola di accesso con priorità negativa non veniva mai applicata, e un ruolo scritto senza parentesi in una navbar non contava: la voce la vedevano tutti.
   - **Login e utenti:**
     - Dopo il login si torna alla pagina chiesta. Si finiva sempre sulla home.
@@ -47,7 +47,7 @@ Storico delle modifiche del progetto e della documentazione (voci dalla più rec
   - **SEO:** con le impostazioni di partenza ogni pagina dichiarava ai motori di ricerca e ai social il proprio indirizzo senza `.ejs`, che risponde 404. `canonicalCleanUrl` vale ora solo dove il sito nasconde davvero l'estensione. Le regole di una pagina valgono anche per la sitemap: quella su `/` non ci arrivava.
   - **`wwwCustomPath`, nei temi, non ha mai avuto effetto:** il server non lo legge, e la documentazione diceva il contrario. Per servire le pagine di un tema si imposta `wwwPath`. Se realizzarlo o toglierlo è fra le decisioni aperte in [`TODO.md`](./TODO.md).
   - **Per chi scrive plugin:**
-    - `adminUsers` condivide anche `closeSession(ctx)`, l'unico modo per scollegare qualcuno davvero, e `needsLogin(pagina)`.
+    - `adminUsers` condivide anche `closeSession(ctx)`, l'unico modo per scollegare qualcuno davvero.
     - L'indirizzo di un visitatore si chiede a `core/resolveClientIp.js`; il percorso di una richiesta, prima di un confronto, a `pathWithoutPrefix()`.
     - `setJson5Key` ed `editJson5` scrivono bene anche una chiave con barre rovesciate o virgolette.
     - Allo spegnimento, `shutdownPlugin()` parte appena finiscono le richieste in lavorazione, senza aspettare chi sta scaricando.

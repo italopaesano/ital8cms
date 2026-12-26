@@ -388,7 +388,7 @@ Il merge additivo sa solo **aggiungere** chiavi. Quando un `.default` evolve con
 > `adminAccessControl` (`-5`), vincolato da `adminUsers` (`0`).
 >
 > Sulla configurazione distribuita i plugin che contribuiscono **davvero** un
-> middleware sono **sette** — `simpleI18n`, `idleWatch`, `analytics`, `adminUsers`,
+> middleware sono **sei** — `simpleI18n`, `idleWatch`, `analytics`,
 > `adminAccessControl`, `urlRedirect`, `rateLimiter` — e in quest'ordine. Altri tre
 > (`admin`, `csrfProtection`, `mailer`) **dichiarano** `getMiddlewareToAdd()` ma
 > restituiscono un array vuoto: non sono nella catena, e ragionare sull'annidamento

@@ -148,12 +148,6 @@ async function copyTrialSite(site) {
   return copy;
 }
 
-/** Folders for logged users only (none, as shipped). Its settings move to /data at the first start. */
-async function reserveFolders(site, folders) {
-  const live = ['data', 'plugins'].map((root) => path.join(site.dir, root, 'adminUsers/pluginConfig.json5')).find((f) => fs.existsSync(f));
-  await setJson5Key(live, ['custom', 'loggedReservedPrefix'], folders);
-}
-
 /** Paths relative to the site, sorted; dependencies and symlinks excluded. */
 function listFiles(dir, inside, { folders = false } = {}) {
   const found = [];
@@ -456,7 +450,6 @@ module.exports = {
   pluginNamesOf,
   recordedAccesses,
   removeTrialSite,
-  reserveFolders,
   setDataFolderFlag,
   startTrialSite,
   stopTrialSites,

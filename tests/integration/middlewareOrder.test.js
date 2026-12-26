@@ -130,7 +130,7 @@ describe('ordine dei middleware — chi osserva sta prima di chi interrompe', ()
     }
   });
 
-  test('CHI contribuisce davvero un middleware — sette, non dieci', () => {
+  test('CHI contribuisce davvero un middleware — sei, non nove', () => {
     // ERA UN ERRORE DI MISURA MIO, trovato dalla review (rettificato in v3.20.0).
     // Avevo contato le FUNZIONI `getMiddlewareToAdd()` invocate — nove — e scritto
     // « nove middleware » in `CLAUDE.md` e nel changelog. Tre di quelle funzioni
@@ -151,7 +151,7 @@ describe('ordine dei middleware — chi osserva sta prima di chi interrompe', ()
     // dichiari il metodo debba essere classificato a mano invece di scivolare
     // dentro senza che nessuno decida se osserva o interrompe.
     const CONTRIBUISCONO = [
-      'adminAccessControl', 'adminUsers', 'analytics', 'idleWatch', 'rateLimiter',
+      'adminAccessControl', 'analytics', 'idleWatch', 'rateLimiter',
       'simpleI18n', 'urlRedirect',
     ];
     const DICHIARANO_MA_VUOTO = ['admin', 'csrfProtection', 'mailer'];
@@ -185,7 +185,7 @@ describe('ordine dei middleware — chi osserva sta prima di chi interrompe', ()
     const sezione = claude.slice(claude.indexOf('### Ordine di caricamento'),
                                 claude.indexOf('### Stati dei plugin'));
 
-    expect(sezione).toMatch(/contribuiscono \*\*davvero\*\* un\s+> middleware sono \*\*sette\*\*/);
+    expect(sezione).toMatch(/contribuiscono \*\*davvero\*\* un\s+> middleware sono \*\*sei\*\*/);
     expect(sezione).not.toMatch(/dei nove/);
   });
 

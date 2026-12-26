@@ -47,13 +47,11 @@ senza rimando sono descritte per intero qui perché non hanno una voce propria a
       stessa cosa, e media, sitemap e navbar lo seguono); *(b)* realizzarla, con un punto
       solo che dice quale cartella è servita al posto dei sei che oggi compongono
       `wwwPath`, sapendo che chi l'ha accesa vedrebbe cambiare sito all'aggiornamento.
-- [ ] **`loggedReservedPrefix` di `adminUsers`: ripensarlo.** Dalla v4.0.5 l'elenco di
-      partenza è vuoto (deciso il 26/12/2026: `/reserved`, `/private` e `/lib` erano indirizzi
-      di prova, e `/lib` chiudeva anche `/libri/`). Resta il meccanismo: guarda come comincia
-      l'indirizzo e non la cartella, risponde 401 senza portare al login, vale dal riavvio, il
-      collaudo di « Controllo Accessi » non lo conosce, e un valore sbagliato non è segnalato:
-      `"soci"` senza barra non protegge nulla, `"/"` chiude anche la pagina di login (misurato).
-      Le regole di accesso fanno già tutto questo, con cartelle, espressioni regolari e ruoli.
+- [ ] **Una regola di accesso senza scriverla a mano.** Oggi « Controllo Accessi » è un editor
+      di testo. Per chiudere una cartella basterebbe un modulo: scegliere la cartella o il
+      file da un elenco, poi chi può entrare (chi ha fatto il login, o certi ruoli). Da
+      decidere chi lo userà, e se servono anche singoli utenti. Dal 26/12/2026 le regole sono
+      l'unico posto in cui si decide chi vede una pagina.
 - [x] ~~**Quattro nomi da confermare per le zone dello spazio URL** → §9.~~
       **Chiusi il 2026-10-30.** Confermati `{{admin}}` (nome di **zona**, non di chiave:
       la zona `site` non ha un `sitePrefix`, quindi lo schema « nome della chiave » non

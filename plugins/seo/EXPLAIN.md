@@ -260,7 +260,7 @@ Generata in `{wwwPath}/sitemap.xml`. Il processo di generazione:
 
 1. **Auto-scan** — scansiona ricorsivamente `wwwPath` per file `.ejs`, saltando file e cartelle nascosti (`.nome`)
 2. **Esclusione** — applica i pattern in `sitemapExclude`
-3. **Solo pagine pubbliche** — esclude quelle che chiedono il login: un motore di ricerca non le apre, e il loro nome non è da pubblicare. Lo chiede ad `adminAccessControl` (`checkAccess`) e ad `adminUsers` (`needsLogin`, le cartelle di `loggedReservedPrefix`), se ci sono
+3. **Solo pagine pubbliche** — esclude quelle che chiedono il login: un motore di ricerca non le apre, e il loro nome non è da pubblicare. Lo chiede ad `adminAccessControl` (`checkAccess`), se c'è
 4. **Override da seoPages** — legge `sitemap.priority` e `sitemap.changefreq` per ogni pagina
 5. **Esclusione esplicita** — se una regola ha `sitemap: false`, la pagina è esclusa
 6. **Index files** — `index.ejs` viene mappato alla directory (`/navbarExamples/index.ejs` → `/navbarExamples/`)
@@ -405,8 +405,8 @@ Il plugin `adminSeo` (separato) fornisce l'interfaccia admin per gestire questo 
 ## Dipendenze
 
 ### Plugin
-Nessuna obbligatoria. Se ci sono, `adminAccessControl` e `adminUsers` dicono quali pagine
-sono pubbliche (per la sitemap): senza di loro lo sono tutte.
+Nessuna obbligatoria. Se c'è, `adminAccessControl` dice quali pagine sono pubbliche (per la
+sitemap): senza, lo sono tutte.
 
 ### Utility core condivise
 - `/core/loadJson5.js` — lettura file di configurazione

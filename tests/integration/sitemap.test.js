@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const setJson5Key = require('../../core/setJson5Key');
-const { TrialClient, createTrialSite, expectStarted, removeTrialSite, reserveFolders, startTrialSite, stopTrialSites } = require('./trialSite');
+const { TrialClient, createTrialSite, expectStarted, removeTrialSite, startTrialSite, stopTrialSites } = require('./trialSite');
 
 jest.setTimeout(180000);
 
@@ -36,7 +36,6 @@ const RESERVED = {
   'clienti/index.ejs': '/clienti',
   'città/interna.ejs': '/citt%C3%A0/*',
   [`${'società'.normalize('NFD')}/bilancio.ejs`]: '/società/**',
-  'private/bozza.ejs': null, // loggedReservedPrefix of adminUsers
 };
 
 describe('the sitemap lists the pages anybody can read, and only those', () => {
@@ -80,10 +79,9 @@ describe('the sitemap lists the pages anybody can read, and only those', () => {
       fs.mkdirSync(path.dirname(inSite('www', name)), { recursive: true });
       fs.writeFileSync(inSite('www', name), page(name));
     }
-    await reserveFolders(site, ['/private/']);
     await setJson5Key(inSite('plugins/seo/pluginConfig.default.json5'), ['custom', 'siteUrl'], HOST);
     const rules = inSite('plugins/adminAccessControl/accessControl.default.json5');
-    for (const pattern of new Set(Object.values(RESERVED).filter(Boolean))) await setJson5Key(rules, ['customRules', pattern], { requiresAuth: true, allowedRoles: [] });
+    for (const pattern of new Set(Object.values(RESERVED))) await setJson5Key(rules, ['customRules', pattern], { requiresAuth: true, allowedRoles: [] });
   }, 120000);
 
   afterEach(stopTrialSites);

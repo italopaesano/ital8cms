@@ -83,7 +83,6 @@ Con `redirectToHttpReferer: false` si va sempre a `defaultLoginRedirectURL`.
     "ejs": ">=3.1.9"
   },
   "custom": {
-    "loggedReservedPrefix": [],// inizi di indirizzo che richiedono il login, es. ["/soci/"]; di partenza nessuno
     "defaultLoginRedirectURL": "/api/adminUsers/logged",// url di default per il redirect dopo che illogi ha avuto successo
     }
   }
@@ -168,7 +167,9 @@ plugins/adminUsers/
 └── closedSessions.json5       # Sessions ended by a logout, until they would have expired
 ```
 
-No other plugin opens these files: roles are given by `getRoles()` of the shared object, and `needsLogin(page)` says whether a page is in a folder of `loggedReservedPrefix`.
+No other plugin opens these files: roles are given by `getRoles()` of the shared object.
+
+This plugin says who a visitor is. Which pages ask for a login is decided in one place only, the rules of `adminAccessControl`.
 
 ### Why webPages/ Directory?
 

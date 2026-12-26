@@ -18,7 +18,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const setJson5Key = require('../../core/setJson5Key');
-const { LIMITED_USER, TrialClient, createTrialSite, expectStarted, removeTrialSite, reserveFolders, startTrialSite, stopTrialSites } = require('./trialSite');
+const { LIMITED_USER, TrialClient, createTrialSite, expectStarted, removeTrialSite, startTrialSite, stopTrialSites } = require('./trialSite');
 
 jest.setTimeout(180000);
 
@@ -208,14 +208,10 @@ describe('no way of writing an address goes round the rules', () => {
     expect((await ask('/admin/usersManagment/index.ejs', admin.cookies)).status).toBe(200);
   });
 
-  test('« reserved stop » and the folders of loggedReservedPrefix close every spelling too', async () => {
-    fs.mkdirSync(inSite('www/private'), { recursive: true });
-    fs.writeFileSync(inSite('www/private/doc.txt'), SECRET);
-    await reserveFolders(site, ['/private']);
+  test('« reserved stop » closes every spelling too', async () => {
     const state = inSite('core/cliBridge/state.json5');
     fs.writeFileSync(state, '{ "public": "running", "reserved": "stopped" }');
     await serve({ rejectNonCanonicalPaths: false });
-    await expectClosed(['/private/doc.txt']);
     // Every spelling of a reserved page gets the same answer as a page that never existed:
     // a different one would tell that there is something to look for.
     const nothing = { status: 404, text: (await ask('/nulla.ejs')).text };
