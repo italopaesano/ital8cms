@@ -67,7 +67,8 @@ function onlyHere(code) {
 
 /** The active plugins that declare they need it. */
 function activeDependents(root, plugin) {
-  return fs.readdirSync(path.join(root, 'plugins')).filter((name) => {
+  const folders = fs.readdirSync(path.join(root, 'plugins'), { withFileTypes: true }).filter((entry) => !entry.isFile());
+  return folders.map((entry) => entry.name).filter((name) => {
     try {
       const { active, dependency } = loadJson5(path.join(getPluginDataFolder(codeOf(root, name)), 'pluginConfig.json5'));
       return name !== plugin && Number(active) === 1 && Object.hasOwn(dependency || {}, plugin);
