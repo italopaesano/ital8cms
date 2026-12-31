@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   OPTIONAL_CODE, TrialClient, createTrialSite, everyAddress, expectStarted, knockEverywhere, listFiles, pluginNamesOf,
-  recordedAccesses, removeTrialSite, startTrialSite, strangersInPlugins, useEverything,
+  recordedAccesses, removeTrialSite, startTrialSite, stopTrialSites, strangersInPlugins, useEverything,
 } = require('./trialSite');
 
 const KNOWN_500 = {
@@ -55,7 +55,8 @@ describe('a site whose plugins follow the standard', () => {
     await run.stop();
   }, 120000);
 
-  afterAll(() => {
+  afterAll(async () => {
+    await stopTrialSites(); // also after a failure, or they would stay on
     removeTrialSite(site);
     jest.restoreAllMocks();
   });
