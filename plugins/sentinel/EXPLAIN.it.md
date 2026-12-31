@@ -693,6 +693,10 @@ Una singola riga più lunga di 4 KB parte da sola e supera il tetto: era già co
 prima — una riga, una write — quindi non si perde nulla che si avesse.
 Spezzarla sarebbe peggio, perché produrrebbe JSONL non valido.
 
+Prima dei blocchi, `endBrokenLine()` guarda l'ultimo byte del file: se
+un'interruzione ha lasciato una riga a metà la chiude, o il primo evento nuovo ci
+si attaccherebbe e si perderebbero tutti e due.
+
 ## 12. Perché `allow-loopback` è disattivata di default
 
 In produzione è utile: health check e cron arrivano dalla macchina stessa.

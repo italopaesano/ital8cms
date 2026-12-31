@@ -64,6 +64,11 @@ Il progetto ital8cms è anche manutentore del modulo npm **`koa-classic-server`*
 > di **configurazione**, che una persona scrive per essere riletti da una persona
 > (per quelli il progetto usa la scrittura chirurgica: `setJson5Key`/`editJson5`,
 > decisione D1).
+>
+> **E i registri sono `.jsonl`**, una riga per voce: ciò che si aggiunge e non si corregge
+> più (installazioni, email inviate, visite). Si fanno con `core/jsonlLog.js`. Mai per dati
+> che cambiano o devono sparire: un account in un file a sola aggiunta conserva la vecchia
+> password e l'utente cancellato.
 
 **Caricamento dei file JSON:** Tutti i file JSON devono essere caricati usando il modulo centralizzato `core/loadJson5.js` (tutti i file di configurazione ora usano l'estensione .json5):
 
@@ -1822,6 +1827,7 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 - `/core/themeSys.js` - Gestore del sistema temi
 - `/core/admin/adminSystem.js` - Coordinatore del sistema admin
 - `/core/loadJson5.js` - Utility di caricamento file JSON5 (throw-only: messaggi chiari che distinguono "file non trovato"/"sintassi JSON5 non valida"; `warnConfigError()` per il box `[CONFIG]` al boot)
+- `/core/jsonlLog.js` - Registri a sola aggiunta: `createJsonlLog()` (voci, limite, conversione dal vecchio `.json5`) ed `endBrokenLine()`, che chiude la riga lasciata a metà da un'interruzione: **chi accoda righe a un file la chiama prima**. Un file illeggibile non è un file vuoto: chi sta per riscriverlo usa `setAside()` di `safeConfigWrite.js`. Presidio: `tests/unit/core/dataLossCensus.test.js`
 - `/core/pluginDataFolder.js` - **Dove stanno i file vivi di un plugin**: `getPluginDataFolder(pathPluginFolder)`, l'unico punto che lo sa. Sincrono, senza cache, richiamabile da solo. Segue la posizione del descrittore vivo, non il solo flag
 - `/core/relocatePluginData.js` - Sposta i file dei plugin in `/data/<plugin>/` al primo avvio (box `[RELOCATE]`), li riporta indietro per una versione vecchia (`goBack`), risolve un conflitto (`keepCopies`, comando `relocate`), fa posto a un ripristino (`makeRoomFor`). Con `safeFileMove.js` (come si sposta un file senza poterlo perdere) e `legacyPluginDataPaths.js` (i vecchi posti). **Temporanei**: spariscono con la 1.0
 - `/core/removePlugin.js` - Toglie un plugin, senza o con i suoi dati (comandi `uninstall` e `purge`): cosa sparisce, cosa lo impedisce, e i dati rimasti senza plugin
@@ -1869,7 +1875,7 @@ Spostato in [`docs/deployment.it.md`](./docs/deployment.it.md).
 
 ### File dei plugin
 
-Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md` (vedi i puntatori nelle sezioni dei plugin sopra). Utility core trasversali: `core/patternMatcher.js` (pattern matching condiviso — **le regex sono ancorate**, `^(?:corpo)$`: descrivono il path intero, per cercare « dovunque » servono i `.*` espliciti; i wildcard sono compilati in un passaggio unico, `**`→`.*` e `*`→`[^/]+`), `core/servingRootResolver.js` (isolamento path), `core/editJson5.js` (modifica chirurgica di chiavi JSON5 — update-only; sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti delle chiavi che non cambiano **sopravvivono**, e ciò che non è preservabile è dichiarato in `droppedComments`), `core/setJson5Key.js` (upsert di una chiave, anche annidata, preserva i commenti), `core/loadJson5.js`, `core/isAuthenticated.js` (definizione unica di « autenticato »: pretende flag **e** oggetto utente), `core/json5UpdateQueue.js` (leggi-modifica-scrivi serializzato per file + scrittura atomica), `core/safeConfigWrite.js` (`readRaw`/`backup` a rotazione/`writeAtomic`: sostituire un config senza perderlo — **garantisce** l'atomicità della singola scrittura e il recupero dal backup, **non** la serializzazione fra scrittori, che è `json5UpdateQueue`), `core/logger.js`, `core/escapeHtml.js`, `core/sessionSecurity.js`, `core/accessDeniedError.js`, `core/processSafetyNet.js`.
+Ogni plugin documenta i propri file nel rispettivo `README.it.md`/`EXPLAIN.it.md` (vedi i puntatori nelle sezioni dei plugin sopra). Utility core trasversali: `core/patternMatcher.js` (pattern matching condiviso — **le regex sono ancorate**, `^(?:corpo)$`: descrivono il path intero, per cercare « dovunque » servono i `.*` espliciti; i wildcard sono compilati in un passaggio unico, `**`→`.*` e `*`→`[^/]+`), `core/servingRootResolver.js` (isolamento path), `core/editJson5.js` (modifica chirurgica di chiavi JSON5 — update-only; sostituisce un oggetto/array **per chiave** invece di rifare il blocco, quindi i commenti delle chiavi che non cambiano **sopravvivono**, e ciò che non è preservabile è dichiarato in `droppedComments`), `core/setJson5Key.js` (upsert di una chiave, anche annidata, preserva i commenti), `core/loadJson5.js`, `core/isAuthenticated.js` (definizione unica di « autenticato »: pretende flag **e** oggetto utente), `core/json5UpdateQueue.js` (leggi-modifica-scrivi serializzato per file + scrittura atomica), `core/safeConfigWrite.js` (`readRaw`/`backup` a rotazione/`writeAtomic`/`setAside`: sostituire un config senza perderlo — **garantisce** l'atomicità della singola scrittura e il recupero dal backup, **non** la serializzazione fra scrittori, che è `json5UpdateQueue`), `core/logger.js`, `core/escapeHtml.js`, `core/sessionSecurity.js`, `core/accessDeniedError.js`, `core/processSafetyNet.js`.
 
 ### Database
 

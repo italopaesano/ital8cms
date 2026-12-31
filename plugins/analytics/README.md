@@ -16,7 +16,7 @@ Il formato scelto è **JSONL** (`.jsonl` — JSON Lines): un file di testo dove 
 |------------|----------------|----------|
 | Append un evento | Leggi + parse + riscrivi tutto il file O(n) | `fs.appendFileSync()` O(1) |
 | Leggi tutti gli eventi | Parse diretto | Split per righe + parse |
-| Crash-safe | Può corrompere il file se il crash avviene durante la riscrittura | Ogni riga è indipendente |
+| Crash-safe | Può corrompere il file se il crash avviene durante la riscrittura | Si perde al più la riga in scrittura: `endBrokenLine()` la chiude prima di aggiungerne altre |
 | Streaming | No | Sì (riga per riga) |
 
 Con JSONL, aggiungere un evento significa scrivere una sola riga in append. Non si legge mai il file esistente durante la scrittura.

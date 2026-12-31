@@ -14,7 +14,7 @@
  * veniva rifiutato in validazione e la cartella clonata rimossa dal rollback.
  *
  * Side effects: installa davvero in plugins/<nome>. Il nome è distintivo e il
- * cleanup è esplicito in afterEach. L'audit log plugins/admin/pluginInstallLog.json5
+ * cleanup è esplicito in afterEach. L'audit log data/admin/pluginInstallLog.jsonl
  * viene scritto a ogni run (è gitignored).
  */
 

@@ -14,6 +14,16 @@
 
 Storico delle modifiche del progetto e della documentazione (voci dalla più recente).
 
+- v4.0.6 (2026-12-31): **File di dati: letture più veloci, e un file rovinato non si porta via il resto**
+  - **⚠️ Che cosa cambia nei file:** tre registri passano da `.json5` a `.jsonl`, una riga per voce: `pluginInstallLog` e `themeInstallLog` di `admin`, `mailerLog` di `mailer`. Si convertono da soli al primo avvio, in ordine di data, e il vecchio file sparisce. Se è rovinato resta dov'è, e il log lo dice. I due registri delle installazioni tengono ora le ultime mille voci: prima non avevano limite.
+  - **🐞 Un file illeggibile veniva preso per vuoto, e riscritto.** Misurato con una virgoletta mancante: di 500 installazioni registrate ne restava una, e di 20 email in attesa una sola, senza che nessuno lo sapesse. Ora una riga rovinata di un registro costa quella riga; e `mailerQueue.json5`, se non si legge, viene messo da parte intero (`mailerQueue.json5.unreadable-<data>`), e il log dice che quelle email non partiranno finché non lo si corregge.
+  - **🐞 Una riga di log rimasta a metà si portava via la successiva.** Dopo un'interruzione, il primo evento nuovo si attaccava alla riga incompleta e si perdevano tutti e due. Valeva per `analytics`, `sentinel` e `rateLimiter`.
+  - **Letture:** `loadJson5` prova prima il lettore di Node, che non capisce i commenti ma è circa 27 volte più veloce, e passa a `json5` solo se serve. Ne guadagnano i file scritti dal codice: con mille utenti, la lettura degli account a ogni login scende da 15 millisecondi a mezzo. I file con i commenti si leggono come prima.
+  - **Perché gli account restano `.json5`:** un formato a sola aggiunta conserva i valori vecchi, quindi anche le password cambiate e gli utenti cancellati; e con il lettore veloce non sarebbe più rapido.
+  - **Per chi scrive plugin:** `core/jsonlLog.js` offre `createJsonlLog()` per un registro che cresce soltanto, ed `endBrokenLine()` da chiamare prima di accodare righe per conto proprio; `core/safeConfigWrite.js` ha in più `setAside()`. Il `fallback` di `updateJson5Serialized` vale solo per un file che non esiste, non per uno rovinato.
+  - **Test:** ogni difetto ha il suo, visto diventare rosso rimettendo il difetto. Il censimento nuovo, `tests/unit/core/dataLossCensus.test.js`, elenca i file di dati e che cosa succede quando non si leggono: uno nuovo resta rosso finché qualcuno non lo decide.
+  - **Un test che falliva lasciava acceso il processo che aveva avviato** (`singleProcessLock`; nove, trovati vivi giorni dopo). Ora si chiudono in `afterEach`, e `tests/unit/leftoverProcessCensus.test.js` lo pretende da ogni test che ne avvia uno.
+
 - v4.0.5 (2026-12-26): **Correzioni nate dalla revisione di tutto il codice** - Escono anche queste con la `0.0.1-beta.14`. Al primo avvio il box `[MIGRATE]` propone un comando per `rateLimiter`, che gli aggiunge la chiave `trustedProxyCount`.
   - **⚠️ Che cosa può comportarsi in modo diverso:**
     - **Una regola di accesso vale per la pagina, comunque la si chiami:** `/area/` è anche `/area/index.ejs`, `/pagina` è anche `/pagina.ejs` dove l'estensione è nascosta, e una regola su `/area` protegge la cartella. Una pagina che per questo era rimasta aperta ora chiede il login; il collaudo in « Controllo Accessi » dice chi vede che cosa.

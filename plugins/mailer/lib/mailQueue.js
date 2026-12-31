@@ -3,6 +3,7 @@
 const fs   = require('fs');
 const path = require('path');
 const json5 = require('json5');
+const { setAside } = require('../../../core/safeConfigWrite');
 
 const JSON5_HEADER = '// This file follows the JSON5 standard - comments and trailing commas are supported\n';
 
@@ -29,12 +30,16 @@ const unpackBuffers = (_key, value) => {
  *   "dead"       → tutti i retry esauriti, non verrà mai più ritentata
  *
  * Un'email inviata ESCE dalla coda: di lei resta la riga nel registro degli invii
- * (mailerLog.json5: destinatario, oggetto, data), non il testo né gli allegati. Fino alla
+ * (mailerLog.jsonl: destinatario, oggetto, data), non il testo né gli allegati. Fino alla
  * v4.0.4 restava qui per sempre, con lo stato "sent": contenuti riservati conservati
  * senza scadenza, in un file riscritto per intero a ogni invio.
  *
  * Crash recovery: al riavvio le entry "processing" vengono riportate a
  * "pending" perché il loro tentativo di invio è stato interrotto.
+ *
+ * Una coda che non si riesce a leggere viene messa da parte intera: ripartire da vuota
+ * e basta voleva dire che la prima email nuova la riscriveva, e quelle in attesa
+ * andavano perse senza che nessuno lo sapesse.
  */
 class MailQueue {
   /**
@@ -315,7 +320,8 @@ class MailQueue {
       if (fs.existsSync(this._queuePath)) {
         const content = fs.readFileSync(this._queuePath, 'utf8');
         const parsed  = json5.parse(content, unpackBuffers);
-        const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+        const { entries } = parsed;
+        if (!Array.isArray(entries)) throw new Error('manca l\'elenco `entries`');
 
         // Left by versions that kept them: they have been delivered, and registered.
         this._entries = entries.filter((e) => e.status !== 'sent');
@@ -350,9 +356,20 @@ class MailQueue {
         }
       }
     } catch (err) {
-      console.warn('[mailer/mailQueue] Impossibile caricare mailerQueue.json5:', err.message);
       this._entries = [];
+      this._keepUnreadable(err);
     }
+  }
+
+  /** The emails waiting in there are not lost, but nobody will send them: whoever runs the site must know. */
+  _keepUnreadable(err) {
+    let kept;
+    try {
+      kept = `Il file è intero in ${setAside(this._queuePath)}: per spedirle ferma il CMS, correggi l'errore e riporta le voci in mailerQueue.json5.`;
+    } catch (moveError) {
+      kept = `E non si riesce a metterlo da parte (${moveError.message}): fanne subito una copia, la prossima email lo sostituisce.`;
+    }
+    console.error(`[mailer/mailQueue] ⚠ mailerQueue.json5 è illeggibile (${err.message}): le email in attesa NON partiranno. ${kept}`);
   }
 
   _save() {

@@ -16,7 +16,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readRaw, backup, writeAtomic } = require('../../../core/safeConfigWrite');
+const { readRaw, backup, writeAtomic, setAside } = require('../../../core/safeConfigWrite');
 
 let dir;
 
@@ -53,6 +53,31 @@ describe('safeConfigWrite — writeAtomic', () => {
     writeAtomic(file, 'DOPO');
     expect(fs.readFileSync(file, 'utf8')).toBe('DOPO');
     expect(fs.existsSync(file + '.tmp')).toBe(false);
+  });
+});
+
+describe('safeConfigWrite — setAside', () => {
+  test('the file is moved whole, beside itself, and its place is free', () => {
+    const file = path.join(dir, 'coda.json5');
+    fs.writeFileSync(file, '{ "rotto');
+    const kept = setAside(file);
+    expect(path.dirname(kept)).toBe(dir);
+    expect(path.basename(kept)).toMatch(/^coda\.json5\.unreadable-\d{4}-\d\d-\d\dT/);
+    expect(fs.readFileSync(kept, 'utf8')).toBe('{ "rotto');
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  test('two in the same millisecond: the second does not replace the first', () => {
+    const file = path.join(dir, 'coda.json5');
+    jest.useFakeTimers({ now: new Date('2026-12-31T10:00:00.123Z') });
+    try {
+      const kept = ['prima', 'seconda'].map((content) => { fs.writeFileSync(file, content); return setAside(file); });
+      expect(kept.map((f) => fs.readFileSync(f, 'utf8'))).toEqual(['prima', 'seconda']);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('it throws when it cannot: who calls must know that the file is still there', () => {
+    expect(() => setAside(path.join(dir, 'assente.json5'))).toThrow(/ENOENT/);
   });
 });
 

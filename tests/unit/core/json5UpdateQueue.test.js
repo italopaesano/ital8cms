@@ -113,6 +113,13 @@ describe('contratto', () => {
     expect(loadJson5(f).b).toBe(2);
   });
 
+  test('file rovinato: errore anche col fallback, che altrimenti lo sostituirebbe', async () => {
+    const rotto = fileCon({});
+    fs.writeFileSync(rotto, '{ "utenti": { "mario: {} } }');
+    await expect(updateJson5Serialized(rotto, (d) => ({ ...d, nato: true }), { fallback: {} })).rejects.toThrow(/sintassi JSON5 non valida/);
+    expect(fs.readFileSync(rotto, 'utf8')).toBe('{ "utenti": { "mario: {} } }');
+  });
+
   test('file inesistente: errore, oppure il fallback se dato', async () => {
     const assente = path.join(os.tmpdir(), `mai-esistito-${Date.now()}.json5`);
 

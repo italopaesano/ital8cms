@@ -25,6 +25,9 @@ let myPluginSys = null;
 function loadPlugin(pluginSys, pathPluginFolder){
   // Salva pluginSys per uso nei submoduli (themesManagment, pluginsManagment, systemSettings)
   myPluginSys = pluginSys;
+  // The registers of the installations, once .json5. Goes away with the 1.0.
+  pluginsInstall.convertOldLog();
+  themesInstall.convertOldLog();
   //console.log( 'sharedObject: ', sharedObject );
 };
 

@@ -7,7 +7,6 @@
 const fs   = require('fs');
 const path = require('path');
 const os   = require('os');
-const json5 = require('json5');
 
 const MailLogger = require('../../../plugins/mailer/lib/mailLogger');
 
@@ -68,34 +67,32 @@ describe('MailLogger', () => {
       expect(logger.getEntries()).toHaveLength(0);
     });
 
-    test('loads existing entries from mailerLog.json5 on init', () => {
-      const logPath = path.join(tempDir, 'mailerLog.json5');
-      const existingData = {
-        entries: [
-          { id: 'existing-1', timestamp: '2026-01-01T00:00:00.000Z', to: ['a@b.com'], subject: 'Old email', transport: 'smtp', status: 'sent', attempts: 1, durationMs: 10, error: null },
-        ],
-      };
-      fs.writeFileSync(logPath, JSON.stringify(existingData, null, 2), 'utf8');
+    // It was a .json5 with the newest on top, until v4.0.5.
+    test('the log of an older version is converted at the start', () => {
+      const old = path.join(tempDir, 'mailerLog.json5');
+      const at = (id, timestamp) => sampleEntry({ id, timestamp });
+      fs.writeFileSync(old, JSON.stringify({ entries: [at('due', '2026-01-02T00:00:00.000Z'), at('uno', '2026-01-01T00:00:00.000Z')] }));
 
       const logger = new MailLogger(tempDir, defaultConfig());
-      expect(logger.getEntries()).toHaveLength(1);
-      expect(logger.getEntries()[0].id).toBe('existing-1');
+      expect(fs.existsSync(old)).toBe(false);
+      logger.log(sampleEntry({ id: 'tre' }));
+      expect(logger.getEntries().map((e) => e.id)).toEqual(['tre', 'due', 'uno']);
     });
 
-    test('starts with empty entries when log file is corrupted', () => {
-      const logPath = path.join(tempDir, 'mailerLog.json5');
-      fs.writeFileSync(logPath, 'INVALID { JSON [[[', 'utf8');
+    test('a damaged line costs that line, not the whole log', () => {
+      const before = new MailLogger(tempDir, defaultConfig());
+      for (const id of ['uno', 'due', 'tre']) before.log(sampleEntry({ id }));
+      const logPath = path.join(tempDir, 'mailerLog.jsonl');
+      fs.writeFileSync(logPath, fs.readFileSync(logPath, 'utf8').replace('"due"', '"due'));
 
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-      const logger = new MailLogger(tempDir, defaultConfig());
-      warnSpy.mockRestore();
-
-      expect(logger.getEntries()).toHaveLength(0);
+      const after = new MailLogger(tempDir, defaultConfig());
+      after.log(sampleEntry({ id: 'quattro' }));
+      expect(after.getEntries().map((e) => e.id)).toEqual(['quattro', 'tre', 'uno']);
     });
 
     test('does not load file when enabled=false', () => {
-      const logPath = path.join(tempDir, 'mailerLog.json5');
-      fs.writeFileSync(logPath, JSON.stringify({ entries: [sampleEntry()] }), 'utf8');
+      const logPath = path.join(tempDir, 'mailerLog.jsonl');
+      fs.writeFileSync(logPath, `${JSON.stringify(sampleEntry())}\n`, 'utf8');
 
       const logger = new MailLogger(tempDir, defaultConfig({ enabled: false }));
       // Even if file exists, disabled logger should not load it
@@ -213,42 +210,40 @@ describe('MailLogger', () => {
   // ── Persistenza su disco ──
 
   describe('persistence', () => {
-    test('persists log to mailerLog.json5 after log()', () => {
+    test('persists log to mailerLog.jsonl after log()', () => {
       const logger = new MailLogger(tempDir, defaultConfig());
       logger.log(sampleEntry({ id: 'persist-test' }));
 
-      const logPath = path.join(tempDir, 'mailerLog.json5');
+      const logPath = path.join(tempDir, 'mailerLog.jsonl');
       expect(fs.existsSync(logPath)).toBe(true);
     });
 
-    test('saved file is valid JSON5 with JSON5 header comment', () => {
+    test('one line of JSON per email', () => {
       const logger = new MailLogger(tempDir, defaultConfig());
-      logger.log(sampleEntry());
+      logger.log(sampleEntry({ id: 'uno' }));
+      logger.log(sampleEntry({ id: 'due', subject: 'su\ndue righe' }));
 
-      const logPath = path.join(tempDir, 'mailerLog.json5');
-      const content = fs.readFileSync(logPath, 'utf8');
-
-      expect(content.startsWith('//')).toBe(true);
-      expect(() => json5.parse(content)).not.toThrow();
+      const lines = fs.readFileSync(path.join(tempDir, 'mailerLog.jsonl'), 'utf8').trim().split('\n');
+      expect(lines.map((line) => JSON.parse(line).id)).toEqual(['uno', 'due']);
     });
 
     test('saved file contains the logged entry', () => {
       const logger = new MailLogger(tempDir, defaultConfig());
       logger.log(sampleEntry({ id: 'file-content-test', subject: 'Persisted email' }));
 
-      const logPath = path.join(tempDir, 'mailerLog.json5');
+      const logPath = path.join(tempDir, 'mailerLog.jsonl');
       const content = fs.readFileSync(logPath, 'utf8');
 
       expect(content).toContain('file-content-test');
       expect(content).toContain('Persisted email');
     });
 
-    test('uses atomic write (no .tmp file after save)', () => {
-      const logger = new MailLogger(tempDir, defaultConfig());
-      logger.log(sampleEntry());
-
-      const tmpPath = path.join(tempDir, 'mailerLog.json5.tmp');
-      expect(fs.existsSync(tmpPath)).toBe(false);
+    test('a disk that refuses does not stop the email', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const logger = new MailLogger(path.join(tempDir, 'manca'), defaultConfig());
+      expect(() => logger.log(sampleEntry())).not.toThrow();
+      expect(warn.mock.calls[0][0]).toContain('mailerLog.jsonl');
+      warn.mockRestore();
     });
 
     test('persisted log survives a new logger instance (reload)', () => {
@@ -264,7 +259,7 @@ describe('MailLogger', () => {
       const logger = new MailLogger(tempDir, defaultConfig({ enabled: false }));
       logger.log(sampleEntry());
 
-      const logPath = path.join(tempDir, 'mailerLog.json5');
+      const logPath = path.join(tempDir, 'mailerLog.jsonl');
       expect(fs.existsSync(logPath)).toBe(false);
     });
   });

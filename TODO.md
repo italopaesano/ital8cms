@@ -844,7 +844,7 @@ La mitigazione attuale (URL SSH riservati al ruolo root) è **volutamente parzia
 Da affrontare in una review dedicata:
 
 - [ ] **Audit log dei cloni** con utente, URL, protocollo, esito, timestamp.
-      *(Parzialmente presente: `pluginInstallLog.json5` / `themeInstallLog.json5`.)*
+      *(Parzialmente presente: `pluginInstallLog.jsonl` / `themeInstallLog.jsonl`.)*
 - [ ] **Scenari multi-tenant**: la restrizione a role 0 non basta se più clienti
       condividono lo stesso utente di sistema e la stessa chiave SSH.
 - [ ] **Flag di configurazione** per disabilitare del tutto SSH a livello di sistema

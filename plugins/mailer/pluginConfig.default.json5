@@ -53,7 +53,7 @@
     // Configurazione log invii
     "log": {
       "enabled": true,
-      "maxEntries": 500,              // Mantieni solo gli ultimi N invii nel log
+      "maxEntries": 500,              // Mantieni gli ultimi N invii in mailerLog.jsonl (il file può averne un decimo in più)
     },
 
     // Configurazione transport fake (sviluppo/test)

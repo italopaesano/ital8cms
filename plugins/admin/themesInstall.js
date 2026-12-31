@@ -65,6 +65,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const loadJson5 = require('../../core/loadJson5');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { createJsonlLog } = require('../../core/jsonlLog');
 const setJson5Key = require('../../core/setJson5Key');
 const materializeDirDefaults = require('../../core/materializeDirDefaults');
 const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
@@ -73,7 +74,8 @@ const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
 
 const ADMIN_PLUGIN_DIR = __dirname;
 const THEMES_PATH = path.join(ADMIN_PLUGIN_DIR, '../../themes');
-const AUDIT_LOG_PATH = path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'themeInstallLog.json5');
+// Chi ha installato cosa, da dove e com'è andata: le ultime mille installazioni.
+const installLog = createJsonlLog(path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'themeInstallLog.jsonl'), { maxEntries: 1000, convertOldBy: 'startedAt' });
 
 const JOB_STATUS = Object.freeze({
     PENDING: 'pending',
@@ -627,20 +629,8 @@ async function finalizeThemeConfig({ configPath, config }) {
 // ----- AUDIT LOG -------------------------------------------------------------
 
 function appendAuditLog(entry) {
-    let logData;
     try {
-        if (fs.existsSync(AUDIT_LOG_PATH)) {
-            logData = loadJson5(AUDIT_LOG_PATH);
-        } else {
-            logData = { entries: [] };
-        }
-    } catch (e) {
-        logData = { entries: [] };
-    }
-    if (!Array.isArray(logData.entries)) logData.entries = [];
-    logData.entries.push(entry);
-    try {
-        writeJson5Atomic(AUDIT_LOG_PATH, logData);
+        installLog.append(entry);
     } catch (e) {
         console.error('[themesInstall] Impossibile scrivere audit log:', e.message);
     }
@@ -1189,6 +1179,7 @@ function getRoutes() {
 
 module.exports = {
     getRoutes,
+    convertOldLog: installLog.convertOld,
     // export interno per i test
     _validateRepoUrl: validateRepoUrl,
     _extractThemeNameFromUrl: extractThemeNameFromUrl,
