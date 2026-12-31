@@ -12,6 +12,11 @@
  * al boot, per i config critici, si usa warnConfigError() per un box [CONFIG]
  * prominente prima di uscire. (Throw-only: evita doppio output con i box di boot.)
  *
+ * Two readers. json5 understands comments, and costs about 27 times as much as the
+ * JSON.parse of Node (measured on an accounts file: 15 ms against 0.55, for 1000 users,
+ * at every login). The files written by the code hold no comment but the first line, so
+ * JSON.parse is tried first; json5 reads all the others, and explains the errors.
+ *
  * Usage:
  *   const loadJson5 = require('./core/loadJson5');
  *   const config = loadJson5('./ital8Config.json5');
@@ -20,6 +25,18 @@
 const json5 = require('json5');
 const fs = require('fs');
 const path = require('path');
+
+/** The line every file written by the code starts with. The dot stops where JSON5 ends a comment. */
+const FIRST_LINE_COMMENT = /^\/\/.*/;
+
+/** What is JSON is also JSON5, with the same meaning: who reads it first changes only the time. */
+function parseJson5(text) {
+  try {
+    return JSON.parse(text.replace(FIRST_LINE_COMMENT, ''));
+  } catch (_) {
+    return json5.parse(text);
+  }
+}
 
 /**
  * Load and parse a JSON5 file.
@@ -51,9 +68,9 @@ function loadJson5(filePath, callerDir = null) {
     throw wrapped;
   }
 
-  // Parsing JSON5: un fallimento qui è SEMPRE un errore di sintassi.
+  // Parsing: un fallimento qui è SEMPRE un errore di sintassi, spiegato da json5.
   try {
-    return json5.parse(fileContent);
+    return parseJson5(fileContent);
   } catch (parseError) {
     // json5.parse lancia un SyntaxError con messaggio del tipo
     // "JSON5: invalid character '…' at line N column M".
