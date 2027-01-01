@@ -120,13 +120,59 @@ describe('MailQueue', () => {
       expect(queue.getStats().queueSize).toBe(1);
     });
 
-    test('handles corrupted queue file gracefully', () => {
-      const queuePath = path.join(tempDir, 'mailerQueue.json5');
-      fs.writeFileSync(queuePath, 'CORRUPTED {{{', 'utf8');
+    // It was taken for empty, and the first new email wrote over it: 20 waiting emails
+    // became one, and nobody was told.
+    describe('a queue that cannot be read is set aside whole', () => {
+      const waiting = Array.from({ length: 20 }, (_, i) => ({ id: `q${i}`, status: 'pending', to: ['a@b.com'], cc: [], bcc: [], subject: `s${i}`, attachments: [], attempts: 0 }));
+      const good = JSON.stringify({ entries: waiting }, null, 2);
 
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-      expect(() => buildQueue({ pluginFolder: tempDir })).not.toThrow();
-      warnSpy.mockRestore();
+      test.each([
+        ['a missing quote', good.replace('"s7"', '"s7'), 'JSON5: invalid'],
+        ['cut in half', good.slice(0, good.length / 2), 'JSON5: invalid'],
+        ['`entries` with another name', good.replace('"entries"', '"email"'), 'manca l\'elenco `entries`'],
+        ['an entry that is not one', JSON.stringify({ entries: [...waiting, null] }), 'null'],
+      ])('%s', async (_case, content, why) => {
+        const queuePath = path.join(tempDir, 'mailerQueue.json5');
+        fs.writeFileSync(queuePath, content, 'utf8');
+        const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const transport = createMockTransport({ send: jest.fn().mockRejectedValue(new Error('no')) });
+        const { queue } = buildQueue({ pluginFolder: tempDir, transport });
+        queue.stopWorker();
+        await queue.add({ to: 'x@y.com', subject: 'nuova', text: 't' });
+        await flushPromises();
+
+        // The new one is waiting, and the others are all there, to the last byte.
+        expect(json5.parse(fs.readFileSync(queuePath, 'utf8')).entries.map((e) => e.subject)).toEqual(['nuova']);
+        const [kept, ...others] = fs.readdirSync(tempDir).filter((name) => name.includes('.unreadable-'));
+        expect(others).toEqual([]);
+        expect(fs.readFileSync(path.join(tempDir, kept), 'utf8')).toBe(content);
+
+        // Somebody has to put them back, so the log says what happened and where they are.
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error.mock.calls[0][0]).toContain('NON partiranno');
+        expect(error.mock.calls[0][0]).toContain(why);
+        expect(error.mock.calls[0][0]).toContain(kept);
+      });
+
+      test('put back and corrected, they are sent', async () => {
+        fs.writeFileSync(path.join(tempDir, 'mailerQueue.json5'), good);
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        const { queue, transport } = buildQueue({ pluginFolder: tempDir });
+        queue.stopWorker();
+        await queue._processQueue();
+        expect(transport.send).toHaveBeenCalledTimes(20);
+      });
+
+      test('if it cannot be moved, the log asks to copy it before the next email', () => {
+        fs.writeFileSync(path.join(tempDir, 'mailerQueue.json5'), 'CORRUPTED {{{');
+        const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const rename = jest.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('EPERM'); });
+        expect(() => buildQueue({ pluginFolder: tempDir })).not.toThrow();
+        rename.mockRestore();
+        expect(error.mock.calls[0][0]).toMatch(/EPERM.*copia/);
+      });
     });
   });
 

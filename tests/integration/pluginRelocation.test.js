@@ -86,6 +86,32 @@ describe('the first boot after the update', () => {
     await again.stop();
   }, 90000);
 
+  // They were .json5, written again whole at every entry: tests/unit/core/jsonlLog.test.js.
+  test('the registers of installations and emails arrive in /data as .jsonl, with every entry', async () => {
+    const site = await updated();
+    const REGISTERS = [
+      ['admin', 'pluginInstallLog', { startedAt: '2026-11-01T10:00:00.000Z', pluginName: 'primo' }, { startedAt: '2026-11-02T10:00:00.000Z', pluginName: 'secondo' }],
+      ['admin', 'themeInstallLog', { startedAt: '2026-11-01T10:00:00.000Z', themeName: 'primo' }, { startedAt: '2026-11-02T10:00:00.000Z', themeName: 'secondo' }],
+      ['mailer', 'mailerLog', { timestamp: '2026-11-02T10:00:00.000Z', id: 'seconda' }, { timestamp: '2026-11-01T10:00:00.000Z', id: 'prima' }], // the newest was on top
+    ];
+    for (const [plugin, name, ...entries] of REGISTERS) {
+      fs.writeFileSync(path.join(site.dir, 'plugins', plugin, `${name}.json5`), `// JSON5\n${JSON.stringify({ entries }, null, 2)}\n`);
+    }
+
+    const run = await startTrialSite(site);
+    expectStarted(run);
+    await run.stop();
+
+    const has = (file) => fs.existsSync(path.join(site.dir, file));
+    for (const [plugin, name, ...entries] of REGISTERS) {
+      expect({ name, left: [`plugins/${plugin}/${name}.json5`, `data/${plugin}/${name}.json5`].filter(has) }).toEqual({ name, left: [] });
+      const lines = fs.readFileSync(path.join(site.dir, 'data', plugin, `${name}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse);
+      const date = (entry) => entry.timestamp || entry.startedAt;
+      expect(lines.slice(0, 2)).toEqual([...entries].sort((a, b) => date(a).localeCompare(date(b))));
+    }
+    expect(strangersInPlugins(site)).toEqual([]);
+  }, 90000);
+
   (asRoot ? test.skip : test)('a folder that cannot be moved: the CMS runs from the old place, boot after boot', async () => {
     const site = await updated();
     const locked = path.join(site.dir, 'plugins/rateLimiter/logs');

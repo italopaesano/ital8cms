@@ -61,6 +61,19 @@ describe('attemptLog — init e append', () => {
   });
 });
 
+describe('attemptLog — dopo un\'interruzione', () => {
+  test('la riga rimasta a metà non si porta via il tentativo successivo', () => {
+    const al = new AttemptLog(tmpDir, { enabled: true });
+    al.init();
+    for (const clientId of ['a', 'b']) al.append({ event: 'failure', clientId, ruleName: 'r', at: Date.now() });
+    const file = path.join(tmpDir, 'logs', 'attempts.jsonl');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, -15));
+
+    for (const clientId of ['c', 'd']) al.append({ event: 'failure', clientId, ruleName: 'r', at: Date.now() });
+    expect(al.readRecent().map((r) => r.clientId)).toEqual(['d', 'c', 'a']);
+  });
+});
+
 describe('attemptLog — rotazione', () => {
   test('quando il file supera rotateWhenBytes viene ruotato in archive/', () => {
     const al = new AttemptLog(tmpDir, { enabled: true, rotateWhenBytes: 5, retentionDays: 30 });

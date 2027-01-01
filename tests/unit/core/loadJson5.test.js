@@ -13,6 +13,8 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
+const { execFileSync } = require('child_process');
+const json5 = require('json5');
 const loadJson5 = require('../../../core/loadJson5');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -186,6 +188,83 @@ describe('loadJson5', () => {
       const out = errorSpy.mock.calls[0][0];
       expect(out).toContain('non esiste nel percorso atteso');
       errorSpy.mockRestore();
+    });
+  });
+
+  // ─── The fast reader ───────────────────────────────────────────────────────
+  //
+  // JSON.parse is tried before json5. It must change the time, never the result.
+
+  describe('two readers, one result', () => {
+    const HEADER = '// This file follows the JSON5 standard - comments and trailing commas are supported\n';
+    const ROOT = path.join(__dirname, '../../..');
+    let slow;
+
+    beforeEach(() => { slow = jest.spyOn(json5, 'parse'); });
+    afterEach(() => jest.restoreAllMocks());
+
+    test.each([
+      ['with the first line', HEADER],
+      ['with the line of the counters', '// written by the sentinel plugin, do not edit by hand\n'],
+      ['with a Windows line ending', HEADER.replace('\n', '\r\n')],
+      ['without any comment', ''],
+    ])('a file written by the code does not go through the slow one (%s)', (_case, header) => {
+      const users = { mario: { email: 'm@example.org', hashPassword: '$2b$10$//non-un-commento', roleIds: [0] } };
+      const file = writeFile('userAccount.json5', `${header}${JSON.stringify({ schemaVersion: 1, users }, null, 2)}\n`);
+      expect(loadJson5(file)).toEqual({ schemaVersion: 1, users });
+      expect(slow).not.toHaveBeenCalled();
+    });
+
+    test('a file with comments does, and is read whole', () => {
+      const file = writeFile('config.json5', `${HEADER}{\n  // perché\n  "a": 1, /* e */ "b": [2,],\n}\n`);
+      expect(loadJson5(file)).toEqual({ a: 1, b: [2] });
+      expect(slow).toHaveBeenCalledTimes(1);
+    });
+
+    test('every .json5 of the project gives what json5 gives', () => {
+      const files = execFileSync('git', ['ls-files', '*.json5'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+      expect(files.length).toBeGreaterThan(80);
+      const outcome = (read) => { try { return JSON.stringify(read()); } catch (error) { return `errore: ${(error.cause || error).message}`; } };
+      const different = files.filter((rel) => {
+        const file = path.join(ROOT, rel);
+        return outcome(() => loadJson5(file)) !== outcome(() => json5.parse(fs.readFileSync(file, 'utf8')));
+      });
+      expect(different).toEqual([]);
+    });
+
+    // Where the two languages could part: names with a meaning, doubles, numbers at the
+    // edge, characters that end a line in JSON5 only.
+    test.each([
+      '{"__proto__": {"admin": true}, "constructor": 1}',
+      '{"a": 1, "a": 2}',
+      '[-0, 1e999, 12345678901234567890, 1.10, 0.1]',
+      '{"": 1, "\\ud800": "\\u2028", "b": "// no", "c": "/* no */"}',
+      '{"a": "riga\u2028riga\u2029fine"}',
+      '// commento chiuso da U+2028\u2028{"a": 1}',
+      '\ufeff{"a": 1}',
+      '"solo una stringa"', 'null', '[]',
+    ])('%j is read in the same way', (text) => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {}); // json5, about U+2028
+      const [found, expected] = [loadJson5(writeFile('x.json5', text)), json5.parse(text)];
+      expect(found).toStrictEqual(expected);
+      expect(Object.keys(Object(found))).toEqual(Object.keys(Object(expected)));
+      expect(Object.getPrototypeOf(Object(found))).toBe(Object.getPrototypeOf(Object(expected)));
+    });
+
+    test.each([
+      ['a missing quote', `${HEADER}{\n  "a": "uno,\n  "b": 2\n}\n`],
+      ['cut in half', `${HEADER}{\n  "a": "uno"`],
+      ['empty', ''],
+      ['only the first line', HEADER],
+      ['two values, the first after a comment that ends with \\r', '// uno\r{"a": 1}\n{"b": 2}'],
+    ])('a mistake is explained by json5, with the line of the real file (%s)', (_case, text) => {
+      const file = writeFile('rotto.json5', text);
+      let expected;
+      try { json5.parse(text); } catch (error) { expected = error.message; }
+      let found;
+      try { loadJson5(file); } catch (error) { found = error; }
+      expect(found.code).toBe('JSON5_PARSE_ERROR');
+      expect(found.message).toContain(expected);
     });
   });
 

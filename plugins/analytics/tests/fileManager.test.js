@@ -234,3 +234,20 @@ describe('BufferManager.flush() — nessuna propagazione su FS non scrivibile', 
     expect(() => bm.push({ id: 1 })).not.toThrow();
   });
 });
+
+// ── A line left half written by an interruption ─────────────────────────────
+
+describe('writeEvents() dopo un\'interruzione', () => {
+  test('la riga rimasta a metà non si porta via il primo evento nuovo', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analytics-interrotto-'));
+    try {
+      const { writeEvents, getFileName, readEventsFromFile } = require('../lib/fileManager');
+      const file = path.join(dir, getFileName('monthly'));
+      await writeEvents(dir, 'monthly', [{ path: '/1' }, { path: '/2' }]);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, -5));
+
+      await writeEvents(dir, 'monthly', [{ path: '/3' }, { path: '/4' }]);
+      expect(readEventsFromFile(file).map((e) => e.path)).toEqual(['/1', '/3', '/4']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});

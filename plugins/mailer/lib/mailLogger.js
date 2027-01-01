@@ -1,17 +1,14 @@
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
-const json5 = require('json5');
-
-const JSON5_HEADER = '// This file follows the JSON5 standard - comments and trailing commas are supported\n';
+const { createJsonlLog } = require('../../../core/jsonlLog');
 
 /**
  * MailLogger — Log persistente degli invii email
  *
- * Mantiene uno storico degli invii in mailerLog.json5.
- * Le entry più recenti sono in cima (ordine cronologico inverso).
- * Il numero massimo di entry è configurabile (maxEntries).
+ * Mantiene uno storico degli invii in mailerLog.jsonl, una riga per invio.
+ * Il numero massimo di entry è configurabile (maxEntries): il file può averne fino a un
+ * decimo in più, prima di essere accorciato (core/jsonlLog.js).
  *
  * Formato entry:
  * {
@@ -32,10 +29,12 @@ class MailLogger {
    * @param {object} logConfig    - { enabled: boolean, maxEntries: number }
    */
   constructor(dataFolder, logConfig) {
-    this._logPath = path.join(dataFolder, 'mailerLog.json5');
-    this._config  = logConfig;
-    this._entries = [];
-    this._load();
+    this._config = logConfig;
+    this._log = createJsonlLog(path.join(dataFolder, 'mailerLog.jsonl'), {
+      maxEntries: logConfig.maxEntries,
+      convertOldBy: 'timestamp',
+    });
+    if (logConfig.enabled) this._log.convertOld();
   }
 
   /**
@@ -65,48 +64,24 @@ class MailLogger {
       error:      entry.error      || null,
     };
 
-    this._entries.unshift(logEntry); // più recente in cima
-
-    if (this._entries.length > this._config.maxEntries) {
-      this._entries = this._entries.slice(0, this._config.maxEntries);
+    try {
+      this._log.append(logEntry);
+    } catch (err) {
+      console.warn('[mailer/mailLogger] Impossibile scrivere mailerLog.jsonl:', err.message);
     }
-
-    this._save();
   }
 
   /**
-   * Restituisce tutte le entry del log (per adminMailer)
+   * Restituisce le entry del log, la più recente per prima (per adminMailer)
    * @returns {Array}
    */
   getEntries() {
-    return this._entries;
-  }
-
-  // ── Persistenza ──────────────────────────────────────────────────────────────
-
-  _load() {
-    if (!this._config.enabled) return;
-
+    if (!this._config.enabled) return [];
     try {
-      if (fs.existsSync(this._logPath)) {
-        const content = fs.readFileSync(this._logPath, 'utf8');
-        const parsed  = json5.parse(content);
-        this._entries = Array.isArray(parsed.entries) ? parsed.entries : [];
-      }
+      return this._log.readAll().reverse();
     } catch (err) {
-      console.warn('[mailer/mailLogger] Impossibile caricare mailerLog.json5:', err.message);
-      this._entries = [];
-    }
-  }
-
-  _save() {
-    try {
-      const data     = { entries: this._entries };
-      const tempPath = this._logPath + '.tmp';
-      fs.writeFileSync(tempPath, JSON5_HEADER + JSON.stringify(data, null, 2) + '\n', 'utf8');
-      fs.renameSync(tempPath, this._logPath);
-    } catch (err) {
-      console.warn('[mailer/mailLogger] Impossibile salvare mailerLog.json5:', err.message);
+      console.warn('[mailer/mailLogger] Impossibile leggere mailerLog.jsonl:', err.message);
+      return [];
     }
   }
 }

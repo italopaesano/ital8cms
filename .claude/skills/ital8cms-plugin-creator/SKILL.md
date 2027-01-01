@@ -467,6 +467,8 @@ Omit `addItem()` if the plugin only reads its config, and `this.config` if it on
   },
 ```
 
+**A register that only grows** (what happened, never corrected) is a `.jsonl` made with `createJsonlLog()` from `core/jsonlLog.js`; whoever appends lines by itself calls `endBrokenLine(file)` first. **A file that cannot be read is not an empty one:** before writing it again from scratch, `setAside(file)` from `core/safeConfigWrite.js`.
+
 **Runtime writes must be fail-soft.** Files that are not JSON5 follow the same rule as `addItem()`: atomic (temp + `rename`), or append for a log, inside a `try/catch` that logs and skips — never let a write error propagate (it would 500 a request or crash the process). Reference: the `analytics` plugin (`plugins/analytics/lib/fileManager.js` + `getWritablePaths` in its `main.js`).
 
 ### Documentation (ital8doc) — README mandatory, EXPLAIN optional

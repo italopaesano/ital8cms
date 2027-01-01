@@ -31,6 +31,9 @@ const {
 
 const radici = [];
 
+/** Closed in afterEach: a failed assertion must not leave them running. */
+const children = [];
+
 function radice() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ital8-lock-'));
   radici.push(dir);
@@ -55,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const child of children.splice(0)) child.kill('SIGKILL');
   jest.restoreAllMocks();
   for (const dir of radici) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
   radici.length = 0;
@@ -138,8 +142,11 @@ describe('acquisizione', () => {
   test('due processi veri: il secondo è rifiutato, e dopo un kill -9 passa', async () => {
     const root = radice();
     const module = JSON.stringify(path.join(__dirname, '../../../core/singleProcessLock'));
-    const first = spawn(process.execPath, ['-e', `const { acquired } = require(${module}).acquireSingleProcessLock({ projectRoot: ${JSON.stringify(root)} });
+    // The comment comes first because the box shows only the beginning of the command: the
+    // path of the module, further on, was cut off when the project was in a long folder.
+    const first = spawn(process.execPath, ['-e', `/* chi tiene il lock */ const { acquired } = require(${module}).acquireSingleProcessLock({ projectRoot: ${JSON.stringify(root)} });
       process.stdout.write(String(acquired)); setInterval(() => {}, 1000);`]);
+    children.push(first);
     const said = await new Promise((resolve) => { first.stdout.once('data', (data) => resolve(String(data))); });
     expect(said).toBe('true');
     expect(leggiLock(root)).toMatchObject({ pid: first.pid, ...identityFrom(first.pid) });
@@ -147,7 +154,7 @@ describe('acquisizione', () => {
     const esito = acquireSingleProcessLock({ projectRoot: root });
     expect(esito).toMatchObject({ acquired: false, reason: 'held' });
     warnAlreadyRunning(esito.heldBy, esito.lockPath);
-    expect(console.error.mock.calls.join('\n')).toContain('singleProcessLock'); // the command of that process
+    expect(console.error.mock.calls.join('\n')).toContain('chi tiene il lock'); // the command of that process
 
     first.kill('SIGKILL');
     await new Promise((resolve) => { first.once('close', resolve); });

@@ -30,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const fsp = require('fs').promises;
 const { createWriteQueue } = require('../../../core/writeQueue');
+const { endBrokenLine } = require('../../../core/jsonlLog');
 
 /**
  * Coda di scrittura, per file di log.
@@ -254,6 +255,7 @@ class SentinelLog {
     // flush si mescolerebbero.
     this._lastFlush = writeQueue.enqueue(filePath, async () => {
       try {
+        await endBrokenLine(filePath);
         for (const chunk of batchLines(toWrite, MAX_ATOMIC_WRITE_BYTES)) {
           await fsp.appendFile(filePath, chunk, 'utf8');
         }

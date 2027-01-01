@@ -44,9 +44,13 @@ themes/*/node_modules/
 !/plugins/sentinel/decoys/data/.gitkeep
 /plugins/admin/themeInstallLog.json5
 /plugins/admin/pluginInstallLog.json5
+/plugins/admin/themeInstallLog.jsonl
+/plugins/admin/pluginInstallLog.jsonl
 # Coda, registro e posta di prova di mailer: indirizzi e testi delle mail vere
 /plugins/mailer/mailerQueue.json5
+/plugins/mailer/mailerQueue.json5.unreadable-*
 /plugins/mailer/mailerLog.json5
+/plugins/mailer/mailerLog.jsonl
 /plugins/mailer/mailerFakeOutbox.json5
 
 # Config-lifecycle (docs/decisions/config-lifecycle.it.md): config "vivi"

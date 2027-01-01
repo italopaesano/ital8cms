@@ -325,7 +325,8 @@ Traccia immutabile di fallimenti e blocchi, in formato **JSONL** (una riga JSON
 per evento → append-friendly, niente riscrittura dell'intero file).
 
 - **Append:** `fs.appendFileSync` di `JSON.stringify(record) + '\n'`. Il record
-  ha `ts` ISO + i campi dell'evento.
+  ha `ts` ISO + i campi dell'evento. Prima, `endBrokenLine.sync()` chiude la riga che
+  un'interruzione avesse lasciato a metà: il tentativo nuovo ci si attaccherebbe.
 - **Rotazione:** prima di ogni append, se il file supera `rotateWhenBytes`
   (default 1 MB) viene rinominato in `logs/archive/attempts-<timestamp>.jsonl`.
 - **Retention:** all'init e ad ogni rotazione, gli archivi con `mtime` più vecchio

@@ -31,6 +31,7 @@ const fs = require('fs');
 const path = require('path');
 const fsp = require('fs').promises;
 const { createWriteQueue } = require('../../../core/writeQueue');
+const { endBrokenLine } = require('../../../core/jsonlLog');
 
 /**
  * Coda di scrittura, per file di log.
@@ -169,6 +170,7 @@ async function writeEvents(dataDir, rotationMode, events) {
 
   return writeQueue.enqueue(filePath, async () => {
   try {
+    await endBrokenLine(filePath);
     await fsp.appendFile(filePath, lines, 'utf8');
     dataDirWriteFailureLogged = false; // scrittura riuscita → riabilita il log su futuri guasti
   } catch (err) {

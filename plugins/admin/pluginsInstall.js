@@ -47,12 +47,14 @@ const removeJson5Key = require('../../core/removeJson5Key');
 const materializeDirDefaults = require('../../core/materializeDirDefaults');
 const resetConfigsToDefault = require('../../core/resetConfigsToDefault');
 const getPluginDataFolder = require('../../core/pluginDataFolder');
+const { createJsonlLog } = require('../../core/jsonlLog');
 
 // ----- COSTANTI / PATH -------------------------------------------------------
 
 const ADMIN_PLUGIN_DIR = __dirname;
 const PLUGINS_PATH = path.join(ADMIN_PLUGIN_DIR, '../../plugins');
-const AUDIT_LOG_PATH = path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'pluginInstallLog.json5');
+// Chi ha installato cosa, da dove e com'è andata: le ultime mille installazioni.
+const installLog = createJsonlLog(path.join(getPluginDataFolder(ADMIN_PLUGIN_DIR), 'pluginInstallLog.jsonl'), { maxEntries: 1000, convertOldBy: 'startedAt' });
 
 const JOB_STATUS = Object.freeze({
     PENDING: 'pending',
@@ -270,14 +272,6 @@ async function alignReusedDescriptor(packageDir) {
         else await removeJson5Key(file, key);
     }
     return { file, content };
-}
-
-function writeJson5Atomic(filePath, dataObj, headerComment) {
-    const header = headerComment || '// This file follows the JSON5 standard - comments and trailing commas are supported';
-    const content = `${header}\n${JSON.stringify(dataObj, null, 2)}\n`;
-    const tmp = filePath + '.tmp';
-    fs.writeFileSync(tmp, content, 'utf8');
-    fs.renameSync(tmp, filePath);
 }
 
 // ----- GIT CLONE -------------------------------------------------------------
@@ -583,20 +577,8 @@ async function finalizePluginConfig({ configPath, wantActive, hasNpmDeps }) {
 // ----- AUDIT LOG -------------------------------------------------------------
 
 function appendAuditLog(entry) {
-    let logData;
     try {
-        if (fs.existsSync(AUDIT_LOG_PATH)) {
-            logData = loadJson5(AUDIT_LOG_PATH);
-        } else {
-            logData = { entries: [] };
-        }
-    } catch (e) {
-        logData = { entries: [] };
-    }
-    if (!Array.isArray(logData.entries)) logData.entries = [];
-    logData.entries.push(entry);
-    try {
-        writeJson5Atomic(AUDIT_LOG_PATH, logData);
+        installLog.append(entry);
     } catch (e) {
         console.error('[pluginsInstall] Impossibile scrivere audit log:', e.message);
     }
@@ -1174,6 +1156,7 @@ function getRoutes() {
 
 module.exports = {
     getRoutes,
+    convertOldLog: installLog.convertOld,
     // export interno per i test
     _validateRepoUrl: validateRepoUrl,
     _extractPluginNameFromUrl: extractPluginNameFromUrl,

@@ -61,7 +61,6 @@ const plain = [
   'plugins/seo/seoPages.json5',
   'plugins/urlRedirect/redirectMap.json5',
   'plugins/rateLimiter/protectedRoutes.json5',
-  'plugins/admin/pluginInstallLog.json5',
   'plugins/adminUsers/userAccount.json5',
   'plugins/adminUsers/userRole.json5',
 ].filter((rel) => fs.existsSync(livePathOf(rel)));

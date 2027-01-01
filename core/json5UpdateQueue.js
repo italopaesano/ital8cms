@@ -102,7 +102,8 @@ function updateJson5Serialized(filePath, mutator, options = {}) {
     try {
       current = loadJson5(filePath);
     } catch (err) {
-      if (options.fallback === undefined) throw err;
+      // Missing, not unreadable: a damaged file would be written over by the fallback.
+      if (options.fallback === undefined || err.code !== 'ENOENT') throw err;
       current = options.fallback;
     }
 

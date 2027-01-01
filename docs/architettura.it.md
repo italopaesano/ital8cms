@@ -176,6 +176,7 @@ Tre proprietà del percorso:
 - **Nei config i commenti sono la documentazione.** Questa frase governa l'intero capitolo.
 - Un solo modulo li legge: **`core/loadJson5.js`**. `require()` e `JSON.parse()` sono vietati sui `.json5`.
 - Eccezione dichiarata: i file di **dati** (`userAccount.json5`, `userRole.json5`) sono riscritti per intero dal codice e non conservano commenti. La loro documentazione vive nei rispettivi `.default`.
+- I **registri**, che si allungano e non si correggono, sono `.jsonl`: una riga per voce, scritta in fondo senza rileggere le altre (`core/jsonlLog.js`).
 
 ### 4.2 Sidecar `.default` e config vivi
 

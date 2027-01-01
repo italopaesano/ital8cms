@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const logger = require('../../../core/logger');
+const { endBrokenLine } = require('../../../core/jsonlLog');
 
 const LOG_PREFIX = 'rateLimiter';
 
@@ -54,6 +55,7 @@ class AttemptLog {
         ts: new Date(at || Date.now()).toISOString(),
         ...rest,
       };
+      endBrokenLine.sync(this.filePath);
       fs.appendFileSync(this.filePath, JSON.stringify(record) + '\n', 'utf8');
     } catch (err) {
       logger.warn(LOG_PREFIX, `Scrittura audit log fallita: ${err.message}`);

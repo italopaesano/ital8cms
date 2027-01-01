@@ -2,11 +2,13 @@
  * safeConfigWrite.js — sostituire un file di configurazione senza perderlo.
  *
  * Tre operazioni, pensate per essere usate in quest'ordine dalle GUI admin che
- * salvano un file di configurazione di un plugin di servizio:
+ * salvano un file di configurazione di un plugin di servizio, e una per chi trova
+ * illeggibile un file che sta per riscrivere:
  *
  *   readRaw(file)                      leggi il testo così com'è
  *   backup(file, dir, maxBackups)      mettilo da parte, con rotazione
  *   writeAtomic(file, content)         scrivi su temporaneo, poi rinomina
+ *   setAside(file)                     toglilo di mezzo intero, senza riscriverlo
  *
  * ─── COSA QUESTO MODULO NON GARANTISCE ───────────────────────────────────────
  * Il nome dice «safe», e va delimitato, perché una garanzia creduta e non data
@@ -90,4 +92,20 @@ function writeAtomic(filePath, content) {
   }
 }
 
-module.exports = { readRaw, backup, writeAtomic };
+/**
+ * Moves an unreadable file out of the way, whole, beside itself. For who keeps its data in
+ * a file and is about to write it again from scratch: "I cannot read it" is not "it is
+ * empty", and one missing quote must not cost everything else that is in there.
+ *
+ * @param {string} filePath
+ * @returns {string} where it is now. Throws if it cannot be moved
+ */
+function setAside(filePath) {
+  const base = `${filePath}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  let target = base;
+  for (let n = 1; fs.existsSync(target); n += 1) target = `${base}_${n}`;
+  fs.renameSync(filePath, target);
+  return target;
+}
+
+module.exports = { readRaw, backup, writeAtomic, setAside };

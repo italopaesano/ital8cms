@@ -35,6 +35,7 @@ const {
   SentinelLog, batchLines, MAX_ATOMIC_WRITE_BYTES,
 } = require('../../lib/sentinelLog');
 const { AlertDispatcher, ALERT_SEVERITY } = require('../../lib/alertDispatcher');
+const { readRecentEvents } = require('../../lib/dataReader');
 
 let dataDir;
 
@@ -108,6 +109,16 @@ describe('flush — il file risultante è identico, il numero di write no', () =
     expect(rows).toHaveLength(250);
     expect(rows[0].path).toBe('/p0');
     expect(rows[249].path).toBe('/p249');
+  });
+
+  test('una riga rimasta a metà per un\'interruzione non si porta via il primo evento nuovo', async () => {
+    const file = path.join(dataDir, 'sentinel.jsonl');
+    fs.writeFileSync(file, '{"path":"/1"}\n{"path":"/');
+    const log = new SentinelLog(dataDir, { flushIntervalSeconds: 60, rotationMode: 'none' }, {});
+    log.append({ path: '/3' });
+    log.append({ path: '/4' });
+    await log.flush();
+    expect(readRecentEvents(dataDir).events.map((e) => e.path)).toEqual(['/4', '/3', '/1']);
   });
 
   test('molti eventi costano molte meno write che eventi', async () => {

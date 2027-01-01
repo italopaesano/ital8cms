@@ -24,7 +24,7 @@
  *
  * Side effects: ogni test installa il tema nella cartella themes/ del
  * progetto. beforeEach e afterAll fanno cleanup esplicito per non lasciare
- * residui. Il file di audit log plugins/admin/themeInstallLog.json5 viene
+ * residui. Il file di audit log data/admin/themeInstallLog.jsonl viene
  * scritto a ogni install (è gitignored).
  */
 

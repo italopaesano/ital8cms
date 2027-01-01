@@ -93,7 +93,8 @@ const liveConfigs = pluginNames.flatMap((name) => fs.readdirSync(path.join(PLUGI
 // Data written by the plugins under a fixed name.
 const DATA_NAMES = [
   'backups', 'state', 'logs', 'redirectHitCount.json5', 'mailerQueue.json5', 'mailerLog.json5',
-  'mailerFakeOutbox.json5', 'pluginInstallLog.json5', 'themeInstallLog.json5', 'closedSessions.json5',
+  'mailerLog.jsonl', 'mailerFakeOutbox.json5', 'pluginInstallLog.json5', 'pluginInstallLog.jsonl',
+  'themeInstallLog.json5', 'themeInstallLog.jsonl', 'closedSessions.json5',
 ];
 
 const LIVE_NAMES = [...new Set([...liveConfigs, ...DATA_NAMES])];
@@ -183,7 +184,7 @@ function foreignAccesses() {
 
 // ── 3. Who writes, and where ─────────────────────────────────────────────────
 
-const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|mkdir|mkdirSync|unlink|unlinkSync|rm|rmSync|copyFile|copyFileSync|symlink|symlinkSync|cpSync|saveJson5|editJson5|setJson5Key|removeJson5Key|renameJson5Key|updateJson5Serialized|writeJson5Serialized|writeAtomic|saveAtomic|backup|diskStorage)\s*\(/;
+const WRITES = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|mkdir|mkdirSync|unlink|unlinkSync|rm|rmSync|copyFile|copyFileSync|symlink|symlinkSync|cpSync|saveJson5|editJson5|setJson5Key|removeJson5Key|renameJson5Key|updateJson5Serialized|writeJson5Serialized|writeAtomic|saveAtomic|setAside|createJsonlLog|backup|diskStorage)\s*\(/;
 
 const DATA = 'its own data folder';
 const WWW = 'approved exception: /www, content of the site';
